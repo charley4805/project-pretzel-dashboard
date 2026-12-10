@@ -1,5 +1,8 @@
-from fastapi import FastAPI
+import os
+
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from app import auth
 from app.api.routes import admin_analytics, marketing, sales, traffic, gmail_inbox, crm, social, agents
 
 app = FastAPI(
@@ -16,22 +19,28 @@ app = FastAPI(
     version="3.0.0",
 )
 
+# The dashboard calls this API through a same-origin Next.js rewrite, so browsers never
+# need credentialed cross-origin access. Credentials stay off; the session cookie lives
+# on the dashboard's domain, and Bearer tokens are for scripts.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=[o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-app.include_router(admin_analytics.router, prefix="/api/admin/analytics", tags=["Analytics"])
-app.include_router(marketing.router,       prefix="/api/admin/marketing",  tags=["Marketing"])
-app.include_router(sales.router,           prefix="/api/admin/sales",       tags=["Sales"])
-app.include_router(traffic.router,         prefix="/api/admin/traffic",     tags=["Traffic"])
-app.include_router(gmail_inbox.router,     prefix="/api/admin/inbox",       tags=["Inbox"])
-app.include_router(crm.router,             prefix="/api/admin/crm",         tags=["CRM"])
-app.include_router(social.router,          prefix="/api/admin/social",      tags=["Social"])
-app.include_router(agents.router,           prefix="/api/admin/agents",      tags=["Agents"])
+# Everything under /api/admin requires a signed-in admin.
+_admin = [Depends(auth.require_admin)]
+app.include_router(auth.router, prefix="/api/auth", tags=["Auth"])
+app.include_router(admin_analytics.router, prefix="/api/admin/analytics", tags=["Analytics"], dependencies=_admin)
+app.include_router(marketing.router,       prefix="/api/admin/marketing",  tags=["Marketing"], dependencies=_admin)
+app.include_router(sales.router,           prefix="/api/admin/sales",       tags=["Sales"], dependencies=_admin)
+app.include_router(traffic.router,         prefix="/api/admin/traffic",     tags=["Traffic"], dependencies=_admin)
+app.include_router(gmail_inbox.router,     prefix="/api/admin/inbox",       tags=["Inbox"], dependencies=_admin)
+app.include_router(crm.router,             prefix="/api/admin/crm",         tags=["CRM"], dependencies=_admin)
+app.include_router(social.router,          prefix="/api/admin/social",      tags=["Social"], dependencies=_admin)
+app.include_router(agents.router,           prefix="/api/admin/agents",      tags=["Agents"], dependencies=_admin)
 
 
 @app.get("/health")

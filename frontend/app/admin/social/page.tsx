@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { WifiOff } from 'lucide-react';
+import { apiFetch } from '@/lib/backend';
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
 
 interface Post {
   id: string; platform: 'twitter' | 'linkedin'; text: string; created_at: string;
@@ -67,7 +67,7 @@ export default function SocialPage() {
   const [filter, setFilter] = useState<'all' | 'twitter' | 'linkedin'>('all');
 
   useEffect(() => {
-    fetch(`${API}/api/admin/social/feed`)
+    apiFetch(`/api/admin/social/feed`)
       .then(r => r.json())
       .then(data => {
         if (data && data.connected === false) {

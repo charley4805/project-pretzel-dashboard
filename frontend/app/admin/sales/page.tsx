@@ -12,8 +12,8 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip,
   ResponsiveContainer, CartesianGrid, Cell,
 } from 'recharts';
+import { apiFetch } from '@/lib/backend';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
 
 const TIER_COLORS: Record<string, string> = {
   Solo: '#f59e0b',
@@ -41,11 +41,11 @@ export default function SalesCommandCenter() {
     setLoading(true);
     try {
       const [ovRes, revRes, subsRes, txRes, pipeRes] = await Promise.all([
-        fetch(`${API_BASE}/api/admin/sales/overview`),
-        fetch(`${API_BASE}/api/admin/sales/revenue`),
-        fetch(`${API_BASE}/api/admin/sales/subscriptions`),
-        fetch(`${API_BASE}/api/admin/sales/transactions`),
-        fetch(`${API_BASE}/api/admin/sales/pipeline`),
+        apiFetch(`/api/admin/sales/overview`),
+        apiFetch(`/api/admin/sales/revenue`),
+        apiFetch(`/api/admin/sales/subscriptions`),
+        apiFetch(`/api/admin/sales/transactions`),
+        apiFetch(`/api/admin/sales/pipeline`),
       ]);
       const [ov, rev, subs, tx, pipe] = await Promise.all([
         ovRes.json(), revRes.json(), subsRes.json(), txRes.json(), pipeRes.json(),

@@ -11,8 +11,8 @@ import {
   Activity, Users, Search, Brain, Clock,
   Wrench, Star, Building2, CheckCircle, RefreshCw, WifiOff,
 } from 'lucide-react';
+import { apiFetch } from '@/lib/backend';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
 
 function Disconnected({ label = 'Disconnected' }: { label?: string }) {
   return (
@@ -36,8 +36,8 @@ export default function AnalyticsDashboard() {
     setLoading(true);
     try {
       const [ovRes, knotRes] = await Promise.all([
-        fetch(`${API_BASE}/api/admin/analytics/overview?source_app=${source}`),
-        fetch(`${API_BASE}/api/admin/analytics/knot-metrics`),
+        apiFetch(`/api/admin/analytics/overview?source_app=${source}`),
+        apiFetch(`/api/admin/analytics/knot-metrics`),
       ]);
       const [ovData, knotData] = await Promise.all([ovRes.json(), knotRes.json()]);
       setOverview(ovData);
