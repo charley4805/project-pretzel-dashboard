@@ -26,7 +26,9 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { fetchSocialCampaigns } from '@/lib/api';
+import { fetchSocialCampaigns, generateSocialPost, mergeById, defined, type GeneratedPost } from '@/lib/api';
+import { RuntimeBadge, SourceTag } from '@/components/agents/runtime-badge';
+import { Sparkles, Loader2 } from 'lucide-react';
 
 // --- Types -----------------------------------------------
 type Platform = 'twitter' | 'linkedin' | 'instagram' | 'facebook';
@@ -403,6 +405,35 @@ function PostComposerModal({
     setSelectedPlatforms(prev => prev.includes(p) ? prev.filter(x => x !== p) : [...prev, p]);
   };
 
+  // --- Social agent: whatever is in the textarea is the brief; output replaces it.
+  const [generating, setGenerating] = useState(false);
+  const [generated, setGenerated] = useState<GeneratedPost | null>(null);
+  const [activeVariant, setActiveVariant] = useState<string | null>(null);
+  const [genError, setGenError] = useState<string | null>(null);
+
+  const handleGenerate = async () => {
+    if (generating || selectedPlatforms.length === 0) return;
+    setGenerating(true);
+    setGenError(null);
+    try {
+      const post = await generateSocialPost({ brief: content, platforms: selectedPlatforms, postType });
+      setGenerated(post);
+      const first = selectedPlatforms.find(p => post.variants[p]) ?? Object.keys(post.variants)[0];
+      setActiveVariant(first ?? null);
+      if (first) setContent(post.variants[first]);
+    } catch (e) {
+      setGenError((e as Error).message);
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const showVariant = (p: string) => {
+    if (!generated) return;
+    setActiveVariant(p);
+    setContent(generated.variants[p] ?? '');
+  };
+
   return (
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="max-w-[640px] max-h-[90vh] overflow-y-auto">
@@ -462,7 +493,37 @@ function PostComposerModal({
 
           {/* Content Textarea */}
           <div>
-            <label className="text-[13px] font-medium text-slate-300 mb-2 block">Content</label>
+            <div className="flex items-center justify-between mb-2">
+              <label className="text-[13px] font-medium text-slate-300">Content</label>
+              <div className="flex items-center gap-2">
+                <RuntimeBadge />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleGenerate}
+                  disabled={generating || selectedPlatforms.length === 0}
+                  className="h-7 text-xs gap-1"
+                >
+                  {generating ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                  {generating ? 'Writing…' : content.trim() ? 'Write from brief' : 'Suggest a post'}
+                </Button>
+              </div>
+            </div>
+            {generated && Object.keys(generated.variants).length > 1 && (
+              <div className="flex gap-1.5 mb-2">
+                {Object.keys(generated.variants).map(p => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => showVariant(p)}
+                    className={cn('px-2 py-0.5 rounded text-[11px] capitalize', activeVariant === p ? 'bg-violet-600 text-white' : 'bg-slate-800/50 text-slate-400')}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+            )}
             <Textarea
               value={content}
               onChange={(e) => setContent(e.target.value)}
@@ -474,6 +535,8 @@ function PostComposerModal({
                 <Smile size={14} className="inline mr-1" />
                 Emoji picker
               </span>
+              {genError && <span className="text-xs text-red-400">Agent error: {genError}</span>}
+              {generated && !genError && <SourceTag source={generated.source} model={generated.model} />}
               <span className={cn('text-xs font-medium', charError ? 'text-red-500' : charWarning ? 'text-amber-500' : 'text-slate-400')}>
                 {charCount}/{charLimit}
               </span>
@@ -535,8 +598,8 @@ function PostComposerModal({
               <div className="flex items-center gap-2 mb-2">
                 <div className="w-8 h-8 rounded-full bg-violet-500/100 flex items-center justify-center text-white text-xs font-bold">N</div>
                 <div>
-                  <p className="text-sm font-semibold text-slate-100">NexusAI</p>
-                  <p className="text-xs text-slate-400">@nexusai - Just now</p>
+                  <p className="text-sm font-semibold text-slate-100">Project Pretzel</p>
+                  <p className="text-xs text-slate-400">@projectpretzel - Just now</p>
                 </div>
               </div>
               <p className="text-sm text-slate-300 whitespace-pre-wrap">
@@ -1065,6 +1128,26 @@ function EngagementFeedTab() {
 }
 
 // --- Tab 4: Campaigns ------------------------------------
+const CAMPAIGN_STATUSES: CampaignStatus[] = ['active', 'draft', 'paused', 'completed'];
+
+function normalizeCampaign(raw: Record<string, unknown>, base?: Campaign): Campaign | null {
+  const merged = {
+    description: '', platforms: [], reach: 0, engagementRate: 0, clicks: 0, startDate: '', endDate: '', progress: 0,
+    status: 'draft',
+    ...(base ?? {}),
+    ...defined(raw),
+  } as Campaign;
+  if (typeof merged.name !== 'string') return null;
+  // Legacy backend shape: single `platform` + snake_case engagement.
+  if (!Array.isArray(merged.platforms) || merged.platforms.length === 0) {
+    merged.platforms = typeof raw.platform === 'string' ? [raw.platform as Platform] : base?.platforms ?? [];
+  }
+  merged.platforms = merged.platforms.filter(p => p in PLATFORM_CONFIG);
+  if (typeof raw.engagement_rate === 'number') merged.engagementRate = raw.engagement_rate;
+  if (!CAMPAIGN_STATUSES.includes(merged.status)) merged.status = 'draft';
+  return merged;
+}
+
 function CampaignsTab({ campaigns }: { campaigns: any[] }) {
   const getStatusColor = (status: CampaignStatus) => {
     switch (status) {
@@ -1404,9 +1487,11 @@ export default function SocialHub() {
   const [activeTab, setActiveTab] = useState('calendar');
   const [composerOpen, setComposerOpen] = useState(false);
   const [platformFilter, setPlatformFilter] = useState('all');
-  const [campaigns, setCampaigns] = useState(defaultCampaigns);
+  const [campaigns, setCampaigns] = useState<Campaign[]>(defaultCampaigns);
   useEffect(() => {
-    fetchSocialCampaigns().then(data => setCampaigns(data)).catch(() => {});
+    fetchSocialCampaigns()
+      .then(data => setCampaigns(prev => mergeById(prev, data, normalizeCampaign)))
+      .catch(() => { /* backend offline: keep sample campaigns */ });
   }, []);
 
   const renderTabContent = () => {

@@ -15,9 +15,20 @@ import {
   ArrowUpCircle,
   CheckCircle2,
   Clock,
+  Sparkles,
+  Loader2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { fetchSupportConversations } from '@/lib/api';
+import {
+  fetchSupportConversations,
+  requestSupportReply,
+  sendSupportMessage,
+  escalateConversation,
+  mergeById,
+  defined,
+  type SupportReplyResult,
+} from '@/lib/api';
+import { RuntimeBadge, SourceTag } from '@/components/agents/runtime-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -253,34 +264,92 @@ function getStatusDotColor(status: ConversationStatus): string {
   }
 }
 
+// --- Backend normalization ---------------------------------------------------
+
+const AGENT_AVATAR = '/avatar-3.svg';
+
+function normalizeMessages(raw: unknown, customerAvatar: string): ChatMessage[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((m): m is Record<string, unknown> => !!m && typeof m === 'object' && typeof (m as { content?: unknown }).content === 'string')
+    .map((m, i) => {
+      const type = (['customer', 'agent', 'system'] as const).find((t) => t === m.type) ?? 'customer';
+      return {
+        id: typeof m.id === 'string' ? m.id : `srv-${i}`,
+        type,
+        content: m.content as string,
+        timestamp: typeof m.timestamp === 'string' ? m.timestamp : '',
+        agentName: typeof m.agentName === 'string' ? m.agentName : undefined,
+        avatar: typeof m.avatar === 'string' ? m.avatar : type === 'agent' ? AGENT_AVATAR : customerAvatar,
+      };
+    });
+}
+
+function normalizeConversation(raw: Record<string, unknown>, base?: Conversation): Conversation {
+  const id = String(raw.id);
+  const fallback: Conversation = {
+    id, userName: 'Unknown customer', email: '', avatar: `/avatar-${(Number(id) % 6) + 1 || 1}.svg`, plan: 'Starter',
+    lastMessage: '', timestamp: '', status: 'active', priority: 'medium', sentiment: 'neutral',
+    unread: 0, ticketNumber: '', tags: [], messages: [],
+  };
+  const start = base ?? fallback;
+  const { messages: rawMessages, tags, ...rest } = raw;
+  const merged = { ...start, ...defined(rest) } as Conversation;
+  merged.tags = Array.isArray(tags) ? (tags as string[]) : start.tags;
+  // The server may know fewer messages than the richer local sample thread; keep the longer one.
+  const serverMessages = normalizeMessages(rawMessages, merged.avatar);
+  merged.messages = serverMessages.length >= start.messages.length ? serverMessages : start.messages;
+  if (!(merged.status in statusConfig)) merged.status = 'active';
+  if (!(merged.priority in priorityConfig)) merged.priority = 'medium';
+  return merged;
+}
+
 // --- Main Component ----------------------------------------------------------
 
 export default function SupportConsole() {
   const [selectedId, setSelectedId] = useState<string>('1');
-  const [conversations, setConversations] = useState<Conversation[]>(defaultConversations);
+  const [conversations, setConversations] = useState<Conversation[]>(() =>
+    // Give every sample thread at least the customer's opening message so the agent has context offline.
+    defaultConversations.map((c) =>
+      c.messages.length
+        ? c
+        : { ...c, messages: [{ id: `${c.id}-m0`, type: 'customer', content: c.lastMessage, timestamp: c.timestamp, avatar: c.avatar }] },
+    ),
+  );
+  const [backendOnline, setBackendOnline] = useState(false);
+  const [drafting, setDrafting] = useState(false);
+  const [draftResult, setDraftResult] = useState<SupportReplyResult | null>(null);
+  const [agentError, setAgentError] = useState<string | null>(null);
   useEffect(() => {
-    fetchSupportConversations().then(data => setConversations(data)).catch(() => {});
+    fetchSupportConversations()
+      .then((data) => {
+        setConversations((prev) => mergeById(prev, data, normalizeConversation));
+        setBackendOnline(true);
+      })
+      .catch(() => setBackendOnline(false));
   }, []);
   const [queueFilter, setQueueFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [messageText, setMessageText] = useState('');
-  const [messages, setMessages] = useState<ChatMessage[]>(sarahMessages);
   const [escalations, setEscalations] = useState<EscalationTicket[]>(escalationTickets);
   const [headerFilter, setHeaderFilter] = useState<string>('all');
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const [showTyping, setShowTyping] = useState(true);
 
   const selectedConversation = conversations.find((c) => c.id === selectedId) || conversations[0];
+  const messages = selectedConversation?.messages ?? [];
+
+  const updateConversation = (id: string, fn: (c: Conversation) => Conversation) =>
+    setConversations((prev) => prev.map((c) => (c.id === id ? fn(c) : c)));
 
   // Auto-scroll to bottom on new messages
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, showTyping]);
+  }, [messages.length, drafting]);
 
-  // Simulate typing indicator disappearing after 3 seconds
+  // Reset agent draft state when switching conversations
   useEffect(() => {
-    const timer = setTimeout(() => setShowTyping(false), 3000);
-    return () => clearTimeout(timer);
+    setDraftResult(null);
+    setAgentError(null);
   }, [selectedId]);
 
   // Filter conversations
@@ -307,18 +376,62 @@ export default function SupportConsole() {
   });
 
   const handleSendMessage = () => {
-    if (!messageText.trim()) return;
+    const content = messageText.trim();
+    if (!content || !selectedConversation) return;
+    const convId = selectedConversation.id;
+    const agentName = draftResult?.source === 'claude' ? 'Support Agent (AI, approved)' : 'Operator';
     const newMessage: ChatMessage = {
       id: `new-${Date.now()}`,
       type: 'agent',
-      content: messageText.trim(),
+      content,
       timestamp: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }),
-      agentName: 'Agent #3',
-      avatar: '/avatar-3\.svg',
+      agentName,
+      avatar: AGENT_AVATAR,
     };
-    setMessages((prev) => [...prev, newMessage]);
+    updateConversation(convId, (c) => ({ ...c, messages: [...c.messages, newMessage], lastMessage: content, unread: 0 }));
     setMessageText('');
-    setShowTyping(true);
+    setDraftResult(null);
+    if (backendOnline) {
+      sendSupportMessage(convId, content, agentName).catch((e: Error) => setAgentError(`Saved locally only: ${e.message}`));
+    }
+  };
+
+  /** Ask the support agent for a grounded draft. The human reviews/edits, then sends. */
+  const handleAgentDraft = async () => {
+    if (!selectedConversation || drafting) return;
+    setDrafting(true);
+    setAgentError(null);
+    try {
+      const result = await requestSupportReply(selectedConversation.id, {
+        messages: selectedConversation.messages,
+        instructions: messageText.trim() || undefined, // anything typed is treated as guidance
+      });
+      setDraftResult(result);
+      setMessageText(result.reply);
+      if (result.sentiment && result.sentiment in { positive: 1, neutral: 1, negative: 1, very_negative: 1 }) {
+        updateConversation(selectedConversation.id, (c) => ({ ...c, sentiment: result.sentiment as Sentiment }));
+      }
+    } catch (e) {
+      setAgentError((e as Error).message);
+    } finally {
+      setDrafting(false);
+    }
+  };
+
+  const handleEscalate = () => {
+    if (!selectedConversation) return;
+    const convId = selectedConversation.id;
+    const reason = draftResult?.escalationReason ?? 'Escalated from console';
+    updateConversation(convId, (c) => ({
+      ...c,
+      status: 'escalated',
+      messages: [...c.messages, { id: `sys-${Date.now()}`, type: 'system', content: `Escalated to a human: ${reason}`, timestamp: '' }],
+    }));
+    if (backendOnline) escalateConversation(convId, reason).catch((e: Error) => setAgentError(e.message));
+  };
+
+  const handleResolve = () => {
+    if (selectedConversation) updateConversation(selectedConversation.id, (c) => ({ ...c, status: 'resolved', unread: 0 }));
   };
 
   const handleClaimEscalation = (id: string) => {
@@ -349,6 +462,7 @@ export default function SupportConsole() {
             <span className="font-semibold" style={{ color: '#177E89' }}>{conversations.length}</span> active conversations
             <span style={{ color: '#FFC857' }}>·</span>
             <span className="font-semibold" style={{ color: '#FC814A' }}>{escalatedCount}</span> escalations
+            <RuntimeBadge className="ml-2" />
           </div>
         </div>
         <div className="flex items-center gap-3">
@@ -444,10 +558,6 @@ export default function SupportConsole() {
                   variants={listItemStagger}
                   onClick={() => {
                     setSelectedId(conv.id);
-                    if ((conv.messages ?? []).length > 0) {
-                      setMessages(conv.messages);
-                    }
-                    setShowTyping(true);
                   }}
                   className="w-full text-left px-4 py-3 transition-all duration-150 relative"
                   style={{
@@ -551,12 +661,13 @@ export default function SupportConsole() {
               <Button
                 variant="outline"
                 size="sm"
+                onClick={handleEscalate}
                 className="h-8 text-xs gap-1.5 border-amber-300 text-amber-400 hover:bg-amber-500/10"
               >
                 <AlertTriangle size={14} />
                 Escalate
               </Button>
-              <Button size="sm" className="h-8 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-500">
+              <Button size="sm" onClick={handleResolve} className="h-8 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-500">
                 <CheckCircle2 size={14} />
                 Resolve
               </Button>
@@ -611,7 +722,7 @@ export default function SupportConsole() {
                       <div className="flex flex-col items-end max-w-[70%]">
                         <span className="text-[11px] text-violet-400 mb-0.5">{msg.agentName}</span>
                         <div className="bg-emerald-600 text-white px-4 py-2.5 rounded-2xl rounded-tr-sm">
-                          <p className="text-sm leading-relaxed">{msg.content}</p>
+                          <p className="text-sm leading-relaxed whitespace-pre-line">{msg.content}</p>
                         </div>
                         {msg.cannedLabel && (
                           <span className="mt-1 text-[11px] px-2 py-0.5 rounded-full bg-violet-100 text-violet-400 font-medium">
@@ -646,14 +757,14 @@ export default function SupportConsole() {
               })}
 
               {/* Typing indicator */}
-              {showTyping && selectedConversation.status === 'active' && (
+              {drafting && (
                 <motion.div
                   initial={{ opacity: 0, y: 4 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className="flex items-end gap-2"
+                  className="flex items-end justify-end gap-2"
                 >
-                  <img src={selectedConversation.avatar} alt="" className="w-7 h-7 rounded-full object-cover self-end" />
                   <TypingIndicator />
+                  <img src={AGENT_AVATAR} alt="" className="w-7 h-7 rounded-full object-cover self-end" />
                 </motion.div>
               )}
 
@@ -681,8 +792,8 @@ export default function SupportConsole() {
                     handleSendMessage();
                   }
                 }}
-                placeholder="Type your reply..."
-                rows={1}
+                placeholder="Type a reply — or type guidance and hit ✨ to have the agent draft it"
+                rows={draftResult ? 4 : 1}
                 className="flex-1 min-h-[40px] max-h-[120px] px-3 py-2 text-sm rounded-lg resize-none outline-none transition-all"
                 style={{ backgroundColor: 'rgba(255,255,255,0.12)', color: '#E8D5B7', border: '1px solid rgba(255,200,87,0.3)' }}
               />
@@ -718,8 +829,21 @@ export default function SupportConsole() {
                 <button className="h-8 w-8 flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-800/50 hover:text-slate-300 transition-colors">
                   <Paperclip size={16} />
                 </button>
-                <button className="h-8 w-8 flex items-center justify-center rounded-lg text-amber-600 hover:bg-amber-500/10 transition-colors">
+                <button
+                  onClick={handleEscalate}
+                  title="Escalate to a human"
+                  className="h-8 w-8 flex items-center justify-center rounded-lg text-amber-600 hover:bg-amber-500/10 transition-colors"
+                >
                   <AlertTriangle size={16} />
+                </button>
+                <button
+                  onClick={handleAgentDraft}
+                  disabled={drafting}
+                  title="Draft reply with the support agent"
+                  className="h-8 px-2.5 flex items-center justify-center gap-1 rounded-lg text-xs font-medium text-amber-300 hover:bg-amber-500/10 disabled:opacity-60 transition-colors"
+                >
+                  {drafting ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+                  {drafting ? 'Drafting…' : 'Draft'}
                 </button>
                 <motion.button
                   whileTap={{ scale: 0.95 }}
@@ -736,6 +860,19 @@ export default function SupportConsole() {
                 </motion.button>
               </div>
             </div>
+            {(draftResult || agentError) && (
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]" style={{ color: '#E8D5B7' }}>
+                {agentError && <span className="text-red-300">Agent error: {agentError}</span>}
+                {draftResult && <SourceTag source={draftResult.source} model={draftResult.model} />}
+                {draftResult && draftResult.sources.length > 0 && <span>Grounded in: {draftResult.sources.join(', ')}</span>}
+                {draftResult?.needsEscalation && (
+                  <button onClick={handleEscalate} className="text-amber-300 underline underline-offset-2">
+                    Agent recommends escalation{draftResult.escalationReason ? ` — ${draftResult.escalationReason}` : ''}
+                  </button>
+                )}
+                {draftResult && <span className="opacity-70">Review, edit, then send.</span>}
+              </div>
+            )}
           </motion.div>
         </div>
 
