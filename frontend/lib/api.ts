@@ -210,3 +210,85 @@ export const updateLeadStage = (leadId: string, stage: string) =>
     method: 'PATCH',
     body: JSON.stringify({ stage }),
   });
+
+// ── Agent settings ──────────────────────────────────────────
+// Mirrors backend/app/agents/config.py. Temperature is deliberately absent:
+// current Claude models reject it; `effort` is the knob that controls depth.
+
+export type AgentKind = 'support' | 'social' | 'leadgen';
+export type Effort = 'low' | 'medium' | 'high';
+
+export interface BaseAgentConfig {
+  enabled: boolean;
+  model: string;
+  effort: Effort;
+  customInstructions: string;
+}
+
+export interface SupportConfig extends BaseAgentConfig {
+  kind: 'support';
+  autoEscalation: boolean;
+  escalationTriggers: string[];
+}
+
+export interface SocialConfig extends BaseAgentConfig {
+  kind: 'social';
+  brandVoice: string;
+  brandedHashtags: string[];
+  prohibitedWords: string[];
+}
+
+export interface ScoringWeights {
+  problemFit: number;
+  intentSignals: number;
+  profileFit: number;
+  accessibility: number;
+}
+
+export interface LeadgenConfig extends BaseAgentConfig {
+  kind: 'leadgen';
+  idealCustomerProfile: string;
+  scoringWeights: ScoringWeights;
+  qualifyThreshold: number;
+}
+
+export interface AgentConfigMap {
+  support: SupportConfig;
+  social: SocialConfig;
+  leadgen: LeadgenConfig;
+}
+
+export type AgentConfig = AgentConfigMap[AgentKind];
+export type SavedConfig<K extends AgentKind> = AgentConfigMap[K] & { effectiveSystemPrompt: string };
+
+export interface ModelOption {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export interface AgentSettingsBundle {
+  configs: { [K in AgentKind]: SavedConfig<K> };
+  options: { models: ModelOption[]; efforts: Effort[] };
+  runtime: RuntimeStatus;
+  persistent: boolean;
+}
+
+export interface SettingsTestResult extends GenerationMeta {
+  output: string;
+  systemPrompt: string;
+  result: Record<string, unknown>;
+}
+
+export const fetchAgentSettings = () => request<AgentSettingsBundle>('/settings');
+
+/** Partial update — send only the fields that changed. 422 carries the validation message. */
+export const saveAgentSettings = <K extends AgentKind>(kind: K, patch: Partial<AgentConfigMap[K]>) =>
+  request<SavedConfig<K>>(`/settings/${kind}`, { method: 'PUT', body: JSON.stringify(patch) });
+
+export const resetAgentSettings = <K extends AgentKind>(kind: K) =>
+  post<SavedConfig<K>>(`/settings/${kind}/reset`, {});
+
+/** Dry run with unsaved edits: nothing is written server-side. */
+export const testAgentSettings = <K extends AgentKind>(kind: K, config: Partial<AgentConfigMap[K]>, input?: string) =>
+  post<SettingsTestResult>(`/settings/${kind}/test`, { config, input: input || undefined });

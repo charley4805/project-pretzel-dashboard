@@ -8,8 +8,8 @@ error mapping live in exactly one place.
 Configuration (env vars):
     ANTHROPIC_API_KEY   - required for live mode (or any credential the SDK
                           resolves: ANTHROPIC_AUTH_TOKEN, `ant auth login`)
-    AGENT_MODEL         - default "claude-opus-5-5"
-    AGENT_EFFORT        - default effort for drafting tasks ("low")
+    AGENT_MODEL         - default model ("claude-opus-5-5"); Settings can override per agent
+    AGENT_EFFORT        - default effort ("low"); Settings can override per agent
     AGENT_ENABLE_LLM    - set to "false" to force template mode (tests/demos)
 """
 from __future__ import annotations
@@ -22,7 +22,8 @@ from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "claude-opus-5-5"
+from app.agents.config import DEFAULT_EFFORT, DEFAULT_MODEL, MODELS
+
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
@@ -45,8 +46,8 @@ class LLMResult:
 
 class AgentLLM:
     def __init__(self) -> None:
-        self.model = os.getenv("AGENT_MODEL", DEFAULT_MODEL)
-        self.default_effort = os.getenv("AGENT_EFFORT", "low")
+        self.model = DEFAULT_MODEL
+        self.default_effort = DEFAULT_EFFORT
         self._client = None
         self._init_error: Optional[str] = None
 
@@ -89,6 +90,7 @@ class AgentLLM:
         system: str,
         prompt: str,
         max_tokens: int = 4000,
+        model: Optional[str] = None,
         effort: Optional[str] = None,
         json_schema: Optional[Dict[str, Any]] = None,
     ) -> LLMResult:
@@ -101,17 +103,21 @@ class AgentLLM:
         if json_schema is not None:
             output_config["format"] = {"type": "json_schema", "schema": json_schema}
 
+        model = model or self.model
+        extra: Dict[str, Any] = {}
+        if MODELS.get(model, {}).get("server_fallback"):
+            # On a policy decline the API re-runs the request on a fallback
+            # model inside the same call instead of returning nothing.
+            extra = {"betas": [FALLBACK_BETA], "fallbacks": "default"}
+
         try:
             response = await self._client.beta.messages.create(
-                model=self.model,
+                model=model,
                 max_tokens=max_tokens,
                 system=system,
                 messages=[{"role": "user", "content": prompt}],
                 output_config=output_config,
-                # On a policy decline the API re-runs the request on a fallback
-                # model inside the same call instead of returning nothing.
-                betas=[FALLBACK_BETA],
-                fallbacks="default",
+                **extra,
             )
         except anthropic.AuthenticationError as exc:
             raise AgentRuntimeError(f"Anthropic auth failed: {exc.message}", 503) from exc

@@ -2,8 +2,13 @@
 Agent runtime: the jobs each agent can perform.
 
 Every job follows the same lifecycle:
-    mark agent busy → build grounded prompt → call Claude (or template fallback)
-    → write results to the store → log activity → mark agent online/error
+    check the agent is enabled → mark busy → build prompt from Settings config
+    → call Claude (or template fallback) → write results → log activity → mark online
+
+Every job accepts `cfg` (defaults to the saved Settings) and `dry_run`. The
+Settings page's "Test agent" uses both: it runs the job with *unsaved* config
+and dry_run=True, so nothing is written to conversations, leads, posts or the
+activity feed.
 
 Template mode (no API key) keeps the dashboard usable for demos and local dev,
 and every response says which mode produced it (`source`), so nobody mistakes
@@ -11,41 +16,63 @@ a canned draft for model output.
 """
 from __future__ import annotations
 
+import copy
 import logging
+import re
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 
 from app.agents import store
+from app.agents.config import LeadgenConfig, SocialConfig, SupportConfig
+from app.agents.config import store as config_store
 from app.agents.llm import AgentRuntimeError, get_llm
-from app.agents.prompts import LEADGEN_SYSTEM, SOCIAL_SYSTEM, SUPPORT_SYSTEM
+from app.agents.prompts import leadgen_system, social_system, support_system
 
 logger = logging.getLogger(__name__)
 
 PLATFORM_LIMITS = {"twitter": 280, "linkedin": 3000, "instagram": 2200, "facebook": 2000}
+KIND_LABEL = {"support": "Support", "social": "Social", "leadgen": "Lead Gen"}
+
+
+def sync_agent_status() -> None:
+    """Paused agent types show as offline on the fleet board."""
+    for agent in store.AGENTS:
+        enabled = config_store.get(agent["type"]).enabled
+        if not enabled:
+            agent["status"] = "offline"
+        elif agent["status"] == "offline":
+            agent["status"] = "online"
+
+
+def _require_enabled(cfg, kind: str) -> None:
+    if not cfg.enabled:
+        raise AgentRuntimeError(f"The {KIND_LABEL[kind]} agent is paused in Settings", 409)
 
 
 @asynccontextmanager
-async def working(agent_id: str):
+async def working(agent_id: str, dry_run: bool = False):
     agent = store.get_agent(agent_id)
-    if agent:
-        agent["status"] = "busy"
+    if dry_run or agent is None:
+        yield agent
+        return
+    agent["status"] = "busy"
     try:
         yield agent
-        if agent:
-            agent["status"] = "online"
+        agent["status"] = "online"
     except AgentRuntimeError:
         # Upstream/LLM trouble shows on the fleet board; the agent itself is fine.
-        if agent:
-            agent["status"] = "warning"
+        agent["status"] = "warning"
         raise
     except Exception:
-        if agent:
-            agent["status"] = "error"
+        agent["status"] = "error"
         raise
 
 
 def _meta(result) -> Dict[str, Any]:
     return {"source": result.source, "model": result.model, "usage": result.usage}
+
+
+TEMPLATE_META = {"source": "template", "model": None, "usage": {}}
 
 
 # ════════════════════════════════════════════════════════════
@@ -77,10 +104,17 @@ async def support_reply(
     instructions: Optional[str] = None,
     messages_override: Optional[List[Dict[str, Any]]] = None,
     send: bool = False,
+    cfg: Optional[SupportConfig] = None,
+    dry_run: bool = False,
 ) -> Dict[str, Any]:
+    cfg = cfg or config_store.get("support")
+    _require_enabled(cfg, "support")
     conv = store.CONVERSATIONS.get(conv_id)
     if conv is None:
         raise KeyError(conv_id)
+    if dry_run:
+        conv = copy.deepcopy(conv)
+        send = False
     if messages_override:
         # The console may hold newer messages than the server (e.g. typed by a human).
         conv["messages"] = [
@@ -93,10 +127,11 @@ async def support_reply(
     history = conv["messages"]
     last_customer = next((m["content"] for m in reversed(history) if m["type"] == "customer"), conv["lastMessage"])
     articles = store.search_vault(last_customer, "support")
-    kb = "\n\n".join(f"[{a['title']}]\n{a['content']}" for a in articles)
+    kb = "\n\n".join(f"[{a['title']}]\n{a['content']}" for a in articles) or "(no matching articles)"
+    system = support_system(cfg)
 
     llm = get_llm()
-    async with working(agent_id) as agent:
+    async with working(agent_id, dry_run) as agent:
         if llm.available:
             prompt = (
                 f"Customer: {conv['userName']} <{conv['email']}> — plan: {conv['plan']}, "
@@ -106,7 +141,8 @@ async def support_reply(
                 + (f"Operator guidance for this reply: {instructions}\n\n" if instructions else "")
                 + "Write the next support reply to the customer."
             )
-            result = await llm.generate(system=SUPPORT_SYSTEM, prompt=prompt, max_tokens=4000, json_schema=SUPPORT_SCHEMA)
+            result = await llm.generate(system=system, prompt=prompt, max_tokens=4000,
+                                        model=cfg.model, effort=cfg.effort, json_schema=SUPPORT_SCHEMA)
             data = result.data or {}
             meta = _meta(result)
         else:
@@ -120,31 +156,41 @@ async def support_reply(
                 "sentiment": "neutral",
                 "suggested_status": "active",
             }
-            meta = {"source": "template", "model": None, "usage": {}}
+            meta = dict(TEMPLATE_META)
 
         agent_name = agent["name"] if agent else "Support Agent"
+        needs_escalation = bool(data.get("needs_escalation"))
+        auto_escalated = False
         sent_message = None
-        if send:
-            sent_message = store.append_message(conv, "agent", data["reply"], agent_name)
-            conv["unread"] = 0
-            if data.get("suggested_status"):
-                conv["status"] = data["suggested_status"]
-
-        if data.get("needs_escalation"):
-            store.log_activity(agent_id, f"Flagged {conv['ticketNumber']} for escalation",
-                               data.get("escalation_reason") or "Needs a human", "Escalated", "amber")
-        store.log_activity(agent_id, f"{'Replied to' if send else 'Drafted reply for'} {conv['ticketNumber']}",
-                           f"{conv['userName']} — {conv['lastMessage'][:60]}")
+        if not dry_run:
+            if send:
+                sent_message = store.append_message(conv, "agent", data["reply"], agent_name)
+                conv["unread"] = 0
+                if data.get("suggested_status"):
+                    conv["status"] = data["suggested_status"]
+            if needs_escalation:
+                reason = data.get("escalation_reason") or "Needs a human"
+                if cfg.autoEscalation and conv["status"] != "escalated":
+                    conv["status"] = "escalated"
+                    store.append_message(conv, "system", f"Auto-escalated by {agent_name}: {reason}")
+                    auto_escalated = True
+                store.log_activity(agent_id,
+                                   f"{'Auto-escalated' if auto_escalated else 'Flagged'} {conv['ticketNumber']}",
+                                   reason, "Escalated", "amber")
+            store.log_activity(agent_id, f"{'Replied to' if send else 'Drafted reply for'} {conv['ticketNumber']}",
+                               f"{conv['userName']} — {conv['lastMessage'][:60]}")
 
     return {
         "conversationId": conv_id,
         "reply": data["reply"],
-        "needsEscalation": data.get("needs_escalation", False),
+        "needsEscalation": needs_escalation,
+        "autoEscalated": auto_escalated,
         "escalationReason": data.get("escalation_reason") or None,
         "sentiment": data.get("sentiment"),
         "suggestedStatus": data.get("suggested_status"),
         "sources": [a["title"] for a in articles],
         "sentMessage": sent_message,
+        "systemPrompt": system if dry_run else None,
         **meta,
     }
 
@@ -153,21 +199,22 @@ async def support_reply(
 # LEADS
 # ════════════════════════════════════════════════════════════
 
+SUBSCORES = ("problemFit", "intentSignals", "profileFit", "accessibility")
+
+# The model rates each dimension; the overall score is computed here from the
+# weights in Settings, so changing weights changes scores deterministically.
 SCORE_SCHEMA = {
     "type": "object",
     "properties": {
-        "problemFit": {"type": "integer", "description": "0-100"},
-        "intentSignals": {"type": "integer", "description": "0-100"},
-        "profileFit": {"type": "integer", "description": "0-100"},
+        "problemFit": {"type": "integer", "description": "0-100: how well their problem matches what we solve"},
+        "intentSignals": {"type": "integer", "description": "0-100: evidence they are looking to act soon"},
+        "profileFit": {"type": "integer", "description": "0-100: match against the ideal customer profile"},
         "accessibility": {"type": "integer", "description": "0-100: how reachable they are"},
-        "score": {"type": "integer", "description": "0-100 overall qualification"},
-        "recommendedStage": {"type": "string", "enum": ["discovered", "qualified"]},
         "rationale": {"type": "string", "description": "2-3 sentences"},
         "painPoints": {"type": "array", "items": {"type": "string"}},
         "intentEvidence": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["problemFit", "intentSignals", "profileFit", "accessibility", "score",
-                 "recommendedStage", "rationale", "painPoints", "intentEvidence"],
+    "required": [*SUBSCORES, "rationale", "painPoints", "intentEvidence"],
     "additionalProperties": False,
 }
 
@@ -184,40 +231,50 @@ def _clamp(v: Any) -> int:
         return 0
 
 
-async def score_lead(lead_data: Dict[str, Any]) -> Dict[str, Any]:
-    lead = store.upsert_lead(lead_data)
+async def score_lead(lead_data: Dict[str, Any], *, cfg: Optional[LeadgenConfig] = None, dry_run: bool = False) -> Dict[str, Any]:
+    cfg = cfg or config_store.get("leadgen")
+    _require_enabled(cfg, "leadgen")
+    if dry_run:
+        lead = {**store.LEADS.get(lead_data["id"], {}), **lead_data}
+    else:
+        lead = store.upsert_lead(lead_data)
     agent_id = store.ROUTING["lead_score"]
+    system = leadgen_system(cfg)
     llm = get_llm()
-    async with working(agent_id):
+    async with working(agent_id, dry_run):
         if llm.available:
             result = await llm.generate(
-                system=LEADGEN_SYSTEM,
-                prompt=f"<lead>\n{_lead_brief(lead)}\n</lead>\n\nScore this lead against our ideal customer profile.",
-                max_tokens=4000,
-                effort="medium",
-                json_schema=SCORE_SCHEMA,
+                system=system,
+                prompt=f"<lead>\n{_lead_brief(lead)}\n</lead>\n\nRate this lead on each dimension.",
+                max_tokens=4000, model=cfg.model, effort=cfg.effort, json_schema=SCORE_SCHEMA,
             )
             data = result.data or {}
             meta = _meta(result)
         else:
-            base = _clamp(lead.get("score") or 60)
-            data = {"problemFit": base, "intentSignals": base - 5, "profileFit": base, "accessibility": base - 10,
-                    "score": base, "recommendedStage": "qualified" if base >= 80 else "discovered",
-                    "rationale": "Template mode: score carried over from the existing value.",
+            # Offsets cancel out under the default weights, so re-scoring a lead is stable
+            # (no drift), while custom weights still visibly move the result.
+            base = min(max(_clamp(lead.get("score") or 60), 5), 95)
+            data = {"problemFit": base + 5, "intentSignals": base - 5, "profileFit": base, "accessibility": base,
+                    "rationale": "Template mode: sub-scores derived from the existing score.",
                     "painPoints": [lead.get("painPoint", "")] if lead.get("painPoint") else [], "intentEvidence": []}
-            meta = {"source": "template", "model": None, "usage": {}}
+            meta = dict(TEMPLATE_META)
 
-        for k in ("problemFit", "intentSignals", "profileFit", "accessibility", "score"):
+        for k in SUBSCORES:
             data[k] = _clamp(data.get(k))
-            lead[k] = data[k]
-        # Only auto-advance; never move a lead backwards in the pipeline.
-        if lead.get("stage") == "discovered" and data.get("recommendedStage") == "qualified":
-            lead["stage"] = "qualified"
+        data["score"] = cfg.scoringWeights.combine(data)
+        data["qualifies"] = data["score"] >= cfg.qualifyThreshold
+        data["recommendedStage"] = "qualified" if data["qualifies"] else "discovered"
 
-        store.log_activity(agent_id, f"Scored lead {lead.get('name', lead['id'])}",
-                           f"{data['score']}/100 — {lead.get('source', '')}",
-                           "Qualified" if data["score"] >= 80 else None, "violet")
-    return {"lead": lead, **data, **meta}
+        if not dry_run:
+            for k in (*SUBSCORES, "score"):
+                lead[k] = data[k]
+            # Only auto-advance; never move a lead backwards in the pipeline.
+            if lead.get("stage") == "discovered" and data["qualifies"]:
+                lead["stage"] = "qualified"
+            store.log_activity(agent_id, f"Scored lead {lead.get('name', lead['id'])}",
+                               f"{data['score']}/100 — {lead.get('source', '')}",
+                               "Qualified" if data["qualifies"] else None, "violet")
+    return {"lead": lead, **data, "systemPrompt": system if dry_run else None, **meta}
 
 
 OUTREACH_SCHEMA = {
@@ -231,21 +288,23 @@ OUTREACH_SCHEMA = {
 }
 
 
-async def draft_outreach(lead_data: Dict[str, Any], channel: str, instructions: Optional[str]) -> Dict[str, Any]:
-    lead = store.upsert_lead(lead_data)
+async def draft_outreach(lead_data: Dict[str, Any], channel: str, instructions: Optional[str],
+                         *, cfg: Optional[LeadgenConfig] = None, dry_run: bool = False) -> Dict[str, Any]:
+    cfg = cfg or config_store.get("leadgen")
+    _require_enabled(cfg, "leadgen")
+    lead = {**store.LEADS.get(lead_data["id"], {}), **lead_data} if dry_run else store.upsert_lead(lead_data)
     agent_id = store.ROUTING["lead_outreach"]
     llm = get_llm()
-    async with working(agent_id):
+    async with working(agent_id, dry_run):
         if llm.available:
             result = await llm.generate(
-                system=LEADGEN_SYSTEM,
+                system=leadgen_system(cfg),
                 prompt=(
                     f"<lead>\n{_lead_brief(lead)}\n</lead>\n\nChannel: {channel}\n"
                     + (f"Operator guidance: {instructions}\n" if instructions else "")
                     + "Write the first-touch outreach message."
                 ),
-                max_tokens=2000,
-                json_schema=OUTREACH_SCHEMA,
+                max_tokens=2000, model=cfg.model, effort=cfg.effort, json_schema=OUTREACH_SCHEMA,
             )
             data = result.data or {}
             meta = _meta(result)
@@ -256,12 +315,13 @@ async def draft_outreach(lead_data: Dict[str, Any], channel: str, instructions: 
                 "message": f"Hi {first} — saw your post about {lead.get('painPoint', 'your workflow').lower()}. "
                            "We built Pretzel for exactly that. Open to a 15-minute call this week?",
             }
-            meta = {"source": "template", "model": None, "usage": {}}
+            meta = dict(TEMPLATE_META)
 
         draft = {"id": store.new_id("draft"), "leadId": lead["id"], "channel": channel,
                  "subject": data.get("subject") or None, "message": data["message"], "status": "draft", **meta}
-        store.OUTREACH_DRAFTS.insert(0, draft)
-        store.log_activity(agent_id, f"Drafted {channel} outreach", f"{lead.get('name', lead['id'])} — {lead.get('company', '')}")
+        if not dry_run:
+            store.OUTREACH_DRAFTS.insert(0, draft)
+            store.log_activity(agent_id, f"Drafted {channel} outreach", f"{lead.get('name', lead['id'])} — {lead.get('company', '')}")
     return draft
 
 
@@ -286,36 +346,54 @@ def _social_schema(platforms: List[str]) -> Dict[str, Any]:
     }
 
 
-async def generate_post(brief: str, platforms: List[str], post_type: str, campaign_id: Optional[str]) -> Dict[str, Any]:
+def find_prohibited(text: str, words: List[str]) -> List[str]:
+    lowered = text.lower()
+    hits = []
+    for w in words:
+        pattern = r"(?<!\w)" + re.escape(w.lower()) + r"(?!\w)"
+        if re.search(pattern, lowered):
+            hits.append(w)
+    return hits
+
+
+async def generate_post(brief: str, platforms: List[str], post_type: str, campaign_id: Optional[str],
+                        *, cfg: Optional[SocialConfig] = None, dry_run: bool = False) -> Dict[str, Any]:
+    cfg = cfg or config_store.get("social")
+    _require_enabled(cfg, "social")
     platforms = [p for p in platforms if p in PLATFORM_LIMITS] or ["twitter"]
     agent_id = store.ROUTING["social_post"]
     campaign = next((c for c in store.CAMPAIGNS if c["id"] == campaign_id), None)
+    system = social_system(cfg)
     llm = get_llm()
-    async with working(agent_id):
+    async with working(agent_id, dry_run):
         if llm.available:
             limits = ", ".join(f"{p}: max {PLATFORM_LIMITS[p]} characters" for p in platforms)
             result = await llm.generate(
-                system=SOCIAL_SYSTEM,
+                system=system,
                 prompt=(
                     f"Post type: {post_type}\nPlatforms and hard limits: {limits}\n"
                     + (f"Campaign: {campaign['name']} — {campaign['description']}\n" if campaign else "")
                     + f"Brief from the operator:\n{brief or '(none — pick a useful topic for our audience)'}\n\n"
                     "Write one variant per platform."
                 ),
-                max_tokens=3000,
-                json_schema=_social_schema(platforms),
+                max_tokens=3000, model=cfg.model, effort=cfg.effort, json_schema=_social_schema(platforms),
             )
             data = result.data or {}
             meta = _meta(result)
         else:
             text = brief.strip() or "Construction projects don't fail on the job site — they fail in the inbox."
-            data = {"variants": {p: text[: PLATFORM_LIMITS[p]] for p in platforms}, "hashtags": ["#construction"]}
-            meta = {"source": "template", "model": None, "usage": {}}
+            data = {"variants": {p: text for p in platforms}, "hashtags": []}
+            meta = dict(TEMPLATE_META)
 
         # Enforce platform limits server-side; models occasionally overshoot.
         variants = {p: (data.get("variants") or {}).get(p, "")[: PLATFORM_LIMITS[p]] for p in platforms}
+        hashtags = list(dict.fromkeys([*cfg.brandedHashtags, *data.get("hashtags", [])]))
+        flagged = sorted({w for v in variants.values() for w in find_prohibited(v, cfg.prohibitedWords)})
         post = {"id": store.new_id("post"), "platforms": platforms, "type": post_type, "variants": variants,
-                "hashtags": data.get("hashtags", []), "status": "draft", "campaignId": campaign_id, **meta}
-        store.POSTS.insert(0, post)
-        store.log_activity(agent_id, f"Drafted {post_type} post", f"{', '.join(platforms)} — {brief[:60] or 'auto topic'}")
+                "hashtags": hashtags, "flaggedWords": flagged, "status": "needs_review" if flagged else "draft",
+                "campaignId": campaign_id, "systemPrompt": system if dry_run else None, **meta}
+        if not dry_run:
+            store.POSTS.insert(0, post)
+            store.log_activity(agent_id, f"Drafted {post_type} post", f"{', '.join(platforms)} — {brief[:60] or 'auto topic'}",
+                               "Flagged" if flagged else None, "red")
     return post

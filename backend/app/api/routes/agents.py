@@ -11,8 +11,13 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from pydantic import ValidationError
+
 from app.agents import runtime, store
+from app.agents.config import AGENT_KINDS, EFFORTS, MODELS
+from app.agents.config import store as config_store
 from app.agents.llm import AgentRuntimeError, get_llm
+from app.agents.prompts import BUILDERS
 from app.schemas import agents as schemas
 
 router = APIRouter()
@@ -267,22 +272,103 @@ async def add_training_example(payload: schemas.AgentTrainingBase):
     return {"status": "created", "training_id": store.new_id("tr")}
 
 
-@router.get("/settings/{agent_type}")
-async def get_agent_settings(agent_type: str):
-    llm = get_llm()
+def _check_kind(agent_type: str) -> None:
+    if agent_type not in AGENT_KINDS:
+        raise HTTPException(status_code=404, detail=f"Unknown agent type. Must be one of {AGENT_KINDS}")
+
+
+def _validation_detail(exc: ValidationError) -> str:
+    return "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors())
+
+
+def _settings_payload(kind: str, cfg=None) -> Dict[str, Any]:
+    cfg = cfg or config_store.get(kind)
+    return {**cfg.model_dump(), "effectiveSystemPrompt": BUILDERS[kind](cfg)}
+
+
+@router.get("/settings")
+async def get_all_settings():
+    """Everything the Settings page needs in one call."""
     return {
-        "agent_type": agent_type,
-        "model": llm.model,
-        "effort": llm.default_effort,
-        "mode": llm.status()["mode"],
-        "auto_escalation": True,
-        "human_review_required": True,
+        "configs": {k: _settings_payload(k) for k in AGENT_KINDS},
+        "options": {
+            "models": [{"id": mid, **{k: v for k, v in meta.items() if k != "server_fallback"}} for mid, meta in MODELS.items()],
+            "efforts": EFFORTS,
+        },
+        "runtime": get_llm().status(),
+        "persistent": config_store.persistent,
     }
 
 
-@router.post("/settings/{agent_type}")
+@router.get("/settings/{agent_type}")
+async def get_agent_settings(agent_type: str):
+    _check_kind(agent_type)
+    return _settings_payload(agent_type)
+
+
+@router.put("/settings/{agent_type}")
 async def update_agent_settings(agent_type: str, payload: Dict[str, Any]):
-    return {"status": "updated", "agent_type": agent_type}
+    """Partial update: send only the fields that changed. Validated before anything is saved."""
+    _check_kind(agent_type)
+    try:
+        cfg = config_store.update(agent_type, payload)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=_validation_detail(exc))
+    runtime.sync_agent_status()
+    changed = ", ".join(sorted(k for k in payload if k != "kind")) or "no fields"
+    agent_id = next(a["id"] for a in store.AGENTS if a["type"] == agent_type)
+    store.log_activity(agent_id, "Settings updated", changed)
+    return _settings_payload(agent_type, cfg)
+
+
+@router.post("/settings/{agent_type}/reset")
+async def reset_agent_settings(agent_type: str):
+    _check_kind(agent_type)
+    cfg = config_store.reset(agent_type)
+    runtime.sync_agent_status()
+    return _settings_payload(agent_type, cfg)
+
+
+class SettingsTestRequest(BaseModel):
+    config: Dict[str, Any] = {}  # unsaved edits to try; merged onto the saved config
+    input: Optional[str] = Field(None, max_length=4000)  # optional sample text for the job
+
+
+SAMPLE_LEAD = {
+    "id": "settings-test-lead", "name": "Jordan Reyes", "role": "Operations Manager",
+    "company": "Reyes Builders", "industry": "General contracting", "companySize": "40",
+    "source": "Reddit r/Construction", "handle": "@jreyes",
+    "painPoint": "Our subs never see the latest drawings and change orders get lost in email threads",
+}
+
+
+@router.post("/settings/{agent_type}/test")
+async def test_agent_settings(agent_type: str, payload: SettingsTestRequest):
+    """Run the agent once with (possibly unsaved) settings. Writes nothing: no messages, leads, posts or activity."""
+    _check_kind(agent_type)
+    try:
+        cfg = config_store.build(agent_type, {**payload.config, "enabled": True})
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=_validation_detail(exc))
+    try:
+        if agent_type == "support":
+            messages = None
+            if payload.input:
+                messages = [{"id": "t1", "type": "customer", "content": payload.input}]
+            result = await runtime.support_reply("1", messages_override=messages, cfg=cfg, dry_run=True)
+            output = result["reply"]
+        elif agent_type == "leadgen":
+            lead = {**SAMPLE_LEAD, **({"painPoint": payload.input} if payload.input else {})}
+            result = await runtime.score_lead(lead, cfg=cfg, dry_run=True)
+            output = f"Score {result['score']}/100 ({'qualifies' if result['qualifies'] else 'below threshold'}). {result['rationale']}"
+        else:
+            result = await runtime.generate_post(payload.input or "", ["twitter", "linkedin"], "educational", None,
+                                                 cfg=cfg, dry_run=True)
+            output = "\n\n".join(f"[{p}] {t}" for p, t in result["variants"].items())
+    except AgentRuntimeError as exc:
+        _raise(exc)
+    return {"output": output, "result": result, "systemPrompt": BUILDERS[agent_type](cfg),
+            "model": result.get("model"), "source": result.get("source")}
 
 
 # ════════════════════════════════════════════════════════════

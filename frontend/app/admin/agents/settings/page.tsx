@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Headphones,
@@ -22,14 +22,24 @@ import {
   Save,
   Play,
   RotateCcw,
-  Cpu,
   Sliders,
-  GitBranch,
-  FileText,
+  Loader2,
 } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
 import { Slider } from '@/components/ui/slider';
-// recharts available for charts if needed
+import { AgentConfigPanel, PlannedSection, type TestState } from '@/components/agents/agent-config-panel';
+import { RuntimeBadge } from '@/components/agents/runtime-badge';
+import {
+  fetchAgentSettings,
+  resetAgentSettings,
+  saveAgentSettings,
+  testAgentSettings,
+  type AgentConfig,
+  type AgentConfigMap,
+  type AgentKind,
+  type AgentSettingsBundle,
+  type SavedConfig,
+} from '@/lib/api';
 
 // -------------------------------------------
 // TYPES
@@ -63,7 +73,7 @@ const integrations: IntegrationItem[] = [
   { id: 'int7', name: 'LinkedIn API', icon: 'linkedin', color: '#0A66C2', description: 'Company posts and engagement tracking', connected: true, account: 'Company Page', lastSync: '10m ago' },
   { id: 'int8', name: 'Instagram API', icon: 'instagram', color: '#E4405F', description: 'Post management and comment replies', connected: true, account: '@company', lastSync: '12m ago', issue: 'Rate limit warning' },
   { id: 'int9', name: 'Stripe', icon: 'stripe', color: '#635BFF', description: 'Billing events and payment status sync', connected: true, account: 'acct_1234567890', lastSync: '3m ago' },
-  { id: 'int10', name: 'OpenAI', icon: 'openai', color: '#10A37F', description: 'LLM API for agent responses', connected: true, account: 'org-abc123', lastSync: 'Live' },
+  { id: 'int10', name: 'Anthropic (Claude)', icon: 'anthropic', color: '#D97757', description: 'LLM API for agent responses (status is live in the Agent Runtime card)', connected: true, account: 'ANTHROPIC_API_KEY', lastSync: 'Live' },
   { id: 'int11', name: 'SendGrid', icon: 'sendgrid', color: '#1A82E2', description: 'Email notifications and outreach', connected: true, account: 'api@company.sendgrid', lastSync: '15m ago' },
   { id: 'int12', name: 'Notion', icon: 'notion', color: '#000000', description: 'Knowledge base and documentation sync', connected: true, account: 'workspace@notion.so', lastSync: '20m ago' },
 ];
@@ -94,128 +104,12 @@ const agentTabs: { id: AgentType; label: string; icon: typeof Headphones; color:
 // -------------------------------------------
 
 function SupportAgentSettings() {
-  const [model, setModel] = useState('gpt4o');
-  const [temperature, setTemperature] = useState([0.3]);
-  const [maxTokens, setMaxTokens] = useState([1024]);
   const [maxAttempts, setMaxAttempts] = useState(3);
   const [escalationTimeout, setEscalationTimeout] = useState(300);
-  const [autoEscalation, setAutoEscalation] = useState(true);
   const [sentimentThreshold, setSentimentThreshold] = useState([-0.5]);
-  const [prompt, setPrompt] = useState(`# Role
-You are a professional customer support agent for a SaaS platform.
-Your name is {{agent_name}}. Be friendly, efficient, and thorough.
-
-# Context
-Customer: {{customer_name}}
-Plan: {{account_plan}}
-Issue Category: {{ticket_type}}
-
-# Instructions
-1. Greet the customer by name and acknowledge their issue
-2. Ask clarifying questions if the issue is unclear
-3. Check available knowledge base articles: {{kb_articles}}
-4. Provide step-by-step solutions
-5. If unable to resolve within 3 messages, escalate to L2
-6. Always confirm the issue is resolved before closing
-
-# Tone
-- Professional but warm
-- Use simple language, avoid jargon
-- Show empathy for frustrating issues
-- Be concise (max 3 sentences per response)
-
-# Escalation Triggers
-- Technical issues requiring engineering
-- Billing disputes over $500
-- Account security concerns
-- Customer explicitly requests human agent`);
-
-  const variables = [
-    { name: '{{customer_name}}', desc: "Customer's display name" },
-    { name: '{{ticket_type}}', desc: 'Category of issue' },
-    { name: '{{account_plan}}', desc: 'Subscription tier' },
-    { name: '{{conversation_history}}', desc: 'Previous messages' },
-    { name: '{{kb_articles}}', desc: 'Relevant help articles' },
-    { name: '{{agent_name}}', desc: "Agent's identifier" },
-  ];
-
-  const escalationRules = [
-    { id: 'er1', label: 'Max attempts exceeded', enabled: true },
-    { id: 'er2', label: 'Customer requests human', enabled: true },
-    { id: 'er3', label: 'Negative sentiment detected', enabled: true },
-    { id: 'er4', label: 'Billing dispute > $500', enabled: true },
-    { id: 'er5', label: 'Security-related inquiry', enabled: true },
-    { id: 'er6', label: 'Technical - needs engineering', enabled: true },
-  ];
-
-  const [rules, setRules] = useState(escalationRules);
 
   return (
     <div className="space-y-6">
-      {/* LLM Config */}
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3 }}
-        className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
-      >
-        <div className="flex items-center gap-2 mb-5">
-          <Cpu size={18} className="text-emerald-400" />
-          <h3 className="text-base font-semibold text-slate-100">LLM Configuration</h3>
-        </div>
-
-        <div className="space-y-5">
-          {/* Model */}
-          <div>
-            <label className="text-[13px] font-medium text-slate-300 mb-2 block">Model</label>
-            <div className="grid grid-cols-2 gap-2">
-              {[
-                { value: 'gpt4o', label: 'OpenAI GPT-4o', badge: 'Recommended', badgeColor: 'bg-emerald-100 text-emerald-400' },
-                { value: 'gpt4omini', label: 'GPT-4o-mini', badge: 'Faster', badgeColor: 'bg-sky-100 text-sky-400' },
-                { value: 'claude', label: 'Claude 3.5 Sonnet', badge: 'Best reasoning', badgeColor: 'bg-violet-100 text-violet-400' },
-                { value: 'gemini', label: 'Gemini 1.5 Pro', badge: 'Long context', badgeColor: 'bg-amber-100 text-amber-400' },
-              ].map(m => (
-                <button
-                  key={m.value}
-                  onClick={() => setModel(m.value)}
-                  className={`flex items-center justify-between px-3 py-2.5 rounded-lg border text-left transition-all ${
-                    model === m.value
-                      ? 'border-emerald-500 bg-slate-800/50 ring-1 ring-[#177E89]'
-                      : 'border-slate-800 hover:border-slate-300'
-                  }`}
-                >
-                  <span className="text-[13px] font-medium text-slate-300">{m.label}</span>
-                  <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${m.badgeColor}`}>{m.badge}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Temperature */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-[13px] font-medium text-slate-300">Temperature (Creativity)</label>
-              <span className="text-[13px] font-semibold text-emerald-400">{temperature[0]}</span>
-            </div>
-            <Slider value={temperature} onValueChange={setTemperature} min={0} max={1} step={0.1} className="mb-1" />
-            <div className="flex justify-between">
-              <span className="text-[11px] text-slate-400">Deterministic</span>
-              <span className="text-[11px] text-slate-400">Creative</span>
-            </div>
-          </div>
-
-          {/* Max Tokens */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-[13px] font-medium text-slate-300">Max Response Length</label>
-              <span className="text-[13px] font-semibold text-emerald-400">{maxTokens[0]} tokens</span>
-            </div>
-            <Slider value={maxTokens} onValueChange={setMaxTokens} min={256} max={4096} step={256} />
-            <p className="text-[11px] text-slate-400 mt-1">~{Math.round(maxTokens[0] * 0.75)} words</p>
-          </div>
-        </div>
-      </motion.div>
-
       {/* Behavior */}
       <motion.div
         initial={{ opacity: 0, y: 12 }}
@@ -247,13 +141,6 @@ Issue Category: {{ticket_type}}
               className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
             />
           </div>
-          <div className="flex items-center justify-between">
-            <div>
-              <label className="text-[13px] font-medium text-slate-300">Auto-escalation</label>
-              <p className="text-[11px] text-slate-400">Automatically escalate unresolved issues</p>
-            </div>
-            <Switch checked={autoEscalation} onCheckedChange={setAutoEscalation} />
-          </div>
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="text-[13px] font-medium text-slate-300">Sentiment Threshold</label>
@@ -261,75 +148,6 @@ Issue Category: {{ticket_type}}
             </div>
             <Slider value={sentimentThreshold} onValueChange={setSentimentThreshold} min={-1} max={0} step={0.1} />
           </div>
-        </div>
-      </motion.div>
-
-      {/* Prompt Editor */}
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, delay: 0.1 }}
-        className="bg-slate-900/40 rounded-xl border border-slate-800 shadow-sm overflow-hidden"
-      >
-        <div className="p-6 border-b border-slate-800">
-          <div className="flex items-center gap-2 mb-1">
-            <FileText size={18} className="text-emerald-400" />
-            <h3 className="text-base font-semibold text-slate-100">System Prompt</h3>
-          </div>
-          <p className="text-[12px] text-slate-500">This prompt defines the agent&apos;s core behavior</p>
-        </div>
-        <div className="flex">
-          <div className="flex-1 p-4">
-            <textarea
-              value={prompt}
-              onChange={e => setPrompt(e.target.value)}
-              className="w-full min-h-[300px] p-4 rounded-lg text-[13px] leading-relaxed focus:outline-none resize-none font-mono"
-              style={{ backgroundColor: '#452103', color: '#E8D5B7', border: '1px solid #5a2d04', outlineColor: '#FFC857' }}
-              spellCheck={false}
-            />
-          </div>
-          <div className="w-56 border-l border-slate-800 p-4 bg-slate-800/50">
-            <h4 className="text-[12px] font-semibold text-slate-300 mb-3">Available Variables</h4>
-            <div className="space-y-2">
-              {variables.map(v => (
-                <button
-                  key={v.name}
-                  onClick={() => setPrompt(p => p + v.name)}
-                  className="w-full text-left px-2.5 py-1.5 rounded-md bg-violet-100 hover:bg-violet-200 transition-colors"
-                >
-                  <span className="text-[11px] font-mono text-violet-400">{v.name}</span>
-                  <p className="text-[10px] text-violet-600 mt-0.5">{v.desc}</p>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      </motion.div>
-
-      {/* Escalation Rules */}
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, delay: 0.15 }}
-        className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
-      >
-        <div className="flex items-center gap-2 mb-5">
-          <GitBranch size={18} className="text-emerald-400" />
-          <h3 className="text-base font-semibold text-slate-100">Escalation Rules</h3>
-        </div>
-
-        <div className="space-y-3">
-          {rules.map(rule => (
-            <div key={rule.id} className="flex items-center justify-between py-2.5 px-4 rounded-lg bg-slate-800/50">
-              <span className="text-[13px] text-slate-300">{rule.label}</span>
-              <Switch
-                checked={rule.enabled}
-                onCheckedChange={() =>
-                  setRules(prev => prev.map(r => r.id === rule.id ? { ...r, enabled: !r.enabled } : r))
-                }
-              />
-            </div>
-          ))}
         </div>
       </motion.div>
 
@@ -383,14 +201,8 @@ function SocialAgentSettings() {
   const [promoPercent, setPromoPercent] = useState([30]);
   const [approvalRequired, setApprovalRequired] = useState('high');
   const [autoSchedule, setAutoSchedule] = useState(true);
-  const [brandVoice, setBrandVoice] = useState('Knowledgeable but approachable. Use data and examples to support claims. Match platform tone - professional for LinkedIn, casual for Twitter.');
-  const [formality, setFormality] = useState([70]);
-  const [emojiUsage, setEmojiUsage] = useState([40]);
-  const [brandedHashtags, setBrandedHashtags] = useState('#NexusAI, #BuildWithAI');
   const [autoHashtags, setAutoHashtags] = useState(true);
   const [maxHashtags, setMaxHashtags] = useState({ twitter: 3, linkedin: 5, instagram: 10, facebook: 3 });
-  const [autoScreen, setAutoScreen] = useState(true);
-  const [prohibitedWords, setProhibitedWords] = useState('guarantee, promise, scam, fake, misleading, spam');
 
   const togglePlatform = (id: string) => {
     setPlatforms(prev => prev.map(p => p.id === id ? { ...p, connected: !p.connected } : p));
@@ -472,52 +284,6 @@ function SocialAgentSettings() {
         </div>
       </motion.div>
 
-      {/* Brand Voice */}
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, delay: 0.1 }}
-        className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
-      >
-        <h3 className="text-base font-semibold text-slate-100 mb-5">Brand Voice</h3>
-
-        <div className="space-y-5">
-          <div>
-            <label className="text-[13px] font-medium text-slate-300 mb-2 block">Voice Description</label>
-            <textarea
-              value={brandVoice}
-              onChange={e => setBrandVoice(e.target.value)}
-              className="w-full min-h-[80px] p-3 rounded-lg border border-slate-800 text-[13px] text-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500 resize-none"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-5">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-[13px] font-medium text-slate-300">Formality</label>
-                <span className="text-[13px] font-semibold text-sky-400">{formality[0]}%</span>
-              </div>
-              <Slider value={formality} onValueChange={setFormality} min={0} max={100} step={5} />
-              <div className="flex justify-between mt-1">
-                <span className="text-[11px] text-slate-400">Casual</span>
-                <span className="text-[11px] text-slate-400">Formal</span>
-              </div>
-            </div>
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-[13px] font-medium text-slate-300">Emoji Usage</label>
-                <span className="text-[13px] font-semibold text-sky-400">{emojiUsage[0]}%</span>
-              </div>
-              <Slider value={emojiUsage} onValueChange={setEmojiUsage} min={0} max={100} step={5} />
-              <div className="flex justify-between mt-1">
-                <span className="text-[11px] text-slate-400">None</span>
-                <span className="text-[11px] text-slate-400">Frequent</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </motion.div>
-
       {/* Hashtag Settings */}
       <motion.div
         initial={{ opacity: 0, y: 12 }}
@@ -531,16 +297,6 @@ function SocialAgentSettings() {
         </div>
 
         <div className="space-y-5">
-          <div>
-            <label className="text-[13px] font-medium text-slate-300 mb-2 block">Branded Hashtags</label>
-            <input
-              type="text"
-              value={brandedHashtags}
-              onChange={e => setBrandedHashtags(e.target.value)}
-              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
-            />
-          </div>
-
           <div className="flex items-center justify-between">
             <div>
               <label className="text-[13px] font-medium text-slate-300">Auto-generate hashtags</label>
@@ -567,38 +323,6 @@ function SocialAgentSettings() {
           </div>
         </div>
       </motion.div>
-
-      {/* Compliance */}
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, delay: 0.2 }}
-        className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
-      >
-        <div className="flex items-center gap-2 mb-5">
-          <Shield size={18} className="text-sky-400" />
-          <h3 className="text-base font-semibold text-slate-100">Compliance</h3>
-        </div>
-
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <label className="text-[13px] font-medium text-slate-300">Auto-screen content</label>
-              <p className="text-[11px] text-slate-400">Check posts against compliance rules before publishing</p>
-            </div>
-            <Switch checked={autoScreen} onCheckedChange={setAutoScreen} />
-          </div>
-
-          <div>
-            <label className="text-[13px] font-medium text-slate-300 mb-2 block">Prohibited Words/Phrases</label>
-            <textarea
-              value={prohibitedWords}
-              onChange={e => setProhibitedWords(e.target.value)}
-              className="w-full min-h-[60px] p-3 rounded-lg border border-slate-800 text-[13px] text-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500 resize-none"
-            />
-          </div>
-        </div>
-      </motion.div>
     </div>
   );
 }
@@ -609,17 +333,12 @@ function SocialAgentSettings() {
 
 function LeadGenAgentSettings() {
   const [maxDailyLeads, setMaxDailyLeads] = useState(50);
-  const [minScore, setMinScore] = useState([60]);
   const [duplicateWindow, setDuplicateWindow] = useState(30);
   const [maxFollowUps, setMaxFollowUps] = useState(3);
   const [followUpInterval, setFollowUpInterval] = useState(48);
   const [sequenceDuration, setSequenceDuration] = useState(14);
-  const [problemFitWeight, setProblemFitWeight] = useState([25]);
-  const [intentWeight, setIntentWeight] = useState([25]);
-  const [profileWeight, setProfileWeight] = useState([25]);
-  const [accessibilityWeight, setAccessibilityWeight] = useState([25]);
   const [crmProvider, setCrmProvider] = useState('hubspot');
-  const [crmApiKey, setCrmApiKey] = useState('pat-na1-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx');
+  const [crmApiKey, setCrmApiKey] = useState('');
   const [autoSync, setAutoSync] = useState(true);
   const [transparencyMode, setTransparencyMode] = useState(true);
   const [optOutHandling, setOptOutHandling] = useState(true);
@@ -639,7 +358,7 @@ function LeadGenAgentSettings() {
           <h3 className="text-base font-semibold text-slate-100">Scan Configuration</h3>
         </div>
 
-        <div className="grid grid-cols-3 gap-5">
+        <div className="grid grid-cols-2 gap-5">
           <div>
             <label className="text-[13px] font-medium text-slate-300 mb-2 block">Max Daily Leads</label>
             <input
@@ -648,13 +367,6 @@ function LeadGenAgentSettings() {
               onChange={e => setMaxDailyLeads(Number(e.target.value))}
               className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
-          </div>
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-[13px] font-medium text-slate-300">Min Qualification Score</label>
-              <span className="text-[13px] font-semibold text-emerald-400">{minScore[0]}</span>
-            </div>
-            <Slider value={minScore} onValueChange={setMinScore} min={0} max={100} step={5} />
           </div>
           <div>
             <label className="text-[13px] font-medium text-slate-300 mb-2 block">Duplicate Window (days)</label>
@@ -707,42 +419,6 @@ function LeadGenAgentSettings() {
               onChange={e => setSequenceDuration(Number(e.target.value))}
               className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
-          </div>
-        </div>
-      </motion.div>
-
-      {/* Qualification Weights */}
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, delay: 0.1 }}
-        className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
-      >
-        <h3 className="text-base font-semibold text-slate-100 mb-5">Qualification Weights</h3>
-
-        <div className="space-y-5">
-          {[
-            { label: 'Problem Fit', value: problemFitWeight, setter: setProblemFitWeight, color: '#34d399' },
-            { label: 'Intent Signals', value: intentWeight, setter: setIntentWeight, color: '#38bdf8' },
-            { label: 'Profile Fit', value: profileWeight, setter: setProfileWeight, color: '#34d399' },
-            { label: 'Accessibility', value: accessibilityWeight, setter: setAccessibilityWeight, color: '#fbbf24' },
-          ].map(item => (
-            <div key={item.label}>
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-[13px] font-medium text-slate-300">{item.label}</label>
-                <span className="text-[13px] font-semibold" style={{ color: item.color }}>{item.value[0]}%</span>
-              </div>
-              <Slider value={item.value} onValueChange={item.setter} min={0} max={100} step={5} />
-            </div>
-          ))}
-
-          <div className="pt-2 border-t border-slate-800">
-            <div className="flex items-center justify-between">
-              <span className="text-[13px] text-slate-400">Total</span>
-              <span className={`text-[13px] font-bold ${problemFitWeight[0] + intentWeight[0] + profileWeight[0] + accessibilityWeight[0] === 100 ? 'text-emerald-600' : 'text-red-500'}`}>
-                {problemFitWeight[0] + intentWeight[0] + profileWeight[0] + accessibilityWeight[0]}%
-              </span>
-            </div>
           </div>
         </div>
       </motion.div>
@@ -1320,50 +996,261 @@ function GeneralSettings() {
 // MAIN PAGE
 // -------------------------------------------
 
+const AGENT_KINDS: AgentKind[] = ['support', 'social', 'leadgen'];
+const isAgentKind = (t: AgentType): t is AgentKind => (AGENT_KINDS as string[]).includes(t);
+
+const EMPTY_TEST: TestState = { input: '', running: false, result: null, error: null };
+
+/** Strip server-only fields so a saved config can be compared with / used as a draft. */
+function toDraft<K extends AgentKind>(saved: SavedConfig<K>): AgentConfigMap[K] {
+  const { effectiveSystemPrompt, ...rest } = saved;
+  return rest as unknown as AgentConfigMap[K];
+}
+
+/** Fields of `draft` that differ from `saved` — exactly what PUT expects. */
+function diff<K extends AgentKind>(draft: AgentConfigMap[K], saved: AgentConfigMap[K]): Partial<AgentConfigMap[K]> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(draft)) {
+    if (k === 'kind') continue;
+    if (JSON.stringify(v) !== JSON.stringify((saved as unknown as Record<string, unknown>)[k])) out[k] = v;
+  }
+  return out as Partial<AgentConfigMap[K]>;
+}
+
+type Drafts = { [K in AgentKind]: AgentConfigMap[K] };
+
 export default function SettingsPage() {
   const [activeAgent, setActiveAgent] = useState<AgentType>('support');
-  const [hasChanges] = useState(true);
+  const [bundle, setBundle] = useState<AgentSettingsBundle | null>(null);
+  const [drafts, setDrafts] = useState<Drafts | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [resetting, setResetting] = useState<AgentKind | null>(null);
+  const [tests, setTests] = useState<Record<AgentKind, TestState>>({
+    support: EMPTY_TEST, social: EMPTY_TEST, leadgen: EMPTY_TEST,
+  });
+
+  const load = useCallback(async () => {
+    setLoadError(null);
+    try {
+      const b = await fetchAgentSettings();
+      setBundle(b);
+      setDrafts({ support: toDraft(b.configs.support), social: toDraft(b.configs.social), leadgen: toDraft(b.configs.leadgen) });
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : 'Could not load settings');
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const patches = useMemo(() => {
+    if (!bundle || !drafts) return {} as Partial<Record<AgentKind, Record<string, unknown>>>;
+    const out: Partial<Record<AgentKind, Record<string, unknown>>> = {};
+    for (const k of AGENT_KINDS) {
+      const d = diff(drafts[k], toDraft(bundle.configs[k]));
+      if (Object.keys(d).length) out[k] = d;
+    }
+    return out;
+  }, [bundle, drafts]);
+  const dirtyKinds = Object.keys(patches) as AgentKind[];
+  const hasChanges = dirtyKinds.length > 0;
+
+  // Don't let a tab close silently eat edits.
+  useEffect(() => {
+    if (!hasChanges) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [hasChanges]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 3500);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  const applySaved = <K extends AgentKind>(kind: K, saved: SavedConfig<K>) => {
+    setBundle((b) => (b ? { ...b, configs: { ...b.configs, [kind]: saved } } : b));
+    setDrafts((d) => (d ? { ...d, [kind]: toDraft(saved) } : d));
+  };
+
+  const updateDraft = (kind: AgentKind, patch: Partial<AgentConfig>) => {
+    setDrafts((d) => (d ? { ...d, [kind]: { ...d[kind], ...patch } } : d));
+    setSaveError(null);
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    setSaveError(null);
+    const failures: string[] = [];
+    for (const kind of dirtyKinds) {
+      try {
+        applySaved(kind, await saveAgentSettings(kind, patches[kind] as Partial<AgentConfigMap[typeof kind]>));
+      } catch (e) {
+        failures.push(`${agentTabs.find((t) => t.id === kind)?.label}: ${e instanceof Error ? e.message : 'save failed'}`);
+      }
+    }
+    setSaving(false);
+    if (failures.length) setSaveError(failures.join(' · '));
+    else setNotice(`Saved. ${bundle?.persistent ? '' : 'Settings last until the backend restarts (set AGENT_CONFIG_PATH to keep them).'}`.trim());
+  };
+
+  const handleDiscard = () => {
+    if (!bundle) return;
+    setDrafts({ support: toDraft(bundle.configs.support), social: toDraft(bundle.configs.social), leadgen: toDraft(bundle.configs.leadgen) });
+    setSaveError(null);
+  };
+
+  const handleReset = async (kind: AgentKind) => {
+    if (!window.confirm('Reset this agent to its default settings? This saves immediately.')) return;
+    setResetting(kind);
+    try {
+      applySaved(kind, await resetAgentSettings(kind));
+      setNotice('Restored defaults.');
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : 'Reset failed');
+    } finally {
+      setResetting(null);
+    }
+  };
+
+  const setTest = (kind: AgentKind, patch: Partial<TestState>) =>
+    setTests((t) => ({ ...t, [kind]: { ...t[kind], ...patch } }));
+
+  const runTest = async (kind: AgentKind) => {
+    if (!drafts) return;
+    setTest(kind, { running: true, error: null });
+    try {
+      // Send the full draft (minus kind) so the server tests exactly what's on screen.
+      const { kind: _k, ...config } = drafts[kind];
+      const result = await testAgentSettings(kind, config, tests[kind].input);
+      setTest(kind, { running: false, result });
+    } catch (e) {
+      setTest(kind, { running: false, error: e instanceof Error ? e.message : 'Test failed' });
+    }
+  };
+
+  const renderAgentPanel = (kind: AgentKind) => {
+    if (loadError) {
+      return (
+        <div className="rounded-xl border border-red-900/60 bg-red-950/20 p-6 flex items-start justify-between gap-4" data-testid="settings-load-error">
+          <div className="flex items-start gap-3">
+            <AlertTriangle size={18} className="text-red-400 mt-0.5" />
+            <div>
+              <p className="text-[13px] font-medium text-red-200">Couldn&apos;t load live agent settings</p>
+              <p className="text-[12px] text-red-300/80 mt-0.5">{loadError}</p>
+            </div>
+          </div>
+          <button onClick={load} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs text-slate-200 border border-slate-700 hover:bg-slate-800">
+            <RefreshCw size={12} /> Retry
+          </button>
+        </div>
+      );
+    }
+    if (!bundle || !drafts) {
+      return (
+        <div className="flex items-center gap-2 text-[13px] text-slate-500 py-10 justify-center">
+          <Loader2 size={16} className="animate-spin" /> Loading agent settings…
+        </div>
+      );
+    }
+    return (
+      <AgentConfigPanel
+        kind={kind}
+        draft={drafts[kind]}
+        savedPrompt={bundle.configs[kind].effectiveSystemPrompt}
+        models={bundle.options.models}
+        efforts={bundle.options.efforts}
+        dirty={Boolean(patches[kind])}
+        test={tests[kind]}
+        onChange={(p) => updateDraft(kind, p)}
+        onReset={() => handleReset(kind)}
+        resetting={resetting === kind}
+        onTestInput={(input) => setTest(kind, { input })}
+        onRunTest={() => runTest(kind)}
+      />
+    );
+  };
 
   const renderAgentContent = () => {
     switch (activeAgent) {
-      case 'support': return <SupportAgentSettings />;
-      case 'social': return <SocialAgentSettings />;
-      case 'leadgen': return <LeadGenAgentSettings />;
-      case 'integrations': return <IntegrationsSettings />;
-      case 'general': return <GeneralSettings />;
-      default: return <SupportAgentSettings />;
+      case 'support':
+        return <>{renderAgentPanel('support')}<PlannedSection><SupportAgentSettings /></PlannedSection></>;
+      case 'social':
+        return <>{renderAgentPanel('social')}<PlannedSection><SocialAgentSettings /></PlannedSection></>;
+      case 'leadgen':
+        return <>{renderAgentPanel('leadgen')}<PlannedSection><LeadGenAgentSettings /></PlannedSection></>;
+      case 'integrations':
+        return <PlannedSection note="Connection status below is sample data. Only the Claude connection is real: see the runtime badge."><IntegrationsSettings /></PlannedSection>;
+      case 'general':
+        return <PlannedSection><GeneralSettings /></PlannedSection>;
     }
   };
 
   const activeTab = agentTabs.find(t => t.id === activeAgent)!;
+  const activeKind = isAgentKind(activeAgent) ? activeAgent : null;
 
   return (
     <div className="p-8">
       {/* Page Header */}
-      <div className="flex items-start justify-between mb-8">
+      <div className="flex items-start justify-between mb-8 gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-100 tracking-tight">Agent Settings</h1>
-          <p className="mt-1 text-[13px] text-slate-500">Configure behavior, prompts, and integrations for your AI agent fleet</p>
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-bold text-slate-100 tracking-tight">Agent Settings</h1>
+            <RuntimeBadge />
+          </div>
+          <p className="mt-1 text-[13px] text-slate-500">Configure models, behavior and guardrails for your AI agent fleet</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 shrink-0">
+          {notice && !hasChanges && (
+            <span className="flex items-center gap-1.5 text-[12px] text-emerald-400 font-medium" data-testid="save-notice">
+              <Check size={14} /> {notice}
+            </span>
+          )}
           {hasChanges && (
             <>
-              <span className="flex items-center gap-1.5 text-[12px] text-amber-600 font-medium">
+              <span className="flex items-center gap-1.5 text-[12px] text-amber-500 font-medium" data-testid="unsaved-indicator">
                 <AlertTriangle size={14} /> Unsaved changes
+                <span className="text-slate-500 font-normal">
+                  ({dirtyKinds.map((k) => agentTabs.find((t) => t.id === k)?.label.replace(' Agent', '')).join(', ')})
+                </span>
               </span>
-              <button className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-400 hover:bg-slate-800/50 transition-colors border border-slate-800">
+              <button
+                onClick={handleDiscard}
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-400 hover:bg-slate-800/50 transition-colors border border-slate-800"
+              >
                 <RotateCcw size={12} /> Discard
               </button>
             </>
           )}
-          <button className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-slate-800 text-slate-300 hover:bg-slate-800/50 transition-colors">
-            <Play size={12} /> Test Agent
+          <button
+            data-testid="header-test"
+            onClick={() => activeKind && runTest(activeKind)}
+            disabled={!activeKind || !drafts || (activeKind ? tests[activeKind].running : false)}
+            title={activeKind ? 'Run this agent once with the settings on screen' : 'Pick an agent tab to test'}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-slate-800 text-slate-300 hover:bg-slate-800/50 transition-colors disabled:opacity-40"
+          >
+            {activeKind && tests[activeKind].running ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />} Test Agent
           </button>
-          <button className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-medium bg-emerald-600 text-white hover:bg-[#1a919d] transition-colors">
-            <Save size={12} /> Save Changes
+          <button
+            data-testid="save-settings"
+            onClick={handleSave}
+            disabled={!hasChanges || saving}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-medium bg-emerald-600 text-white hover:bg-[#1a919d] transition-colors disabled:opacity-40 disabled:hover:bg-emerald-600"
+          >
+            {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save Changes
           </button>
         </div>
       </div>
+
+      {saveError && (
+        <div className="mb-6 flex items-start gap-2 rounded-lg border border-red-900/60 bg-red-950/30 px-4 py-3 text-[12px] text-red-300" data-testid="save-error">
+          <AlertTriangle size={14} className="mt-0.5 shrink-0" /> {saveError}
+        </div>
+      )}
 
       {/* Layout: Sidebar + Content */}
       <div className="flex gap-6">
@@ -1372,9 +1259,12 @@ export default function SettingsPage() {
           <div className="flex flex-col gap-2 sticky top-4">
             {agentTabs.map(tab => {
               const isActive = activeAgent === tab.id;
+              const isDirty = isAgentKind(tab.id) && Boolean(patches[tab.id]);
               return (
                 <motion.button
                   key={tab.id}
+                  data-testid={`tab-${tab.id}`}
+                  title={tab.label}
                   onClick={() => setActiveAgent(tab.id)}
                   className={`relative w-12 h-12 rounded-xl flex items-center justify-center transition-colors duration-200 mx-auto ${
                     isActive ? '' : 'hover:bg-slate-800'
@@ -1387,6 +1277,7 @@ export default function SettingsPage() {
                   whileTap={{ scale: 0.95 }}
                 >
                   <tab.icon size={22} style={{ color: isActive ? tab.color : '#94a3b8' }} />
+                  {isDirty && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-400" />}
                   {isActive && (
                     <motion.div
                       layoutId="settingsActiveIndicator"
@@ -1414,6 +1305,9 @@ export default function SettingsPage() {
               <div className="flex items-center gap-2 mb-6">
                 <activeTab.icon size={20} style={{ color: activeTab.color }} />
                 <h2 className="text-lg font-semibold text-slate-100">{activeTab.label} Settings</h2>
+                {activeKind && drafts && !drafts[activeKind].enabled && (
+                  <span className="ml-2 text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-400">Paused</span>
+                )}
               </div>
               {renderAgentContent()}
             </motion.div>
@@ -1423,4 +1317,3 @@ export default function SettingsPage() {
     </div>
   );
 }
-
