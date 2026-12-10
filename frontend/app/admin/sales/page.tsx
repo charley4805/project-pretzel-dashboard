@@ -1,5 +1,6 @@
 'use client';
 
+import { API_BASE as BACKEND_PROXY } from '@/lib/backend';
 import React, { useState, useEffect, useCallback } from 'react';
 import { AnalyticsKpiCard } from '@/components/analytics/analytics-kpi-card';
 import { RevenueChart } from '@/components/analytics/revenue-chart';
@@ -13,7 +14,7 @@ import {
   ResponsiveContainer, CartesianGrid, Cell,
 } from 'recharts';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
+const API_BASE = BACKEND_PROXY; // same-origin proxy adds the admin token server-side
 
 const TIER_COLORS: Record<string, string> = {
   Solo: '#f59e0b',

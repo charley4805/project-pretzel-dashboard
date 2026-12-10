@@ -1,6 +1,9 @@
-from fastapi import FastAPI
+import os
+
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.api.routes import admin_analytics, marketing, sales, traffic, gmail_inbox, crm, social, agents
+from app.api.routes import admin_analytics, marketing, sales, traffic, gmail_inbox, crm, social, agents, hooks
+from app.auth import require_admin
 
 app = FastAPI(
     title="Project Pretzel Analytics API",
@@ -16,22 +19,32 @@ app = FastAPI(
     version="3.0.0",
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# The dashboard calls this API server-to-server through its /api/backend proxy, so
+# browsers need no CORS access. Add origins only for tools that must call it directly.
+_cors = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
+if _cors:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "X-Admin-Email"],
+    )
 
-app.include_router(admin_analytics.router, prefix="/api/admin/analytics", tags=["Analytics"])
-app.include_router(marketing.router,       prefix="/api/admin/marketing",  tags=["Marketing"])
-app.include_router(sales.router,           prefix="/api/admin/sales",       tags=["Sales"])
-app.include_router(traffic.router,         prefix="/api/admin/traffic",     tags=["Traffic"])
-app.include_router(gmail_inbox.router,     prefix="/api/admin/inbox",       tags=["Inbox"])
-app.include_router(crm.router,             prefix="/api/admin/crm",         tags=["CRM"])
-app.include_router(social.router,          prefix="/api/admin/social",      tags=["Social"])
-app.include_router(agents.router,           prefix="/api/admin/agents",      tags=["Agents"])
+# Every admin router requires the service token (see app/auth.py).
+_admin = [Depends(require_admin)]
+
+app.include_router(admin_analytics.router, prefix="/api/admin/analytics", tags=["Analytics"], dependencies=_admin)
+app.include_router(marketing.router,       prefix="/api/admin/marketing",  tags=["Marketing"], dependencies=_admin)
+app.include_router(sales.router,           prefix="/api/admin/sales",       tags=["Sales"], dependencies=_admin)
+app.include_router(traffic.router,         prefix="/api/admin/traffic",     tags=["Traffic"], dependencies=_admin)
+app.include_router(gmail_inbox.router,     prefix="/api/admin/inbox",       tags=["Inbox"], dependencies=_admin)
+app.include_router(crm.router,             prefix="/api/admin/crm",         tags=["CRM"], dependencies=_admin)
+app.include_router(social.router,          prefix="/api/admin/social",      tags=["Social"], dependencies=_admin)
+app.include_router(agents.router,           prefix="/api/admin/agents",      tags=["Agents"], dependencies=_admin)
+
+
+app.include_router(hooks.router, prefix="/api/hooks", tags=["Webhooks"])
 
 
 @app.on_event("startup")

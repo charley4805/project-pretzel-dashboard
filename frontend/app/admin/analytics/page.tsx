@@ -1,5 +1,6 @@
 'use client';
 
+import { API_BASE as BACKEND_PROXY } from '@/lib/backend';
 import React, { useState, useEffect, useCallback } from 'react';
 import { AnalyticsKpiCard } from '@/components/analytics/analytics-kpi-card';
 import { FounderInsightsPanel } from '@/components/analytics/founder-insights-panel';
@@ -12,7 +13,7 @@ import {
   Wrench, Star, Building2, CheckCircle, RefreshCw, WifiOff,
 } from 'lucide-react';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
+const API_BASE = BACKEND_PROXY; // same-origin proxy adds the admin token server-side
 
 function Disconnected({ label = 'Disconnected' }: { label?: string }) {
   return (

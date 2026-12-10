@@ -9,9 +9,6 @@ is declared BEFORE the catch-all /{agent_type} and /{agent_id}/... routes.
 from typing import Any, Dict, List, Optional
 
 import datetime as dt
-import hmac
-import os
-
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
@@ -19,6 +16,7 @@ from pydantic import ValidationError
 
 from app.agents import runtime, social_ops, store
 from app.agents.publisher import get_publisher
+from app.auth import admin_email
 from app.agents.config import AGENT_KINDS, EFFORTS, MODELS
 from app.agents.config import store as config_store
 from app.agents.llm import AgentRuntimeError, get_llm
@@ -73,7 +71,6 @@ class ApprovePostRequest(BaseModel):
     scheduledFor: Optional[dt.datetime] = None  # None = next free posting slot
     publishNow: bool = False
     variants: Optional[Dict[str, str]] = None   # operator edits, per platform
-    approvedBy: Optional[str] = Field(None, max_length=100)
 
 
 class LeadStageUpdate(BaseModel):
@@ -288,11 +285,12 @@ async def get_publisher_channels():
 
 
 @router.post("/social/posts/{post_id}/approve")
-async def approve_post(post_id: str, payload: ApprovePostRequest):
+async def approve_post(post_id: str, payload: ApprovePostRequest, request: Request):
     """Human-in-the-loop gate: schedule (default: next free slot) or publish now."""
     try:
+        # The signed-in admin, as vouched for by the dashboard proxy; not client-supplied.
         return await social_ops.approve_post(post_id, when=payload.scheduledFor, now=payload.publishNow,
-                                             variants=payload.variants, approved_by=payload.approvedBy or "Operator")
+                                             variants=payload.variants, approved_by=admin_email(request))
     except KeyError:
         raise HTTPException(status_code=404, detail="Post not found")
     except AgentRuntimeError as exc:
@@ -329,18 +327,6 @@ async def sync_publish_states():
         return {"changed": await social_ops.sync_states()}
     except AgentRuntimeError as exc:
         _raise(exc)
-
-
-@router.post("/social/webhooks/postiz")
-async def postiz_webhook(request: Request, token: str = ""):
-    """Register in Postiz → Settings → Webhooks as <api>/api/admin/agents/social/webhooks/postiz?token=<POSTIZ_WEBHOOK_SECRET>.
-    Postiz webhooks are unsigned, so the shared secret in the URL is the only check."""
-    secret = os.getenv("POSTIZ_WEBHOOK_SECRET", "")
-    if not secret or not hmac.compare_digest(token.encode(), secret.encode()):
-        raise HTTPException(status_code=403, detail="Bad or missing webhook token")
-    body = await request.json()
-    records = body if isinstance(body, list) else [body]
-    return {"changed": social_ops.apply_external_states(records)}
 
 
 # ── Autopilot (the marketing loop) ─────────────────────────

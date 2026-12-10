@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { UserMenu } from '@/components/auth/user-menu';
 import { BarChart3, TrendingUp, DollarSign, Activity, BarChart2, Mail, Share2, Menu, X, Bot, Headphones, MessageSquare, Target, Settings, BookOpen } from 'lucide-react';
 
 const navItemsMain = [
@@ -177,6 +178,7 @@ export function Sidebar() {
             <Activity size={10} style={{ color: '#177E89' }} />
             <span className="text-[10px] font-medium" style={{ color: '#177E89' }}>All systems operational</span>
           </div>
+          <UserMenu />
         </div>
       </aside>
     </>

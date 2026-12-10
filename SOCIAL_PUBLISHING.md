@@ -15,7 +15,7 @@ traffic each post drives.
  │ social_ops.autopilot_tick ─▶ runtime.generate_post (Claude, brand voice,  │
  │   every 15 min                 prohibited-word screen) ─▶ track_post (UTM)│
  │ social_ops.approve_post ─▶ publisher.PostizPublisher ──────────┐          │
- │ /social/webhooks/postiz ◀── publish results (+ /social/sync poll)│          │
+ │ /api/hooks/postiz ◀── publish results (+ /social/sync poll)      │          │
  │ /social/attribution ◀── analytics_events (utm_content = post id)│          │
  └─────────────────────────────────────────────────────────────────┼──────────┘
                                                                    ▼
@@ -48,7 +48,7 @@ rail (Ayrshare, Late, direct APIs) means writing one class.
 3. **API key:** Postiz → Settings → Public API. Set on the dashboard backend:
    `POSTIZ_API_KEY`, `POSTIZ_API_URL` (self-hosted: `https://<postiz-backend>/public/v1`).
 4. **Webhook:** set `POSTIZ_WEBHOOK_SECRET`, then in Postiz → Settings → Webhooks add
-   `https://<dashboard-api>/api/admin/agents/social/webhooks/postiz?token=<secret>`.
+   `https://<dashboard-api>/api/hooks/postiz?token=<secret>` (outside `/api/admin`, so it needs no admin token).
    Without it, `POST /social/sync` (also run by the autopilot loop) polls instead.
 5. **Attribution:** the Pretzel app must store `utm_*` query params in
    `analytics_events.metadata` (the Marketing page already reads `utm_source`).
@@ -73,7 +73,7 @@ rail (Ayrshare, Late, direct APIs) means writing one class.
 | POST | `/posts/{id}/cancel` · `/reject` | Pull from queue / discard |
 | GET | `/publisher` · `/channels` | Rail status, connected networks |
 | POST | `/sync` | Pull publish results from Postiz |
-| POST | `/webhooks/postiz?token=` | Postiz publish callback |
+| POST | `/api/hooks/postiz?token=` (not under `/social`) | Postiz publish callback |
 | GET/POST | `/autopilot` · `/autopilot/run?force=` | Status / run one planning step (cron uses `force=false`) |
 | GET | `/attribution?days=30` | Visits + signups per post from UTM data |
 
@@ -83,9 +83,8 @@ and are editable from the Publishing tab.
 
 ## Known limits / next steps
 
-- **The admin API has no auth.** Before setting `POSTIZ_API_KEY` in production, put
-  the API behind auth (e.g. Next.js server routes proxying with a server-side token,
-  or Railway private networking). Otherwise anyone with the URL can post as the company.
+- Admin API auth is in place (see `AUTH.md`): the dashboard proxies every call with a
+  server-side token, and only allow-listed Google accounts can sign in.
 - Posts and autopilot state are in memory (like the rest of `store.py`); a restart
   loses the queue. Postiz still holds anything already scheduled. Move to Postgres next.
 - The in-process loop assumes one replica; with more, use the cron endpoint.

@@ -1,5 +1,6 @@
 'use client';
 
+import { API_BASE as BACKEND_PROXY } from '@/lib/backend';
 import { useEffect, useState } from 'react';
 import { WifiOff, Zap } from 'lucide-react';
 import { fetchAgentsOverview } from '@/lib/api';
@@ -8,7 +9,7 @@ import {
   BarChart, Bar, Cell,
 } from 'recharts';
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
+const API = BACKEND_PROXY; // same-origin proxy adds the admin token server-side
 
 const SOURCE_COLORS: Record<string, string> = {
   organic: '#f59e0b', direct: '#6366f1', social: '#ec4899',

@@ -22,7 +22,9 @@ from app.agents.config import store as config_store  # noqa: E402
 from app.agents.publisher import DryRunPublisher, PostizPublisher, set_publisher, text_to_html  # noqa: E402
 from app.main import app  # noqa: E402
 
-client = TestClient(app)
+from conftest import ADMIN_HEADERS  # noqa: E402
+
+client = TestClient(app, headers=ADMIN_HEADERS)
 BASE = "/api/admin/agents"
 
 INTEGRATIONS = [
@@ -178,7 +180,7 @@ def test_webhook_and_sync_mark_published(postiz):
     post = _draft({"twitter": "a", "linkedin": "b"})
     client.post(f"{BASE}/social/posts/{post['id']}/approve", json={})
 
-    hook = f"{BASE}/social/webhooks/postiz"
+    hook = "/api/hooks/postiz"
     assert client.post(hook, json=[]).status_code == 403
     assert client.post(hook + "?token=wrong", json=[]).status_code == 403
     r = client.post(hook + "?token=hook-secret", json=[

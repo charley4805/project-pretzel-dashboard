@@ -9,7 +9,7 @@
  *     show *why* an agent didn't run (no API key, rate limit, refusal...).
  */
 
-const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/$/, '');
+import { API_BASE } from '@/lib/backend';
 const AGENTS = `${API_BASE}/api/admin/agents`;
 
 export class AgentApiError extends Error {
@@ -28,7 +28,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       cache: 'no-store',
     });
   } catch {
-    throw new AgentApiError(`Agent backend unreachable at ${API_BASE}`, 0);
+    throw new AgentApiError('Dashboard server unreachable', 0);
+  }
+  if (res.status === 401 && typeof window !== 'undefined') {
+    // Session expired or revoked: back to sign-in, then return here.
+    window.location.href = `/login?callbackUrl=${encodeURIComponent(window.location.pathname)}`;
   }
   if (!res.ok) {
     let detail = res.statusText;

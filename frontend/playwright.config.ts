@@ -56,6 +56,8 @@ export default defineConfig({
     webServer: {
         command: 'npm run dev',
         url: 'http://localhost:3000',
+        // E2E runs against `next dev` with sign-in skipped (ignored in production builds).
+        env: { AUTH_DEV_BYPASS: 'true' },
         reuseExistingServer: !process.env.CI,
     },
 });

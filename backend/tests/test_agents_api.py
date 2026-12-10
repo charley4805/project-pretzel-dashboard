@@ -12,7 +12,9 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
 
-client = TestClient(app)
+from conftest import ADMIN_HEADERS  # noqa: E402
+
+client = TestClient(app, headers=ADMIN_HEADERS)
 BASE = "/api/admin/agents"
 
 

@@ -1,10 +1,11 @@
 'use client';
 
+import { API_BASE as BACKEND_PROXY } from '@/lib/backend';
 import { useEffect, useState } from 'react';
 import { Mail, Star, WifiOff, Headphones, Zap } from 'lucide-react';
 import { fetchAgentsOverview } from '@/lib/api';
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
+const API = BACKEND_PROXY; // same-origin proxy adds the admin token server-side
 
 interface Email {
   id: string; from: string; subject: string; snippet: string;

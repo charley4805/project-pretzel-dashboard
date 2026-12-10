@@ -1,5 +1,6 @@
 'use client';
 
+import { API_BASE as BACKEND_PROXY } from '@/lib/backend';
 import React, { useState, useEffect, useCallback } from 'react';
 import { AnalyticsKpiCard } from '@/components/analytics/analytics-kpi-card';
 import { FunnelChart } from '@/components/analytics/funnel-chart';
@@ -10,7 +11,7 @@ import {
   ResponsiveContainer, PieChart, Pie, Cell,
 } from 'recharts';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
+const API_BASE = BACKEND_PROXY; // same-origin proxy adds the admin token server-side
 
 function Disconnected({ label = 'Disconnected — data unavailable' }: { label?: string }) {
   return (
