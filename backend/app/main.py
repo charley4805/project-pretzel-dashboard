@@ -34,6 +34,18 @@ app.include_router(social.router,          prefix="/api/admin/social",      tags
 app.include_router(agents.router,           prefix="/api/admin/agents",      tags=["Agents"])
 
 
+@app.on_event("startup")
+async def _start_social_autopilot():
+    from app.agents import social_ops
+    social_ops.start_loop()
+
+
+@app.on_event("shutdown")
+async def _stop_social_autopilot():
+    from app.agents import social_ops
+    await social_ops.stop_loop()
+
+
 @app.get("/health")
 def health_check():
     return {"status": "ok", "version": "3.0.0"}

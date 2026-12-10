@@ -357,7 +357,8 @@ def find_prohibited(text: str, words: List[str]) -> List[str]:
 
 
 async def generate_post(brief: str, platforms: List[str], post_type: str, campaign_id: Optional[str],
-                        *, cfg: Optional[SocialConfig] = None, dry_run: bool = False) -> Dict[str, Any]:
+                        *, cfg: Optional[SocialConfig] = None, dry_run: bool = False,
+                        origin: str = "operator") -> Dict[str, Any]:
     cfg = cfg or config_store.get("social")
     _require_enabled(cfg, "social")
     platforms = [p for p in platforms if p in PLATFORM_LIMITS] or ["twitter"]
@@ -391,7 +392,10 @@ async def generate_post(brief: str, platforms: List[str], post_type: str, campai
         flagged = sorted({w for v in variants.values() for w in find_prohibited(v, cfg.prohibitedWords)})
         post = {"id": store.new_id("post"), "platforms": platforms, "type": post_type, "variants": variants,
                 "hashtags": hashtags, "flaggedWords": flagged, "status": "needs_review" if flagged else "draft",
-                "campaignId": campaign_id, "systemPrompt": system if dry_run else None, **meta}
+                "campaignId": campaign_id, "systemPrompt": system if dry_run else None,
+                "brief": brief, "origin": origin, "createdAt": store.now().isoformat(), **meta}
+        from app.agents.social_ops import track_post  # local: social_ops imports this module
+        track_post(post, cfg)  # the human approves the exact text that goes out, UTM links included
         if not dry_run:
             store.POSTS.insert(0, post)
             store.log_activity(agent_id, f"Drafted {post_type} post", f"{', '.join(platforms)} — {brief[:60] or 'auto topic'}",

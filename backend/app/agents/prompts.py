@@ -79,6 +79,7 @@ Rules:
 - Respect each platform's length limit exactly as given in the request.
 {f"- Never use these words or phrases: {banned}." if banned else ""}
 {f"- Branded hashtags to include where they fit: {tags}." if tags else ""}
+{f"- When a post points readers somewhere, use {cfg.landingUrl} (write the bare URL; tracking is added later)." if cfg.landingUrl else ""}
 {_custom(cfg.customInstructions)}"""
 
 

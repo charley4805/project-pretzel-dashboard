@@ -1,0 +1,333 @@
+"""
+Social publishing workflow + the marketing autopilot.
+
+Post lifecycle (store.POSTS records):
+
+    draft ─┬─ approve ──▶ scheduled ──(Postiz publishes)──▶ published
+           │                 │                                   ▲
+    needs_review (flagged)   └─ cancel ──▶ cancelled        webhook / sync
+           │                 └─ Postiz error ──▶ failed
+           └─ approve (human only; autopilot never auto-publishes a flagged post)
+
+Autopilot (the "marketing agent"): on each tick, if the weekly quota allows, it
+takes the next topic from Settings, has the social agent write it, tags links
+with UTM params, and either queues it for approval or schedules it into the
+next free posting slot (publishMode = "auto").
+"""
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import logging
+import os
+import re
+from typing import Any, Dict, List, Optional
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from app.agents import runtime, store
+from app.agents.config import SocialConfig
+from app.agents.config import store as config_store
+from app.agents.llm import AgentRuntimeError
+from app.agents.publisher import PublishError, get_publisher
+
+logger = logging.getLogger(__name__)
+
+URL_RE = re.compile(r"https?://[^\s<>\"')\]]+")
+X_URL_WEIGHT = 23  # X counts every link as 23 characters (t.co)
+
+OPEN_STATES = {"draft", "needs_review", "failed"}
+
+
+def _parse_ts(value: Any) -> Optional[dt.datetime]:
+    if not value:
+        return None
+    if isinstance(value, dt.datetime):
+        return value if value.tzinfo else value.replace(tzinfo=dt.timezone.utc)
+    try:
+        ts = dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return ts if ts.tzinfo else ts.replace(tzinfo=dt.timezone.utc)
+    except ValueError:
+        return None
+
+
+# ════════════════════════════════════════════════════════════
+# LINK TRACKING
+# ════════════════════════════════════════════════════════════
+
+def _tracked(host: str, domains: List[str]) -> bool:
+    host = host.lower().split(":")[0]
+    return any(host == d.lower() or host.endswith("." + d.lower()) for d in domains)
+
+
+def tag_links(text: str, *, platform: str, post_id: str, campaign: str, domains: List[str]) -> str:
+    """Add utm_* to links on our own domains. Idempotent; leaves other links alone."""
+    def repl(m: re.Match) -> str:
+        url = m.group(0)
+        trail = ""
+        while url and url[-1] in ".,;:!?":
+            trail, url = url[-1] + trail, url[:-1]
+        parts = urlsplit(url)
+        if not _tracked(parts.netloc, domains):
+            return m.group(0)
+        query = dict(parse_qsl(parts.query, keep_blank_values=True))
+        if "utm_source" in query:
+            return m.group(0)
+        query.update({"utm_source": platform, "utm_medium": "social",
+                      "utm_campaign": campaign or "always-on", "utm_content": post_id})
+        return urlunsplit(parts._replace(query=urlencode(query))) + trail
+    return URL_RE.sub(repl, text)
+
+
+def counted_length(platform: str, text: str) -> int:
+    if platform == "twitter":
+        return len(URL_RE.sub("x" * X_URL_WEIGHT, text))
+    return len(text)
+
+
+def track_post(post: Dict[str, Any], cfg: SocialConfig) -> Dict[str, Any]:
+    campaign = post.get("campaignId") or cfg.utmCampaign
+    post["variants"] = {
+        p: tag_links(v, platform=p, post_id=post["id"], campaign=campaign, domains=cfg.trackedDomains)
+        for p, v in post.get("variants", {}).items()
+    }
+    post["trackedLinks"] = sorted({u for v in post["variants"].values() for u in URL_RE.findall(v) if "utm_source=" in u})
+    return post
+
+
+# ════════════════════════════════════════════════════════════
+# APPROVE / SCHEDULE / CANCEL
+# ════════════════════════════════════════════════════════════
+
+def get_post(post_id: str) -> Dict[str, Any]:
+    post = next((p for p in store.POSTS if p["id"] == post_id), None)
+    if post is None:
+        raise KeyError(post_id)
+    return post
+
+
+def next_slot(cfg: SocialConfig, after: Optional[dt.datetime] = None) -> dt.datetime:
+    """Next posting hour (UTC) that no other scheduled post already occupies."""
+    after = after or store.now()
+    taken = {_parse_ts(p.get("scheduledFor")) for p in store.POSTS if p.get("status") == "scheduled"}
+    day = after.replace(minute=0, second=0, microsecond=0)
+    for offset in range(0, 24 * 30):
+        candidate = day + dt.timedelta(hours=offset)
+        if candidate <= after + dt.timedelta(minutes=5):
+            continue
+        if candidate.hour in cfg.autopilot.postingHoursUtc and candidate not in taken:
+            return candidate
+    return after + dt.timedelta(hours=1)
+
+
+async def approve_post(post_id: str, *, when: Optional[dt.datetime] = None, now: bool = False,
+                       variants: Optional[Dict[str, str]] = None, approved_by: str = "Operator") -> Dict[str, Any]:
+    cfg: SocialConfig = config_store.get("social")
+    post = get_post(post_id)
+    if post.get("status") not in OPEN_STATES:
+        raise AgentRuntimeError(f"Post is {post.get('status')}; only draft, needs_review or failed posts can be approved", 409)
+
+    if variants:
+        post["variants"] = {p: v for p, v in variants.items() if p in post.get("platforms", variants.keys())}
+    track_post(post, cfg)
+
+    over = [p for p, v in post["variants"].items() if counted_length(p, v) > runtime.PLATFORM_LIMITS.get(p, 10**6)]
+    if over:
+        raise AgentRuntimeError(f"Too long for {', '.join(over)}; shorten before publishing", 422)
+    # Re-screen: a human may have edited the text after the agent's check.
+    flagged = sorted({w for v in post["variants"].values() for w in runtime.find_prohibited(v, cfg.prohibitedWords)})
+    post["flaggedWords"] = flagged
+
+    if when is None and not now:
+        when = next_slot(cfg)
+    publisher = get_publisher()
+    agent_id = store.ROUTING["social_post"]
+    try:
+        result = await publisher.publish(post["variants"], when, now)
+    except PublishError as exc:
+        post["status"], post["error"] = "failed", str(exc)
+        store.log_activity(agent_id, "Publish failed", f"{post_id}: {str(exc)[:80]}", "Failed", "red")
+        raise
+
+    post.update({
+        "status": "scheduled",
+        "scheduledFor": (when or store.now()).isoformat(),
+        "approvedBy": approved_by,
+        "approvedAt": store.now().isoformat(),
+        "externalIds": result["externalIds"],
+        "skippedPlatforms": result["skipped"],
+        "dryRun": result["dryRun"],
+        "publisher": publisher.name,
+        "error": None,
+    })
+    target = "now" if now else f"for {when:%a %H:%M} UTC"
+    store.log_activity(agent_id, f"{'Queued (dry run)' if result['dryRun'] else 'Scheduled'} post {target}",
+                       f"{', '.join(result['externalIds'] or post['platforms'])} — {post_id}",
+                       "Dry run" if result["dryRun"] else "Scheduled", "amber" if result["dryRun"] else "sky")
+    return post
+
+
+async def cancel_post(post_id: str) -> Dict[str, Any]:
+    post = get_post(post_id)
+    if post.get("status") == "published":
+        raise AgentRuntimeError("Already published; delete it on the network itself", 409)
+    if post.get("externalIds"):
+        await get_publisher().cancel(post["externalIds"])
+    post["status"] = "cancelled"
+    store.log_activity(store.ROUTING["social_post"], "Cancelled post", post_id)
+    return post
+
+
+# ════════════════════════════════════════════════════════════
+# STATE SYNC (webhook + polling)
+# ════════════════════════════════════════════════════════════
+
+_STATE_MAP = {"PUBLISHED": "published", "ERROR": "failed", "QUEUE": "scheduled"}
+
+
+def apply_external_states(records: List[Dict[str, Any]]) -> int:
+    """Fold Postiz post rows (webhook payload or GET /posts) into our posts. Returns # changed."""
+    index = {ext_id: (post, platform)
+             for post in store.POSTS for platform, ext_id in (post.get("externalIds") or {}).items()}
+    changed = 0
+    for rec in records:
+        if not isinstance(rec, dict) or rec.get("id") not in index:
+            continue
+        post, platform = index[rec["id"]]
+        state = _STATE_MAP.get(str(rec.get("state", "")).upper())
+        per = post.setdefault("platformStatus", {})
+        if state and per.get(platform) != state:
+            per[platform] = state
+            changed += 1
+        if rec.get("releaseURL"):
+            post.setdefault("releaseUrls", {})[platform] = rec["releaseURL"]
+        if rec.get("error"):
+            post["error"] = str(rec["error"])[:500]
+
+        statuses = [per.get(p) for p in post["externalIds"]]
+        before = post["status"]
+        if all(s == "published" for s in statuses):
+            post["status"] = "published"
+            post["publishedAt"] = post.get("publishedAt") or store.now().isoformat()
+        elif any(s == "failed" for s in statuses):
+            post["status"] = "failed"
+        if post["status"] != before:
+            agent_id = store.ROUTING["social_post"]
+            if post["status"] == "published":
+                links = ", ".join(post.get("releaseUrls", {}).values())
+                store.log_activity(agent_id, "Published post", links or post["id"], "Live", "emerald")
+            else:
+                store.log_activity(agent_id, "Network rejected post", post.get("error") or post["id"], "Failed", "red")
+    return changed
+
+
+async def sync_states() -> int:
+    pending = [p for p in store.POSTS if p.get("status") == "scheduled" and p.get("externalIds")]
+    if not pending:
+        return 0
+    times = [t for t in (_parse_ts(p.get("scheduledFor")) for p in pending) if t]
+    start = min(times, default=store.now()) - dt.timedelta(days=1)
+    end = max(times, default=store.now()) + dt.timedelta(days=1)
+    return apply_external_states(await get_publisher().fetch_states(start, end))
+
+
+# ════════════════════════════════════════════════════════════
+# AUTOPILOT
+# ════════════════════════════════════════════════════════════
+
+AUTOPILOT_STATE: Dict[str, Any] = {"topicIndex": 0, "lastRunAt": None, "lastResult": None, "loop": False}
+_POST_TYPES = ["educational", "educational", "engagement", "promotional"]  # ~25% promotional
+
+
+def _recent_autopilot_posts(days: int = 7) -> List[Dict[str, Any]]:
+    cutoff = store.now() - dt.timedelta(days=days)
+    return [p for p in store.POSTS if p.get("origin") == "autopilot"
+            and (_parse_ts(p.get("createdAt")) or store.now()) >= cutoff and p.get("status") != "cancelled"]
+
+
+def autopilot_status() -> Dict[str, Any]:
+    cfg: SocialConfig = config_store.get("social")
+    recent = _recent_autopilot_posts()
+    return {
+        **{k: v for k, v in AUTOPILOT_STATE.items()},
+        "enabled": cfg.enabled and cfg.autopilot.enabled,
+        "publishMode": cfg.publishMode,
+        "postsThisWeek": len(recent),
+        "postsPerWeek": cfg.autopilot.postsPerWeek,
+        "awaitingApproval": sum(1 for p in store.POSTS if p.get("status") in ("draft", "needs_review")),
+        "nextSlot": next_slot(cfg).isoformat(),
+    }
+
+
+async def autopilot_tick(force: bool = False) -> Dict[str, Any]:
+    """One planning step. `force` skips the enabled/quota/spacing checks (the "Run now" button)."""
+    cfg: SocialConfig = config_store.get("social")
+    ap = cfg.autopilot
+    AUTOPILOT_STATE["lastRunAt"] = store.now().isoformat()
+
+    def done(result: Dict[str, Any]) -> Dict[str, Any]:
+        AUTOPILOT_STATE["lastResult"] = result
+        return result
+
+    if not force:
+        if not (cfg.enabled and ap.enabled):
+            return done({"action": "skipped", "reason": "autopilot is off"})
+        recent = _recent_autopilot_posts()
+        if len(recent) >= ap.postsPerWeek:
+            return done({"action": "skipped", "reason": f"weekly quota reached ({ap.postsPerWeek})"})
+        gap = dt.timedelta(hours=7 * 24 / ap.postsPerWeek)
+        last = max((_parse_ts(p.get("createdAt")) for p in recent), default=None)
+        if last and store.now() - last < gap * 0.9:
+            return done({"action": "skipped", "reason": "too soon since the last autopilot post"})
+        # Don't pile up an approval queue nobody is reading.
+        if cfg.publishMode == "approval" and sum(1 for p in recent if p.get("status") in ("draft", "needs_review")) >= 3:
+            return done({"action": "skipped", "reason": "3 autopilot drafts already waiting for approval"})
+    if not ap.topics:
+        return done({"action": "skipped", "reason": "no topics configured"})
+
+    idx = AUTOPILOT_STATE["topicIndex"] % len(ap.topics)
+    AUTOPILOT_STATE["topicIndex"] = idx + 1
+    topic = ap.topics[idx]
+    post_type = _POST_TYPES[idx % len(_POST_TYPES)]
+    post = await runtime.generate_post(topic, list(ap.platforms), post_type, None, origin="autopilot")
+
+    if cfg.publishMode == "auto" and post["status"] == "draft" and post.get("source") == "claude":
+        try:
+            await approve_post(post["id"], approved_by="Autopilot")
+            return done({"action": "scheduled", "postId": post["id"], "topic": topic, "scheduledFor": post.get("scheduledFor")})
+        except AgentRuntimeError as exc:
+            return done({"action": "failed", "postId": post["id"], "reason": str(exc)})
+    why = ("flagged words" if post["status"] == "needs_review"
+           else "template output is never auto-published" if post.get("source") != "claude"
+           else "approval mode")
+    return done({"action": "queued", "postId": post["id"], "topic": topic, "reason": why})
+
+
+async def _loop(interval: int) -> None:
+    AUTOPILOT_STATE["loop"] = True
+    while True:
+        try:
+            await autopilot_tick()
+            await sync_states()
+        except Exception:  # keep the loop alive; errors land in logs and lastResult
+            logger.exception("social autopilot tick failed")
+        await asyncio.sleep(interval)
+
+
+_task: Optional[asyncio.Task] = None
+
+
+def start_loop() -> None:
+    """Run the autopilot in-process. Off with SOCIAL_AUTOPILOT_LOOP=false (e.g. >1 replica: use the cron endpoint)."""
+    global _task
+    if os.getenv("SOCIAL_AUTOPILOT_LOOP", "true").lower() == "false" or _task is not None:
+        return
+    interval = max(60, int(os.getenv("SOCIAL_AUTOPILOT_INTERVAL", "900")))
+    _task = asyncio.get_event_loop().create_task(_loop(interval))
+
+
+async def stop_loop() -> None:
+    global _task
+    if _task:
+        _task.cancel()
+        _task = None
+        AUTOPILOT_STATE["loop"] = False
