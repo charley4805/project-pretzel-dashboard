@@ -1,37 +1,294 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
+/**
+ * Agent API client.
+ *
+ * Two rules every page relies on:
+ *  1. Never hand raw backend JSON to a component. `mergeById` overlays server
+ *     records onto the page's defaults, so a missing field can't crash a render
+ *     (previously `setConversations(data)` blew up on `conv.userName.toLowerCase()`).
+ *  2. Agent actions throw `AgentApiError` with the server's `detail`, so the UI can
+ *     show *why* an agent didn't run (no API key, rate limit, refusal...).
+ */
 
-export async function fetchAgentsOverview() {
-  const res = await fetch(`${API_BASE}/api/admin/agents/overview`);
-  if (!res.ok) throw new Error('Failed to fetch agents overview');
-  return res.json();
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/$/, '');
+const AGENTS = `${API_BASE}/api/admin/agents`;
+
+export class AgentApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+    this.name = 'AgentApiError';
+  }
 }
 
-export async function fetchAgentsByType(type: string) {
-  const res = await fetch(`${API_BASE}/api/admin/agents/${type}`);
-  if (!res.ok) throw new Error('Failed to fetch agents by type');
-  return res.json();
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${AGENTS}${path}`, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+      cache: 'no-store',
+    });
+  } catch {
+    throw new AgentApiError(`Agent backend unreachable at ${API_BASE}`, 0);
+  }
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const body = await res.json();
+      detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail ?? body);
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new AgentApiError(detail, res.status);
+  }
+  return res.json() as Promise<T>;
 }
 
-export async function fetchSupportConversations() {
-  const res = await fetch(`${API_BASE}/api/admin/agents/support/conversations`);
-  if (!res.ok) throw new Error('Failed to fetch conversations');
-  return res.json();
+const post = <T>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+
+/** Overlay server records onto defaults by id; server-only records are appended. */
+export function mergeById<T extends { id: string }>(
+  defaults: T[],
+  remote: unknown,
+  normalize: (raw: Record<string, unknown>, base?: T) => T | null,
+): T[] {
+  if (!Array.isArray(remote)) return defaults;
+  const byId = new Map(defaults.map((d) => [d.id, d]));
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const raw of remote) {
+    if (!raw || typeof raw !== 'object' || typeof (raw as { id?: unknown }).id !== 'string') continue;
+    const id = (raw as { id: string }).id;
+    const merged = normalize(raw as Record<string, unknown>, byId.get(id));
+    if (merged) {
+      out.push(merged);
+      seen.add(id);
+    }
+  }
+  // Keep defaults the server doesn't know about (the server only seeds a subset).
+  for (const d of defaults) if (!seen.has(d.id)) out.push(d);
+  return out;
 }
 
-export async function fetchSocialCampaigns() {
-  const res = await fetch(`${API_BASE}/api/admin/agents/social/campaigns`);
-  if (!res.ok) throw new Error('Failed to fetch campaigns');
-  return res.json();
+/** Drop null/undefined so they don't overwrite a default value. */
+export function defined<T extends Record<string, unknown>>(obj: T): Partial<T> {
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== null && v !== undefined)) as Partial<T>;
 }
 
-export async function fetchLeadsPipeline() {
-  const res = await fetch(`${API_BASE}/api/admin/agents/leads/pipeline`);
-  if (!res.ok) throw new Error('Failed to fetch leads pipeline');
-  return res.json();
+// ── Types ───────────────────────────────────────────────────
+
+export type RuntimeMode = 'live' | 'template';
+
+export interface RuntimeStatus {
+  mode: RuntimeMode;
+  model: string | null;
+  effort: string;
+  reason: string | null;
 }
 
-export async function fetchKnowledgeVault() {
-  const res = await fetch(`${API_BASE}/api/admin/agents/vault`);
-  if (!res.ok) throw new Error('Failed to fetch vault');
-  return res.json();
+export interface AgentRecord {
+  id: string;
+  name: string;
+  type: 'support' | 'social' | 'leadgen';
+  status: 'online' | 'busy' | 'warning' | 'error' | 'offline' | 'idle';
+  description?: string;
+  handle?: string;
 }
+
+export interface ActivityRecord {
+  id: string;
+  agentId?: string;
+  agentType: 'support' | 'social' | 'leadgen';
+  agentName: string;
+  action: string;
+  detail: string;
+  timestamp: string;
+  badge?: string;
+  badgeColor?: string;
+}
+
+export interface AgentsOverview {
+  agents: AgentRecord[];
+  summary: { total: number; online: number; busy: number; warning: number; error: number };
+  recent_activity: ActivityRecord[];
+  runtime: RuntimeStatus;
+}
+
+export interface GenerationMeta {
+  source: 'claude' | 'template';
+  model: string | null;
+}
+
+export interface SupportReplyResult extends GenerationMeta {
+  conversationId: string;
+  reply: string;
+  needsEscalation: boolean;
+  escalationReason: string | null;
+  sentiment: string | null;
+  suggestedStatus: string | null;
+  sources: string[];
+  sentMessage: Record<string, unknown> | null;
+}
+
+export interface LeadScoreResult extends GenerationMeta {
+  lead: Record<string, unknown>;
+  score: number;
+  problemFit: number;
+  intentSignals: number;
+  profileFit: number;
+  accessibility: number;
+  recommendedStage: string;
+  rationale: string;
+  painPoints: string[];
+  intentEvidence: string[];
+}
+
+export interface OutreachDraft extends GenerationMeta {
+  id: string;
+  leadId: string;
+  channel: string;
+  subject: string | null;
+  message: string;
+}
+
+export interface GeneratedPost extends GenerationMeta {
+  id: string;
+  platforms: string[];
+  variants: Record<string, string>;
+  hashtags: string[];
+}
+
+// ── Reads ───────────────────────────────────────────────────
+
+export const fetchRuntimeStatus = () => request<RuntimeStatus>('/runtime');
+export const fetchAgentsOverview = () => request<AgentsOverview>('/overview');
+export const fetchAgentsByType = (type: string) => request<AgentRecord[]>(`/${type}`);
+export const fetchSupportConversations = () => request<unknown[]>('/support/conversations');
+export const fetchSocialCampaigns = () => request<unknown[]>('/social/campaigns');
+export const fetchLeadsPipeline = () => request<unknown[]>('/leads/pipeline');
+export const fetchKnowledgeVault = () => request<unknown[]>('/vault');
+
+// ── Agent actions ───────────────────────────────────────────
+
+export interface TranscriptMessage {
+  id: string;
+  type: 'customer' | 'agent' | 'system';
+  content: string;
+  timestamp?: string;
+  agentName?: string;
+}
+
+export const requestSupportReply = (
+  conversationId: string,
+  opts: { messages?: TranscriptMessage[]; instructions?: string; send?: boolean } = {},
+) =>
+  post<SupportReplyResult>(`/support/conversations/${encodeURIComponent(conversationId)}/reply`, {
+    send: opts.send ?? false,
+    instructions: opts.instructions || null,
+    messages: opts.messages?.map(({ id, type, content, timestamp, agentName }) => ({ id, type, content, timestamp, agentName })),
+  });
+
+export const sendSupportMessage = (conversationId: string, content: string, agentName?: string) =>
+  post<TranscriptMessage>(`/support/conversations/${encodeURIComponent(conversationId)}/messages`, { content, agentName });
+
+export const escalateConversation = (conversationId: string, reason?: string) =>
+  post<{ status: string }>('/support/escalate', { conversation_id: conversationId, reason });
+
+export const scoreLead = (lead: { id: string } & Record<string, unknown>) =>
+  post<LeadScoreResult>('/leads/score', { lead });
+
+export const draftOutreach = (
+  lead: { id: string } & Record<string, unknown>,
+  channel: 'email' | 'twitter' | 'linkedin' | 'reddit' | 'dm' = 'email',
+  instructions?: string,
+) => post<OutreachDraft>('/leads/outreach-draft', { lead, channel, instructions: instructions || null });
+
+export const generateSocialPost = (body: { brief: string; platforms: string[]; postType: string; campaignId?: string }) =>
+  post<GeneratedPost>('/social/generate-post', body);
+
+export const updateLeadStage = (leadId: string, stage: string) =>
+  request<Record<string, unknown>>(`/leads/${encodeURIComponent(leadId)}/stage`, {
+    method: 'PATCH',
+    body: JSON.stringify({ stage }),
+  });
+
+// ── Agent settings ──────────────────────────────────────────
+// Mirrors backend/app/agents/config.py. Temperature is deliberately absent:
+// current Claude models reject it; `effort` is the knob that controls depth.
+
+export type AgentKind = 'support' | 'social' | 'leadgen';
+export type Effort = 'low' | 'medium' | 'high';
+
+export interface BaseAgentConfig {
+  enabled: boolean;
+  model: string;
+  effort: Effort;
+  customInstructions: string;
+}
+
+export interface SupportConfig extends BaseAgentConfig {
+  kind: 'support';
+  autoEscalation: boolean;
+  escalationTriggers: string[];
+}
+
+export interface SocialConfig extends BaseAgentConfig {
+  kind: 'social';
+  brandVoice: string;
+  brandedHashtags: string[];
+  prohibitedWords: string[];
+}
+
+export interface ScoringWeights {
+  problemFit: number;
+  intentSignals: number;
+  profileFit: number;
+  accessibility: number;
+}
+
+export interface LeadgenConfig extends BaseAgentConfig {
+  kind: 'leadgen';
+  idealCustomerProfile: string;
+  scoringWeights: ScoringWeights;
+  qualifyThreshold: number;
+}
+
+export interface AgentConfigMap {
+  support: SupportConfig;
+  social: SocialConfig;
+  leadgen: LeadgenConfig;
+}
+
+export type AgentConfig = AgentConfigMap[AgentKind];
+export type SavedConfig<K extends AgentKind> = AgentConfigMap[K] & { effectiveSystemPrompt: string };
+
+export interface ModelOption {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export interface AgentSettingsBundle {
+  configs: { [K in AgentKind]: SavedConfig<K> };
+  options: { models: ModelOption[]; efforts: Effort[] };
+  runtime: RuntimeStatus;
+  persistent: boolean;
+}
+
+export interface SettingsTestResult extends GenerationMeta {
+  output: string;
+  systemPrompt: string;
+  result: Record<string, unknown>;
+}
+
+export const fetchAgentSettings = () => request<AgentSettingsBundle>('/settings');
+
+/** Partial update — send only the fields that changed. 422 carries the validation message. */
+export const saveAgentSettings = <K extends AgentKind>(kind: K, patch: Partial<AgentConfigMap[K]>) =>
+  request<SavedConfig<K>>(`/settings/${kind}`, { method: 'PUT', body: JSON.stringify(patch) });
+
+export const resetAgentSettings = <K extends AgentKind>(kind: K) =>
+  post<SavedConfig<K>>(`/settings/${kind}/reset`, {});
+
+/** Dry run with unsaved edits: nothing is written server-side. */
+export const testAgentSettings = <K extends AgentKind>(kind: K, config: Partial<AgentConfigMap[K]>, input?: string) =>
+  post<SettingsTestResult>(`/settings/${kind}/test`, { config, input: input || undefined });

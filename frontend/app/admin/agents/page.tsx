@@ -19,7 +19,8 @@ import {
   hourlyBreakdown, agentGroupSparklines,
   type AgentType,
 } from '@/lib/mockData';
-import { fetchAgentsOverview } from '@/lib/api';
+import { fetchAgentsOverview, type AgentsOverview } from '@/lib/api';
+import { RuntimeBadge } from '@/components/agents/runtime-badge';
 
 /* --- Animation Variants --- */
 const cardStagger = {
@@ -115,13 +116,55 @@ const agentTypeIconColors: Record<AgentType, string> = {
 export default function Overview() {
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>('all');
   const [expandedBreakdown, setExpandedBreakdown] = useState<string | null>('support');
-  const [recentActivity, setRecentActivity] = useState(mockActivities);
+  // null = backend unreachable → fall back to sample data, clearly labeled.
+  const [overview, setOverview] = useState<AgentsOverview | null>(null);
 
   useEffect(() => {
-    fetchAgentsOverview()
-      .then(data => setRecentActivity(data.recent_activity ?? mockActivities))
-      .catch(() => setRecentActivity(mockActivities));
+    let cancelled = false;
+    const load = () =>
+      fetchAgentsOverview()
+        .then(data => { if (!cancelled) setOverview(data); })
+        .catch(() => { if (!cancelled) setOverview(null); });
+    load();
+    const t = setInterval(load, 10_000);
+    return () => { cancelled = true; clearInterval(t); };
   }, []);
+
+  const isLive = overview !== null;
+  const recentActivity = isLive ? overview.recent_activity : mockActivities;
+
+  const groups: AgentGroup[] = isLive
+    ? agentGroups.map(g => {
+        const members = overview.agents.filter(a => a.type === g.type);
+        return {
+          ...g,
+          total: members.length,
+          active: members.filter(a => a.status === 'online' || a.status === 'busy').length,
+          warning: members.filter(a => a.status === 'warning').length,
+          error: members.filter(a => a.status === 'error').length,
+          avatarIndices: g.avatarIndices.slice(0, Math.max(1, Math.min(4, members.length))),
+        };
+      })
+    : agentGroups;
+
+  const cards = isLive
+    ? kpiCards.map(k => k.label === 'Agents Online'
+        ? { ...k, value: `${overview.summary.online + overview.summary.busy}/${overview.summary.total}` }
+        : k)
+    : kpiCards;
+
+  const services = healthServices.map(svc => {
+    if (svc.name === 'API Gateway') {
+      return isLive ? svc : { ...svc, status: 'Offline', color: '#f87171' };
+    }
+    if (svc.name === 'LLM Provider') {
+      if (!isLive) return { ...svc, status: 'Unknown', color: '#94a3b8' };
+      return overview.runtime.mode === 'live'
+        ? { ...svc, status: 'Claude', color: '#34d399' }
+        : { ...svc, status: 'Not configured', color: '#fbbf24' };
+    }
+    return svc;
+  });
 
   const filteredActivities = activityFilter === 'all'
     ? recentActivity
@@ -130,7 +173,11 @@ export default function Overview() {
   return (
     <div className="p-8">
       {/* Subtitle */}
-      <p className="text-sm mb-6 text-slate-500">Real-time overview of your agent fleet</p>
+      <div className="flex flex-wrap items-center gap-3 mb-6">
+        <p className="text-sm text-slate-500">Real-time overview of your agent fleet</p>
+        <RuntimeBadge />
+        {!isLive && <span className="text-[11px] text-slate-500">Showing sample data until the backend responds</span>}
+      </div>
 
       {/* --- KPI Cards Row --- */}
       <motion.div
@@ -139,7 +186,7 @@ export default function Overview() {
         animate="show"
         className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6"
       >
-        {kpiCards.map((kpi, i) => (
+        {cards.map((kpi, i) => (
           <motion.div
             key={kpi.label}
             variants={cardFadeUp}
@@ -218,7 +265,7 @@ export default function Overview() {
               </button>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {agentGroups.map((group, gi) => (
+              {groups.map((group, gi) => (
                 <motion.div
                   key={group.type}
                   initial={{ opacity: 0, scale: 0.96 }}
@@ -255,19 +302,19 @@ export default function Overview() {
                   <div className="h-1 rounded-full bg-slate-800/50 overflow-hidden flex mb-2">
                     <motion.div
                       initial={{ width: 0 }}
-                      animate={{ width: `${(group.active / group.total) * 100}%` }}
+                      animate={{ width: `${group.total ? (group.active / group.total) * 100 : 0}%` }}
                       transition={{ delay: 0.4 + gi * 0.1, duration: 0.6, ease: 'easeOut' }}
                       className="h-full bg-emerald-500/100"
                     />
                     <motion.div
                       initial={{ width: 0 }}
-                      animate={{ width: `${(group.warning / group.total) * 100}%` }}
+                      animate={{ width: `${group.total ? (group.warning / group.total) * 100 : 0}%` }}
                       transition={{ delay: 0.5 + gi * 0.1, duration: 0.6, ease: 'easeOut' }}
                       className="h-full bg-amber-500/100"
                     />
                     <motion.div
                       initial={{ width: 0 }}
-                      animate={{ width: `${(group.error / group.total) * 100}%` }}
+                      animate={{ width: `${group.total ? (group.error / group.total) * 100 : 0}%` }}
                       transition={{ delay: 0.6 + gi * 0.1, duration: 0.6, ease: 'easeOut' }}
                       className="h-full bg-red-500/100"
                     />
@@ -472,6 +519,11 @@ export default function Overview() {
               className="space-y-0 max-h-[480px] overflow-y-auto pr-1"
               style={{ scrollbarWidth: 'thin' }}
             >
+              {filteredActivities.length === 0 && (
+                <p className="text-[13px] text-slate-500 py-6 text-center">
+                  No agent activity yet. Draft a support reply, score a lead, or generate a post to see it here.
+                </p>
+              )}
               {filteredActivities.map((act) => (
                 <motion.div
                   key={act.id}
@@ -551,7 +603,7 @@ export default function Overview() {
             </div>
             {/* Services */}
             <div className="space-y-2.5">
-              {healthServices.map((svc, si) => (
+              {services.map((svc, si) => (
                 <motion.div
                   key={svc.name}
                   initial={{ opacity: 0 }}

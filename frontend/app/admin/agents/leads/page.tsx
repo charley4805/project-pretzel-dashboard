@@ -40,6 +40,8 @@ import {
   Target,
   CheckCircle,
   Filter,
+  Sparkles,
+  Loader2,
 } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Switch } from '@/components/ui/switch';
@@ -49,7 +51,17 @@ import {
   Area,
   ResponsiveContainer,
 } from 'recharts';
-import { fetchLeadsPipeline } from '@/lib/api';
+import {
+  fetchLeadsPipeline,
+  scoreLead,
+  draftOutreach,
+  updateLeadStage,
+  mergeById,
+  defined,
+  type LeadScoreResult,
+  type OutreachDraft,
+} from '@/lib/api';
+import { RuntimeBadge, SourceTag } from '@/components/agents/runtime-badge';
 
 // -------------------------------------------
 // TYPES
@@ -245,8 +257,16 @@ function MiniSparkline({ data, color }: { data: { value: number }[]; color: stri
 // KANBAN BOARD
 // -------------------------------------------
 
-function KanbanBoard({ leads, onCardClick }: { leads: LeadCard[]; onCardClick: (lead: LeadCard) => void }) {
-  const [localLeads, setLocalLeads] = useState(leads);
+function KanbanBoard({
+  leads: localLeads,
+  onCardClick,
+  onStageChange,
+}: {
+  leads: LeadCard[];
+  onCardClick: (lead: LeadCard) => void;
+  onStageChange: (leadId: string, stage: PipelineStage) => void;
+}) {
+  // Controlled by the page so agent updates (score, stage) show up on the board.
 
   const leadsByStage = useMemo(() => {
     const map: Record<PipelineStage, LeadCard[]> = {
@@ -266,8 +286,8 @@ function KanbanBoard({ leads, onCardClick }: { leads: LeadCard[]; onCardClick: (
     if (sourceStage === destStage) return;
 
     const leadId = result.draggableId;
-    setLocalLeads(prev => prev.map(l => l.id === leadId ? { ...l, stage: destStage } : l));
-  }, []);
+    onStageChange(leadId, destStage);
+  }, [onStageChange]);
 
   return (
     <DragDropContext onDragEnd={onDragEnd}>
@@ -514,7 +534,134 @@ interface SidebarTimelineEntry {
   status: 'completed' | 'pending';
 }
 
-function LeadDetailSidebar({ lead, onClose }: { lead: LeadCard; onClose: () => void }) {
+const PIPELINE_STAGES: PipelineStage[] = ['discovered', 'qualified', 'contacted', 'responded', 'meeting_scheduled', 'converted'];
+
+function normalizeLead(raw: Record<string, unknown>, base?: LeadCard): LeadCard | null {
+  const merged = {
+    painPoint: '', handle: '', company: '', role: '', source: 'Unknown', sourcePlatform: 'web',
+    agentId: '', agentName: 'Agent', dateDiscovered: '', score: 0, stage: 'discovered',
+    ...(base ?? {}),
+    ...defined(raw),
+  } as LeadCard;
+  if (typeof merged.name !== 'string') return null;
+  if (!PIPELINE_STAGES.includes(merged.stage)) merged.stage = 'discovered';
+  merged.score = Math.max(0, Math.min(100, Number(merged.score) || 0));
+  return merged;
+}
+
+/** Strip UI-only fields before sending a lead to the agent. */
+function leadContext(lead: LeadCard) {
+  const { outreachHistory: _h, ...rest } = lead;
+  return rest;
+}
+
+function LeadAgentPanel({ lead, onLeadUpdate }: { lead: LeadCard; onLeadUpdate: (l: LeadCard) => void }) {
+  const [busy, setBusy] = useState<'score' | 'outreach' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [scoreResult, setScoreResult] = useState<LeadScoreResult | null>(null);
+  const [draft, setDraft] = useState<OutreachDraft | null>(null);
+  const [channel, setChannel] = useState<'email' | 'twitter' | 'linkedin' | 'reddit'>(
+    lead.sourcePlatform === 'twitter' ? 'twitter' : lead.sourcePlatform === 'linkedin' ? 'linkedin' : lead.sourcePlatform === 'reddit' ? 'reddit' : 'email',
+  );
+  const [copied, setCopied] = useState(false);
+
+  const runScore = async () => {
+    setBusy('score'); setError(null);
+    try {
+      const r = await scoreLead(leadContext(lead));
+      setScoreResult(r);
+      onLeadUpdate({
+        ...lead,
+        score: r.score, problemFit: r.problemFit, intentSignals: r.intentSignals,
+        profileFit: r.profileFit, accessibility: r.accessibility,
+        stage: PIPELINE_STAGES.includes(r.lead.stage as PipelineStage) ? (r.lead.stage as PipelineStage) : lead.stage,
+      });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runOutreach = async () => {
+    setBusy('outreach'); setError(null); setCopied(false);
+    try {
+      setDraft(await draftOutreach(leadContext(lead), channel));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const copyDraft = async () => {
+    if (!draft) return;
+    await navigator.clipboard.writeText(draft.subject ? `Subject: ${draft.subject}\n\n${draft.message}` : draft.message);
+    setCopied(true);
+  };
+
+  return (
+    <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-4 space-y-3">
+      <div className="flex items-center justify-between">
+        <h4 className="text-sm font-semibold text-slate-100 flex items-center gap-1.5"><Sparkles size={14} className="text-emerald-400" /> Lead Agent</h4>
+        <RuntimeBadge />
+      </div>
+      <div className="flex gap-2">
+        <button
+          onClick={runScore}
+          disabled={busy !== null}
+          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-emerald-600 text-white hover:bg-[#1a919d] disabled:opacity-60 transition-colors"
+        >
+          {busy === 'score' ? <Loader2 size={12} className="animate-spin" /> : <Target size={12} />} Score lead
+        </button>
+        <select
+          value={channel}
+          onChange={(e) => setChannel(e.target.value as typeof channel)}
+          className="text-xs bg-slate-800/50 border border-slate-800 rounded-lg px-2 text-slate-300"
+        >
+          <option value="email">Email</option>
+          <option value="twitter">X / Twitter DM</option>
+          <option value="linkedin">LinkedIn</option>
+          <option value="reddit">Reddit</option>
+        </select>
+        <button
+          onClick={runOutreach}
+          disabled={busy !== null}
+          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-slate-700 text-slate-200 hover:bg-slate-800/50 disabled:opacity-60 transition-colors"
+        >
+          {busy === 'outreach' ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />} Draft outreach
+        </button>
+      </div>
+      {error && <p className="text-[12px] text-red-400">Agent error: {error}</p>}
+      {scoreResult && (
+        <div className="text-[12px] text-slate-300 space-y-1">
+          <p><span className="font-semibold text-slate-100">{scoreResult.score}/100</span> — {scoreResult.rationale}</p>
+          {scoreResult.intentEvidence.length > 0 && <p className="text-slate-400">Intent: {scoreResult.intentEvidence.join(' · ')}</p>}
+          <SourceTag source={scoreResult.source} model={scoreResult.model} />
+        </div>
+      )}
+      {draft && (
+        <div className="space-y-1.5">
+          {draft.subject && <p className="text-[12px] text-slate-400">Subject: <span className="text-slate-200">{draft.subject}</span></p>}
+          <textarea
+            value={draft.message}
+            onChange={(e) => setDraft({ ...draft, message: e.target.value })}
+            className="w-full min-h-[110px] p-3 rounded-lg border border-slate-800 text-[13px] text-slate-200 bg-slate-900/60 focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-y"
+          />
+          <div className="flex items-center justify-between">
+            <SourceTag source={draft.source} model={draft.model} />
+            <button onClick={copyDraft} className="text-[12px] text-emerald-400 hover:underline">
+              {copied ? 'Copied' : 'Copy to send'}
+            </button>
+          </div>
+          <p className="text-[11px] text-slate-500">Drafts are never sent automatically — review and send from the channel.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LeadDetailSidebar({ lead, onClose, onLeadUpdate }: { lead: LeadCard; onClose: () => void; onLeadUpdate: (l: LeadCard) => void }) {
   const scoreColor = getScoreColor(lead.score);
   const circumference = 2 * Math.PI * 36;
   const scoreOffset = circumference - (lead.score / 100) * circumference;
@@ -539,7 +686,7 @@ function LeadDetailSidebar({ lead, onClose }: { lead: LeadCard; onClose: () => v
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={{ duration: 0.2 }}
-        className="fixed inset-0 bg-black/20 z-40"
+        className="fixed inset-0 bg-black/50 z-40"
         onClick={onClose}
       />
       <motion.div
@@ -547,10 +694,10 @@ function LeadDetailSidebar({ lead, onClose }: { lead: LeadCard; onClose: () => v
         animate={{ x: 0 }}
         exit={{ x: '100%' }}
         transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-        className="fixed right-0 top-16 bottom-0 w-[420px] bg-slate-900/40 shadow-2xl z-50 overflow-y-auto border-l border-slate-800"
+        className="fixed right-0 top-0 bottom-0 w-[420px] bg-[#0f1420] shadow-2xl z-50 overflow-y-auto border-l border-slate-800"
       >
         {/* Header */}
-        <div className="sticky top-0 bg-slate-900/40 border-b border-slate-800 px-6 py-4 flex items-center justify-between z-10">
+        <div className="sticky top-0 bg-[#0f1420] border-b border-slate-800 px-6 py-4 flex items-center justify-between z-10">
           <h2 className="text-lg font-semibold text-slate-100">Lead Profile</h2>
           <button onClick={onClose} className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-800/50 transition-colors">
             <X size={20} />
@@ -669,6 +816,8 @@ function LeadDetailSidebar({ lead, onClose }: { lead: LeadCard; onClose: () => v
             ))}
           </motion.div>
 
+          <LeadAgentPanel key={lead.id} lead={lead} onLeadUpdate={onLeadUpdate} />
+
           {/* Pain Points */}
           <motion.div
             initial={{ opacity: 0, y: 8 }}
@@ -764,7 +913,7 @@ function LeadDetailSidebar({ lead, onClose }: { lead: LeadCard; onClose: () => v
           </motion.div>
 
           {/* Actions Footer */}
-          <div className="sticky bottom-0 bg-slate-900/40 border-t border-slate-800 pt-4 pb-2 space-y-2">
+          <div className="sticky bottom-0 bg-[#0f1420] border-t border-slate-800 pt-4 pb-2 space-y-2">
             <button className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium bg-emerald-600 text-white hover:bg-[#1a919d] transition-colors">
               <ChevronRight size={16} /> Move to Next Stage
             </button>
@@ -977,7 +1126,19 @@ export default function LeadGen() {
   const [selectedLead, setSelectedLead] = useState<LeadCard | null>(null);
   const [leads, setLeads] = useState<LeadCard[]>(defaultLeads);
   useEffect(() => {
-    fetchLeadsPipeline().then(data => setLeads(data)).catch(() => {});
+    fetchLeadsPipeline()
+      .then(data => setLeads(prev => mergeById(prev, data, normalizeLead)))
+      .catch(() => { /* backend offline: keep sample pipeline */ });
+  }, []);
+
+  const handleStageChange = useCallback((leadId: string, stage: PipelineStage) => {
+    setLeads(prev => prev.map(l => (l.id === leadId ? { ...l, stage } : l)));
+    updateLeadStage(leadId, stage).catch(() => { /* offline: local only */ });
+  }, []);
+
+  const handleLeadUpdate = useCallback((updated: LeadCard) => {
+    setLeads(prev => prev.map(l => (l.id === updated.id ? updated : l)));
+    setSelectedLead(updated);
   }, []);
 
   return (
@@ -1031,7 +1192,7 @@ export default function LeadGen() {
         </div>
 
         <TabsContent value="pipeline" className="mt-0">
-          <KanbanBoard leads={leads} onCardClick={setSelectedLead} />
+          <KanbanBoard leads={leads} onCardClick={setSelectedLead} onStageChange={handleStageChange} />
         </TabsContent>
 
         <TabsContent value="scantargets" className="mt-0">
@@ -1046,7 +1207,7 @@ export default function LeadGen() {
       {/* Lead Detail Sidebar */}
       <AnimatePresence>
         {selectedLead && (
-          <LeadDetailSidebar lead={selectedLead} onClose={() => setSelectedLead(null)} />
+          <LeadDetailSidebar lead={selectedLead} onClose={() => setSelectedLead(null)} onLeadUpdate={handleLeadUpdate} />
         )}
       </AnimatePresence>
     </div>
