@@ -3,7 +3,7 @@ import os
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app import auth
-from app.api.routes import admin_analytics, marketing, sales, traffic, gmail_inbox, crm, social, agents
+from app.api.routes import admin_analytics, marketing, sales, traffic, gmail_inbox, crm, social, agents, hooks
 
 app = FastAPI(
     title="Project Pretzel Analytics API",
@@ -41,6 +41,23 @@ app.include_router(gmail_inbox.router,     prefix="/api/admin/inbox",       tags
 app.include_router(crm.router,             prefix="/api/admin/crm",         tags=["CRM"], dependencies=_admin)
 app.include_router(social.router,          prefix="/api/admin/social",      tags=["Social"], dependencies=_admin)
 app.include_router(agents.router,           prefix="/api/admin/agents",      tags=["Agents"], dependencies=_admin)
+
+
+# Third-party webhooks: outside /api/admin (no session); each checks its own shared secret.
+app.include_router(hooks.router, prefix="/api/hooks", tags=["Webhooks"])
+
+
+@app.on_event("startup")
+async def _start_social_autopilot():
+    from app.agents import social_ops
+    social_ops.restore()  # drafts and scheduled posts survive redeploys (Railway volume)
+    social_ops.start_loop()
+
+
+@app.on_event("shutdown")
+async def _stop_social_autopilot():
+    from app.agents import social_ops
+    await social_ops.stop_loop()
 
 
 @app.get("/health")

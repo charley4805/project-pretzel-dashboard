@@ -28,7 +28,8 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { fetchSocialCampaigns, generateSocialPost, mergeById, defined, type GeneratedPost } from '@/lib/api';
 import { RuntimeBadge, SourceTag } from '@/components/agents/runtime-badge';
-import { Sparkles, Loader2 } from 'lucide-react';
+import { Sparkles, Loader2, Rocket } from 'lucide-react';
+import { PublishingPanel } from '@/components/agents/publishing-panel';
 
 // --- Types -----------------------------------------------
 type Platform = 'twitter' | 'linkedin' | 'instagram' | 'facebook';
@@ -1476,6 +1477,7 @@ function AnalyticsTab() {
 
 // --- Main Page Component ---------------------------------
 const TABS = [
+  { key: 'publishing', label: 'Publishing', icon: Rocket, badge: null },
   { key: 'calendar', label: 'Calendar', icon: CalendarDays, badge: null },
   { key: 'posts', label: 'Posts', icon: MessageCircle, badge: null },
   { key: 'engagement', label: 'Engagement', icon: MessageCircle, badge: '12 new' },
@@ -1496,6 +1498,7 @@ export default function SocialHub() {
 
   const renderTabContent = () => {
     switch (activeTab) {
+      case 'publishing': return <PublishingPanel />;
       case 'calendar': return <ContentCalendarTab />;
       case 'posts': return <PostsListTab />;
       case 'engagement': return <EngagementFeedTab />;

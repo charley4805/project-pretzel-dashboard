@@ -240,6 +240,18 @@ export interface SocialConfig extends BaseAgentConfig {
   brandVoice: string;
   brandedHashtags: string[];
   prohibitedWords: string[];
+  // Publishing + autopilot (edited from the Social Hub "Publishing" tab)
+  publishMode?: 'approval' | 'auto';
+  landingUrl?: string;
+  trackedDomains?: string[];
+  utmCampaign?: string;
+  autopilot?: {
+    enabled: boolean;
+    postsPerWeek: number;
+    platforms: string[];
+    postingHoursUtc: number[];
+    topics: string[];
+  };
 }
 
 export interface ScoringWeights {
@@ -296,3 +308,87 @@ export const resetAgentSettings = <K extends AgentKind>(kind: K) =>
 /** Dry run with unsaved edits: nothing is written server-side. */
 export const testAgentSettings = <K extends AgentKind>(kind: K, config: Partial<AgentConfigMap[K]>, input?: string) =>
   post<SettingsTestResult>(`/settings/${kind}/test`, { config, input: input || undefined });
+
+// ── Social publishing (Postiz rail) + autopilot ─────────────
+
+export type SocialPostStatus =
+  | 'draft' | 'needs_review' | 'scheduled' | 'published' | 'failed' | 'cancelled' | 'rejected';
+
+export interface SocialPostRecord {
+  id: string;
+  platforms: string[];
+  type: string;
+  variants: Record<string, string>;
+  hashtags?: string[];
+  flaggedWords?: string[];
+  status: SocialPostStatus;
+  origin?: 'operator' | 'autopilot';
+  brief?: string;
+  source?: string;
+  model?: string | null;
+  createdAt?: string;
+  scheduledFor?: string | null;
+  publishedAt?: string | null;
+  approvedBy?: string;
+  externalIds?: Record<string, string>;
+  releaseUrls?: Record<string, string>;
+  platformStatus?: Record<string, string>;
+  skippedPlatforms?: Record<string, string>;
+  trackedLinks?: string[];
+  dryRun?: boolean;
+  error?: string | null;
+}
+
+export interface PublisherStatus {
+  provider: 'postiz' | 'dry-run';
+  live: boolean;
+  ok?: boolean;
+  reason: string | null;
+  baseUrl?: string;
+  connectedPlatforms?: string[];
+}
+
+export interface PublisherChannel {
+  id: string;
+  name: string;
+  provider: string;
+  platform: string | null;
+  picture?: string;
+  disabled: boolean;
+}
+
+export interface AutopilotStatus {
+  enabled: boolean;
+  publishMode: 'approval' | 'auto';
+  postsThisWeek: number;
+  postsPerWeek: number;
+  awaitingApproval: number;
+  nextSlot: string;
+  lastRunAt: string | null;
+  lastResult: { action: string; reason?: string; postId?: string; topic?: string } | null;
+  loop: boolean;
+}
+
+export interface AttributionRow {
+  postId: string;
+  platform: string;
+  visits: number;
+  signups: number;
+  preview?: string | null;
+}
+
+export const fetchSocialPosts = (status?: SocialPostStatus) =>
+  request<SocialPostRecord[]>(`/social/posts${status ? `?status=${status}` : ''}`);
+export const fetchPublisherStatus = () => request<PublisherStatus>('/social/publisher');
+export const fetchPublisherChannels = () => request<PublisherChannel[]>('/social/channels');
+export const approveSocialPost = (
+  id: string,
+  body: { scheduledFor?: string; publishNow?: boolean; variants?: Record<string, string> } = {},
+) => post<SocialPostRecord>(`/social/posts/${id}/approve`, body);
+export const cancelSocialPost = (id: string) => post<SocialPostRecord>(`/social/posts/${id}/cancel`, {});
+export const rejectSocialPost = (id: string) => post<SocialPostRecord>(`/social/posts/${id}/reject`, {});
+export const syncSocialPosts = () => post<{ changed: number }>('/social/sync', {});
+export const fetchAutopilotStatus = () => request<AutopilotStatus>('/social/autopilot');
+export const runAutopilot = () => post<AutopilotStatus['lastResult']>('/social/autopilot/run?force=true', {});
+export const fetchSocialAttribution = (days = 30) =>
+  request<{ connected: boolean; reason?: string; rows: AttributionRow[] }>(`/social/attribution?days=${days}`);

@@ -51,6 +51,13 @@ DEFAULT_BRAND_VOICE = (
     "Practical, confident, a little dry-witted; written for builders and operators, not marketers. "
     "Lead with something useful (a tip, a number the reader can verify, a sharp observation)."
 )
+DEFAULT_AUTOPILOT_TOPICS = [
+    "One practical tip for keeping subcontractors on schedule without another meeting",
+    "Why change orders get lost between email, text and paper, and how to keep one record",
+    "How general contractors can get paid faster by fixing billing handoffs between parties",
+    "A short checklist for kicking off a project so documents don't sprawl",
+    "What site supers wish office teams knew about coordinating trades",
+]
 DEFAULT_ESCALATION_TRIGGERS = [
     "Refunds, billing changes or disputes",
     "Account security or access lockouts",
@@ -96,11 +103,54 @@ class SupportConfig(BaseAgentConfig):
         return _clean_list(v)
 
 
+class AutopilotConfig(BaseModel):
+    """The marketing loop: draft on a cadence from a rotating topic list."""
+    model_config = {"extra": "forbid"}
+
+    enabled: bool = False
+    postsPerWeek: int = Field(5, ge=1, le=42)
+    platforms: List[str] = Field(default_factory=lambda: ["twitter", "linkedin"])
+    # UTC hours posts are scheduled into; the next free slot is used.
+    postingHoursUtc: List[int] = Field(default_factory=lambda: [14, 17, 21])
+    topics: List[str] = Field(default_factory=lambda: list(DEFAULT_AUTOPILOT_TOPICS))
+
+    @field_validator("platforms")
+    @classmethod
+    def _platforms(cls, v: List[str]) -> List[str]:
+        allowed = {"twitter", "linkedin", "instagram", "facebook"}
+        out = [p for p in _clean_list(v, 4, 20) if p in allowed]
+        if not out:
+            raise ValueError(f"platforms must include at least one of {sorted(allowed)}")
+        return out
+
+    @field_validator("postingHoursUtc")
+    @classmethod
+    def _hours(cls, v: List[int]) -> List[int]:
+        out = sorted({int(h) for h in v if 0 <= int(h) <= 23})
+        if not out:
+            raise ValueError("postingHoursUtc needs at least one hour between 0 and 23")
+        return out
+
+    @field_validator("topics")
+    @classmethod
+    def _topics(cls, v: List[str]) -> List[str]:
+        return _clean_list(v, 50, 500)
+
+
 class SocialConfig(BaseAgentConfig):
     kind: Literal["social"] = "social"
     brandVoice: str = Field(DEFAULT_BRAND_VOICE, max_length=2000)
     brandedHashtags: List[str] = Field(default_factory=lambda: ["#ProjectPretzel"])
     prohibitedWords: List[str] = Field(default_factory=lambda: ["guarantee", "risk-free", "scam", "100%"])
+    # approval: every post waits for a human click. auto: clean autopilot posts
+    # are scheduled without review (flagged posts always wait).
+    publishMode: Literal["approval", "auto"] = "approval"
+    # Where posts should send people; the agent is told to include it when it fits.
+    landingUrl: str = Field("https://projectpretzel.org", max_length=500)
+    # Links to these hosts get utm_* params so signups are attributable per post.
+    trackedDomains: List[str] = Field(default_factory=lambda: ["projectpretzel.org", "pretzelknot.com"])
+    utmCampaign: str = Field("always-on", max_length=100, pattern=r"^[A-Za-z0-9_\-]*$")
+    autopilot: AutopilotConfig = Field(default_factory=AutopilotConfig)
 
     @field_validator("brandedHashtags")
     @classmethod
@@ -188,8 +238,9 @@ class ConfigStore:
         """Validate `patch` merged onto the current config without saving (for tests/previews)."""
         current = self._configs[kind].model_dump()
         merged = {**current, **{k: v for k, v in patch.items() if k != "kind"}, "kind": kind}
-        if isinstance(patch.get("scoringWeights"), dict):
-            merged["scoringWeights"] = {**current.get("scoringWeights", {}), **patch["scoringWeights"]}
+        for nested in ("scoringWeights", "autopilot"):
+            if isinstance(patch.get(nested), dict) and isinstance(current.get(nested), dict):
+                merged[nested] = {**current[nested], **patch[nested]}
         return _CLASSES[kind](**merged)
 
     def update(self, kind: str, patch: Dict[str, object]) -> AnyConfig:

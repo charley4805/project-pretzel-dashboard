@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { usePolling } from '@/lib/use-polling';
 import { motion } from 'framer-motion';
 import {
   Zap, MessageCircle, Clock, ThumbsUp,
@@ -119,16 +120,17 @@ export default function Overview() {
   // null = backend unreachable → fall back to sample data, clearly labeled.
   const [overview, setOverview] = useState<AgentsOverview | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    const load = () =>
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
+  const loadOverview = useCallback(
+    () =>
       fetchAgentsOverview()
-        .then(data => { if (!cancelled) setOverview(data); })
-        .catch(() => { if (!cancelled) setOverview(null); });
-    load();
-    const t = setInterval(load, 10_000);
-    return () => { cancelled = true; clearInterval(t); };
-  }, []);
+        .then(data => { if (mounted.current) setOverview(data); })
+        .catch(() => { if (mounted.current) setOverview(null); }),
+    [],
+  );
+  // Was every 10s, even in a background tab. Now 30s, and only while visible.
+  usePolling(loadOverview, 30_000);
 
   const isLive = overview !== null;
   const recentActivity = isLive ? overview.recent_activity : mockActivities;

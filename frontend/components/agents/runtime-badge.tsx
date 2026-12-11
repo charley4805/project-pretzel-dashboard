@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Brain, AlertTriangle, WifiOff } from 'lucide-react';
 import { fetchRuntimeStatus, type RuntimeStatus } from '@/lib/api';
+import { usePolling } from '@/lib/use-polling';
 
 type State = { kind: 'loading' } | { kind: 'offline'; message: string } | { kind: 'ok'; status: RuntimeStatus };
 
@@ -10,21 +11,21 @@ type State = { kind: 'loading' } | { kind: 'offline'; message: string } | { kind
  * Shows whether agent actions will hit Claude, fall back to templates, or fail
  * because the backend is down — so canned output is never mistaken for live.
  */
-export function useAgentRuntime(pollMs = 30_000) {
+export function useAgentRuntime(pollMs = 120_000) {
+  // The runtime mode only changes on a redeploy, so a slow poll is enough.
   const [state, setState] = useState<State>({ kind: 'loading' });
-  useEffect(() => {
-    let cancelled = false;
-    const load = () =>
+  const mounted = useRef(true);
+  useEffect(() => () => {
+    mounted.current = false;
+  }, []);
+  const load = useCallback(
+    () =>
       fetchRuntimeStatus()
-        .then((status) => !cancelled && setState({ kind: 'ok', status }))
-        .catch((e: Error) => !cancelled && setState({ kind: 'offline', message: e.message }));
-    load();
-    const t = setInterval(load, pollMs);
-    return () => {
-      cancelled = true;
-      clearInterval(t);
-    };
-  }, [pollMs]);
+        .then((status) => mounted.current && setState({ kind: 'ok', status }))
+        .catch((e: Error) => mounted.current && setState({ kind: 'offline', message: e.message })),
+    [],
+  );
+  usePolling(load, pollMs);
   return state;
 }
 

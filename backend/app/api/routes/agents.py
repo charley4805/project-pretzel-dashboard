@@ -8,12 +8,15 @@ is declared BEFORE the catch-all /{agent_type} and /{agent_id}/... routes.
 """
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException
+import datetime as dt
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from pydantic import ValidationError
 
-from app.agents import runtime, store
+from app.agents import runtime, social_ops, store
+from app.agents.publisher import get_publisher
+from app.auth import require_admin
 from app.agents.config import AGENT_KINDS, EFFORTS, MODELS
 from app.agents.config import store as config_store
 from app.agents.llm import AgentRuntimeError, get_llm
@@ -62,6 +65,12 @@ class GeneratePostRequest(BaseModel):
     platforms: List[str] = ["twitter"]
     postType: str = "educational"
     campaignId: Optional[str] = None
+
+
+class ApprovePostRequest(BaseModel):
+    scheduledFor: Optional[dt.datetime] = None  # None = next free posting slot
+    publishNow: bool = False
+    variants: Optional[Dict[str, str]] = None   # operator edits, per platform
 
 
 class LeadStageUpdate(BaseModel):
@@ -223,8 +232,8 @@ async def get_social_engagement():
 
 
 @router.get("/social/posts")
-async def get_social_posts():
-    return store.POSTS
+async def get_social_posts(status: Optional[str] = None):
+    return [p for p in store.POSTS if not status or p.get("status") == status]
 
 
 @router.post("/social/generate-post")
@@ -237,18 +246,136 @@ async def generate_post(payload: GeneratePostRequest):
 
 @router.post("/social/schedule-post")
 async def schedule_post(payload: schemas.SchedulePostRequest):
-    # Publishing to X/LinkedIn is not wired yet — record the scheduled post so it
-    # shows up in the dashboard, but be explicit that nothing is sent.
+    """Operator-written post: recorded, then sent through the same approve path as agent drafts."""
     post = {
         "id": store.new_id("post"),
         "platforms": payload.platforms,
+        "type": "operator",
         "variants": {p: payload.content for p in payload.platforms},
-        "status": "scheduled",
-        "scheduledFor": payload.scheduled_for.isoformat() if payload.scheduled_for else None,
+        "hashtags": [],
+        "flaggedWords": [],
+        "status": "draft",
+        "origin": "operator",
         "source": "operator",
+        "createdAt": store.now().isoformat(),
     }
     store.POSTS.insert(0, post)
-    return {"status": "scheduled", "post_id": post["id"], "platforms": payload.platforms, "published": False}
+    social_ops.persist()
+    try:
+        post = await social_ops.approve_post(post["id"], when=payload.scheduled_for)
+    except AgentRuntimeError as exc:
+        _raise(exc)
+    return {"status": post["status"], "post_id": post["id"], "platforms": payload.platforms,
+            "published": not post.get("dryRun", True), "post": post}
+
+
+# ── Publishing (Postiz) ────────────────────────────────────
+
+@router.get("/social/publisher")
+async def get_publisher_status():
+    """Which rail approved posts go out on, and which networks are connected there."""
+    return await get_publisher().status()
+
+
+@router.get("/social/channels")
+async def get_publisher_channels():
+    try:
+        return await get_publisher().channels(refresh=True)
+    except AgentRuntimeError as exc:
+        _raise(exc)
+
+
+@router.post("/social/posts/{post_id}/approve")
+async def approve_post(post_id: str, payload: ApprovePostRequest, session: dict = Depends(require_admin)):
+    """Human-in-the-loop gate: schedule (default: next free slot) or publish now."""
+    try:
+        # Recorded from the signed-in session, never from the request body.
+        return await social_ops.approve_post(post_id, when=payload.scheduledFor, now=payload.publishNow,
+                                             variants=payload.variants, approved_by=session.get("sub") or "Operator")
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Post not found")
+    except AgentRuntimeError as exc:
+        _raise(exc)
+
+
+@router.post("/social/posts/{post_id}/cancel")
+async def cancel_post(post_id: str):
+    try:
+        return await social_ops.cancel_post(post_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Post not found")
+    except AgentRuntimeError as exc:
+        _raise(exc)
+
+
+@router.post("/social/posts/{post_id}/reject")
+async def reject_post(post_id: str):
+    try:
+        post = social_ops.get_post(post_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Post not found")
+    if post.get("status") not in social_ops.OPEN_STATES:
+        raise HTTPException(status_code=409, detail=f"Post is {post.get('status')}")
+    post["status"] = "rejected"
+    store.log_activity(store.ROUTING["social_post"], "Draft rejected", post_id)
+    social_ops.persist()
+    return post
+
+
+@router.post("/social/sync")
+async def sync_publish_states():
+    """Pull publish results from Postiz (fallback when its webhook can't reach this API)."""
+    try:
+        return {"changed": await social_ops.sync_states()}
+    except AgentRuntimeError as exc:
+        _raise(exc)
+
+
+# ── Autopilot (the marketing loop) ─────────────────────────
+
+@router.get("/social/autopilot")
+async def get_autopilot():
+    return social_ops.autopilot_status()
+
+
+@router.post("/social/autopilot/run")
+async def run_autopilot(force: bool = True):
+    """Dashboard "Run now" (force=true), or an external cron (force=false honors cadence and quota)."""
+    try:
+        return await social_ops.autopilot_tick(force=force)
+    except AgentRuntimeError as exc:
+        _raise(exc)
+
+
+@router.get("/social/attribution")
+async def get_social_attribution(days: int = 30):
+    """Visits and signups per post, from utm_content on Pretzel analytics events."""
+    days = max(1, min(days, 365))
+    try:
+        from sqlalchemy import text as sa_text
+
+        from app.models.database import AsyncSessionLocal
+
+        async with AsyncSessionLocal() as db:
+            rows = (await db.execute(sa_text("""
+                SELECT metadata->>'utm_content' AS post_id,
+                       metadata->>'utm_source'  AS platform,
+                       COUNT(DISTINCT session_id) AS visits,
+                       COUNT(*) FILTER (WHERE event_name IN ('signup', 'sign_up', 'user_signed_up')) AS signups
+                FROM analytics_events
+                WHERE metadata->>'utm_medium' = 'social'
+                  AND created_at >= now() - make_interval(days => :days)
+                GROUP BY 1, 2
+                ORDER BY visits DESC
+                LIMIT 200
+            """), {"days": days})).fetchall()
+    except Exception as exc:  # no DB configured, or table missing in this environment
+        return {"connected": False, "reason": str(exc)[:200], "rows": []}
+    titles = {p["id"]: next(iter(p.get("variants", {}).values()), "")[:80] for p in store.POSTS}
+    return {"connected": True, "rows": [
+        {"postId": r.post_id, "platform": r.platform, "visits": r.visits, "signups": r.signups,
+         "preview": titles.get(r.post_id)} for r in rows
+    ]}
 
 
 # ════════════════════════════════════════════════════════════
