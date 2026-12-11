@@ -9,6 +9,11 @@ Post lifecycle (store.POSTS records):
            │                 └─ Postiz error ──▶ failed
            └─ approve (human only; autopilot never auto-publishes a flagged post)
 
+    Direct LinkedIn (no remote scheduler): scheduled posts wait here.
+    scheduled ──(due; publish_due)──▶ publishing ──▶ published | failed
+    "publishing" is saved before the API call. If the process dies mid-call the
+    post comes back as failed ("check LinkedIn before retrying"), never re-sent.
+
 Autopilot (the "marketing agent"): on each tick, if the weekly quota allows, it
 takes the next topic from Settings, has the social agent write it, tags links
 with UTM params, and either queues it for approval or schedules it into the
@@ -142,17 +147,44 @@ async def approve_post(post_id: str, *, when: Optional[dt.datetime] = None, now:
     flagged = sorted({w for v in post["variants"].values() for w in runtime.find_prohibited(v, cfg.prohibitedWords)})
     post["flaggedWords"] = flagged
 
+    if when is not None and when.tzinfo is None:
+        when = when.replace(tzinfo=dt.timezone.utc)
     if when is None and not now:
         when = next_slot(cfg)
     publisher = get_publisher()
     agent_id = store.ROUTING["social_post"]
+
+    if not publisher.remote_scheduling and not now and when > store.now():
+        # Direct publisher: hold it here; publish_due() sends it when it's due.
+        skipped = publisher.skipped_for(post["variants"])
+        if set(skipped) >= set(post["variants"]):
+            raise AgentRuntimeError("Nothing to publish: " + "; ".join(f"{k}: {v}" for k, v in skipped.items()), 422)
+        post.update({
+            "status": "scheduled", "scheduledFor": when.isoformat(), "approvedBy": approved_by,
+            "approvedAt": store.now().isoformat(), "externalIds": {}, "skippedPlatforms": skipped,
+            "dryRun": False, "publisher": publisher.name, "localSchedule": True, "error": None,
+        })
+        store.log_activity(agent_id, f"Scheduled post for {when:%a %H:%M} UTC",
+                           f"{', '.join(p for p in post['variants'] if p not in skipped)} — {post_id}",
+                           "Scheduled", "sky")
+        persist()
+        return post
+
+    if not publisher.remote_scheduling:
+        post["status"] = "publishing"
+        persist()  # see publish_due: never send twice after a crash
     try:
         result = await publisher.publish(post["variants"], when, now)
     except PublishError as exc:
-        post["status"], post["error"] = "failed", str(exc)
-        store.log_activity(agent_id, "Publish failed", f"{post_id}: {str(exc)[:80]}", "Failed", "red")
-        persist()
+        _mark_failed(post, exc)
         raise
+    except Exception as exc:  # a bug, not a network answer: don't leave it stuck in "publishing"
+        _mark_failed(post, PublishError(f"Unexpected error while publishing: {exc}", 500, outcome_unknown=True))
+        raise
+
+    if result.get("published"):
+        _mark_published(post, result, approved_by=approved_by, publisher=publisher.name)
+        return post
 
     post.update({
         "status": "scheduled",
@@ -173,10 +205,80 @@ async def approve_post(post_id: str, *, when: Optional[dt.datetime] = None, now:
     return post
 
 
+def _mark_failed(post: Dict[str, Any], exc: Exception) -> None:
+    post["status"], post["error"] = "failed", str(exc)
+    if getattr(exc, "outcome_unknown", False):
+        post["outcomeUnknown"] = True
+    store.log_activity(store.ROUTING["social_post"], "Publish failed", f"{post['id']}: {str(exc)[:80]}", "Failed", "red")
+    persist()
+
+
+def _mark_published(post: Dict[str, Any], result: Dict[str, Any], *, approved_by: Optional[str] = None,
+                    publisher: Optional[str] = None) -> None:
+    ts = store.now().isoformat()
+    post.update({
+        "status": "published",
+        "scheduledFor": post.get("scheduledFor") or ts,
+        "publishedAt": ts,
+        "externalIds": result["externalIds"],
+        "releaseUrls": result.get("releaseUrls", {}),
+        "platformStatus": {p: "published" for p in result["externalIds"]},
+        "skippedPlatforms": result.get("skipped", {}),
+        "dryRun": False,
+        "error": None,
+        "outcomeUnknown": False,
+    })
+    if approved_by:
+        post.update({"approvedBy": approved_by, "approvedAt": ts})
+    if publisher:
+        post["publisher"] = publisher
+    links = ", ".join(post["releaseUrls"].values())
+    store.log_activity(store.ROUTING["social_post"], "Published post", links or post["id"], "Live", "emerald")
+    persist()
+
+
+def _due_local_posts(at: Optional[dt.datetime] = None) -> List[Dict[str, Any]]:
+    at = at or store.now()
+    return [p for p in store.POSTS if p.get("status") == "scheduled" and p.get("localSchedule")
+            and (_parse_ts(p.get("scheduledFor")) or at) <= at]
+
+
+async def publish_due() -> int:
+    """Send locally scheduled posts whose time has come (direct publishers only). Returns # sent."""
+    publisher = get_publisher()
+    if publisher.remote_scheduling:
+        return 0
+    sent = 0
+    for post in sorted(_due_local_posts(), key=lambda p: p.get("scheduledFor") or ""):
+        post["status"] = "publishing"
+        persist()  # on disk before the network call: a crash now can't lead to a second send
+        try:
+            result = await publisher.publish(post["variants"], None, True)
+        except PublishError as exc:
+            _mark_failed(post, exc)
+            continue
+        except Exception as exc:
+            logger.exception("publishing %s failed", post["id"])
+            _mark_failed(post, PublishError(f"Unexpected error while publishing: {exc}", 500, outcome_unknown=True))
+            continue
+        _mark_published(post, result)
+        sent += 1
+    return sent
+
+
+def next_local_due() -> Optional[dt.datetime]:
+    times = [_parse_ts(p.get("scheduledFor")) for p in store.POSTS
+             if p.get("status") == "scheduled" and p.get("localSchedule")]
+    times = [t for t in times if t]
+    return min(times) if times else None
+
+
 async def cancel_post(post_id: str) -> Dict[str, Any]:
     post = get_post(post_id)
     if post.get("status") == "published":
         raise AgentRuntimeError("Already published; delete it on the network itself", 409)
+    if post.get("status") == "publishing":
+        raise AgentRuntimeError("Being published right now; it can't be cancelled", 409)
     if post.get("externalIds"):
         await get_publisher().cancel(post["externalIds"])
     post["status"] = "cancelled"
@@ -317,18 +419,31 @@ async def autopilot_tick(force: bool = False) -> Dict[str, Any]:
 
 def restore() -> int:
     """Load the persisted queue on startup (see social_state)."""
-    return social_state.load(AUTOPILOT_STATE)
+    count = social_state.load(AUTOPILOT_STATE)
+    stuck = [p for p in store.POSTS if p.get("status") == "publishing"]
+    for post in stuck:  # the process died mid-send: LinkedIn may or may not have it
+        post.update({"status": "failed", "outcomeUnknown": True,
+                     "error": "Interrupted while publishing; check LinkedIn before retrying so it isn't posted twice"})
+    if stuck:
+        persist()
+    return count
 
 
 async def _loop(interval: int) -> None:
     AUTOPILOT_STATE["loop"] = True
     while True:
         try:
+            await publish_due()
             await autopilot_tick()
             await sync_states()
         except Exception:  # keep the loop alive; errors land in logs and lastResult
             logger.exception("social autopilot tick failed")
-        await asyncio.sleep(interval)
+        # Wake for the next locally scheduled post instead of up to `interval` late.
+        delay = float(interval)
+        due = next_local_due()
+        if due is not None:
+            delay = min(delay, max(5.0, (due - store.now()).total_seconds()))
+        await asyncio.sleep(delay)
 
 
 _task: Optional[asyncio.Task] = None

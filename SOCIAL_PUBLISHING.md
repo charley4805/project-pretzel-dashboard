@@ -38,7 +38,38 @@ rail (Ayrshare, Late, direct APIs) means writing one class.
 | CrewAI marketing examples | Multi-agent content crews | Generate content only; no publishing, scheduling or attribution |
 | [inovector/mixpost](https://github.com/inovector/mixpost) | Laravel scheduler | Fine alternative to Postiz; weaker API |
 
-## Setup (about 30 minutes)
+## Direct LinkedIn (no Postiz) — the cheapest rail
+
+`SOCIAL_PUBLISHER=linkedin` posts straight to LinkedIn's REST Posts API with your own
+token. Nothing extra to host or pay for. It posts **LinkedIn only**; X/Instagram variants
+are skipped with a reason shown on the post.
+
+1. In the LinkedIn developer portal, create an app and add **Share on LinkedIn**
+   (scope `w_member_social`, posts as you). To post as the company page instead you need
+   the **Community Management API** product (`w_organization_social`) and an admin on the page.
+2. Generate an access token with that scope (the portal's OAuth token tool works). Member
+   tokens last **60 days**; self-serve apps don't get refresh tokens, so plan to renew it.
+3. On the Railway backend set:
+
+   | Variable | Value |
+   |---|---|
+   | `SOCIAL_PUBLISHER` | `linkedin` (opt-in: without it approved posts stay dry-run) |
+   | `LINKEDIN_ACCESS_TOKEN` | the token |
+   | `LINKEDIN_AUTHOR_URN` | `urn:li:person:<id>` or `urn:li:organization:<id>` (falls back to `LINKEDIN_PERSON_URN`) |
+   | `LINKEDIN_TOKEN_EXPIRES_AT` | optional ISO date; the Publishing tab warns 7 days before |
+   | `LINKEDIN_API_VERSION` | optional, default `202611`; bump when LinkedIn retires it (you'll see a 426) |
+
+4. Open **Social Hub → Publishing**: the rail shows *LinkedIn (direct) · live* and the
+   author. Approve one post with **Publish now** and check it on LinkedIn.
+
+How scheduling works: LinkedIn has no scheduling API, so a scheduled post waits in the
+dashboard (saved on the volume) and the backend loop sends it at its time, waking exactly
+when the next post is due. Each send is recorded as `publishing` on disk *before* the API
+call; if the call times out or the server dies mid-send, the post is marked failed with
+"check LinkedIn before retrying" and is never re-sent automatically. Links get no preview
+card (text with clickable link only).
+
+## Setup with Postiz (multi-network)
 
 1. **Run Postiz.** Either Postiz Cloud, or self-host on Railway from the Postiz
    docker image (needs Postgres + Redis; recent versions also run a Temporal-based
@@ -62,7 +93,9 @@ rail (Ayrshare, Late, direct APIs) means writing one class.
 - Edited text is re-screened and length-checked (X counts links as 23 chars).
 - Autopilot: weekly quota, minimum spacing, and stops drafting when 3 drafts are unreviewed.
 - Instagram posts without media are skipped with a reason, not failed silently.
-- No `POSTIZ_API_KEY` = dry run, labeled in the UI and on every record.
+- No publisher configured = dry run, labeled in the UI and on every record. LinkedIn direct
+  posting needs an explicit `SOCIAL_PUBLISHER=linkedin`.
+- A send that may or may not have reached the network is never retried automatically.
 
 ## API
 
@@ -101,6 +134,6 @@ What this feature adds to the bill, and how to keep it near zero:
 | Claude calls | One call per drafted post (~1.5k input + ~0.5k output tokens) | Social agent on Claude Haiku 5.5 in Settings ($0.10 / $0.50 per M tokens, vs $4 / $20 for Opus 5.5). At 5 posts/week that is about 1 cent a month on Haiku and about 35 cents on Opus (more if Opus thinks at length). |
 | Autopilot loop | Wakes every 15 min; calls Claude only when a post is due, Postiz only when something is scheduled | Defaults are fine. No LLM spend while autopilot is off. |
 | Dashboard polling | Each open tab polls the API | Polls pause in hidden tabs; 30–120s intervals. |
-| Postiz | Hosting (self-hosting runs the app plus Postgres and Redis, and recent versions also need Temporal) or a cloud plan | For a handful of posts a week, a cloud plan is cheaper than self-hosting on Railway. |
+| Publishing rail | Direct LinkedIn: $0. Postiz: hosting (app + Postgres + Redis, recent versions also Temporal) or a cloud plan | Use `SOCIAL_PUBLISHER=linkedin` unless you need X/Instagram. |
 | Storage | One small JSON file on the existing volume | Capped at 500 posts. |
 
