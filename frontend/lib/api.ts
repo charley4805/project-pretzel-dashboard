@@ -309,10 +309,10 @@ export const resetAgentSettings = <K extends AgentKind>(kind: K) =>
 export const testAgentSettings = <K extends AgentKind>(kind: K, config: Partial<AgentConfigMap[K]>, input?: string) =>
   post<SettingsTestResult>(`/settings/${kind}/test`, { config, input: input || undefined });
 
-// ── Social publishing (Postiz rail) + autopilot ─────────────
+// ── Social publishing (LinkedIn direct / Postiz / dry run) + autopilot ─────
 
 export type SocialPostStatus =
-  | 'draft' | 'needs_review' | 'scheduled' | 'published' | 'failed' | 'cancelled' | 'rejected';
+  | 'draft' | 'needs_review' | 'scheduled' | 'publishing' | 'published' | 'failed' | 'cancelled' | 'rejected';
 
 export interface SocialPostRecord {
   id: string;
@@ -336,12 +336,20 @@ export interface SocialPostRecord {
   skippedPlatforms?: Record<string, string>;
   trackedLinks?: string[];
   dryRun?: boolean;
+  localSchedule?: boolean;
+  outcomeUnknown?: boolean;
+  publisher?: string;
   error?: string | null;
 }
 
 export interface PublisherStatus {
-  provider: 'postiz' | 'dry-run';
+  provider: 'linkedin' | 'postiz' | 'dry-run';
+  label: string;
   live: boolean;
+  canSync: boolean;
+  author?: string;
+  apiVersion?: string;
+  tokenExpiresAt?: string | null;
   ok?: boolean;
   reason: string | null;
   baseUrl?: string;

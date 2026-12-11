@@ -1,10 +1,18 @@
 """
-Publishing rail for the social agent.
+Publishing rails for the social agent.
 
-The agent writes posts; this module gets them onto the networks. We don't talk
-to X / LinkedIn / Instagram / Facebook directly: OAuth, token refresh, media
-rules and per-network quirks are delegated to Postiz (open-source, self-hostable
-social scheduler, github.com/gitroomhq/postiz-app) through its public API.
+The agent writes posts; a publisher gets them onto the networks. Three rails,
+picked by SOCIAL_PUBLISHER (see get_publisher):
+
+    dryrun    default. Posts move through every state; nothing is sent.
+    linkedin  LinkedInPublisher: posts straight to the LinkedIn REST Posts API with
+              our own token. No third-party service to host or pay for. LinkedIn
+              has no scheduling API, so scheduled posts wait here and the autopilot
+              loop publishes them when due (social_ops.publish_due).
+    postiz    PostizPublisher: X / LinkedIn / Instagram / Facebook through Postiz
+              (github.com/gitroomhq/postiz-app), which schedules and posts itself.
+
+The Postiz rail:
 
     dashboard (agent drafts) ──approve──▶ Publisher.publish() ──▶ Postiz /public/v1/posts
                                                                        │ schedules + posts
@@ -77,18 +85,25 @@ def _iso(ts: dt.datetime) -> str:
 
 
 class PublishError(AgentRuntimeError):
-    pass
+    """`outcome_unknown`: the request may have reached the network (timeout after
+    sending). Never retried automatically, so a post can't go out twice."""
+
+    def __init__(self, message: str, status_code: int = 502, outcome_unknown: bool = False):
+        super().__init__(message, status_code)
+        self.outcome_unknown = outcome_unknown
 
 
 class DryRunPublisher:
     """No Postiz key: posts move through the same states, nothing leaves the building."""
 
     name = "dry-run"
+    label = "Dry run"
     live = False
+    remote_scheduling = True  # "scheduled" is just a recorded state; nothing to wait for
 
     async def status(self) -> Dict[str, Any]:
-        return {"provider": self.name, "live": False,
-                "reason": "POSTIZ_API_KEY is not set; approved posts are recorded but not sent"}
+        return {"provider": self.name, "label": self.label, "live": False, "canSync": False,
+                "reason": "No publisher configured (SOCIAL_PUBLISHER); approved posts are recorded but not sent"}
 
     async def channels(self, refresh: bool = False) -> List[Dict[str, Any]]:
         return []
@@ -106,7 +121,9 @@ class DryRunPublisher:
 
 class PostizPublisher:
     name = "postiz"
+    label = "Postiz"
     live = True
+    remote_scheduling = True  # Postiz holds the schedule and posts on time
 
     def __init__(self, api_key: str, base_url: str, pinned: Dict[str, str], shortlink: bool,
                  transport: Optional[httpx.AsyncBaseTransport] = None) -> None:
@@ -142,10 +159,11 @@ class PostizPublisher:
         try:
             channels = await self.channels(refresh=True)
         except PublishError as exc:
-            return {"provider": self.name, "live": True, "ok": False, "reason": str(exc), "baseUrl": self._base}
+            return {"provider": self.name, "label": self.label, "live": True, "canSync": True, "ok": False,
+                    "reason": str(exc), "baseUrl": self._base}
         connected = sorted({c["platform"] for c in channels if c["platform"] and not c["disabled"]})
-        return {"provider": self.name, "live": True, "ok": True, "reason": None,
-                "baseUrl": self._base, "connectedPlatforms": connected}
+        return {"provider": self.name, "label": self.label, "live": True, "canSync": True, "ok": True,
+                "reason": None, "baseUrl": self._base, "connectedPlatforms": connected}
 
     async def channels(self, refresh: bool = False) -> List[Dict[str, Any]]:
         if refresh or not self._channels or time.monotonic() - self._channels_at > self._CHANNEL_TTL:
@@ -219,6 +237,171 @@ class PostizPublisher:
         return data.get("posts", []) if isinstance(data, dict) else []
 
 
+# ════════════════════════════════════════════════════════════
+# DIRECT LINKEDIN
+# ════════════════════════════════════════════════════════════
+
+LINKEDIN_API = "https://api.linkedin.com/rest"
+# LinkedIn versions its REST API monthly and retires each version after about a
+# year; a retired version gets 426. Postiz's production provider pins 202611.
+LINKEDIN_DEFAULT_VERSION = "202611"
+# Little-text reserved characters; unescaped, LinkedIn treats them as markup
+# (mentions, hashtags, formatting) or rejects the post. Same set Postiz escapes.
+_LITTLE_TEXT_RESERVED = set("\\<>#~_|[]*(){}@")
+
+
+def escape_little_text(text: str) -> str:
+    """Plain text → LinkedIn `commentary`. Hashtags come out as literal #words."""
+    return "".join("\\" + ch if ch in _LITTLE_TEXT_RESERVED else ch for ch in text)
+
+
+def _author_urn(raw: str) -> str:
+    raw = raw.strip()
+    if raw.startswith("urn:li:"):
+        return raw
+    return f"urn:li:person:{raw}" if raw else ""
+
+
+class LinkedInPublisher:
+    """Posts straight to LinkedIn (REST Posts API). LinkedIn only; other platforms are skipped.
+
+    Token: a member access token with `w_member_social` (post as yourself) or
+    `w_organization_social` with an organization author (post as a company page;
+    needs LinkedIn's Community Management API product). Member tokens last 60
+    days and self-serve apps get no refresh token, so expiry shows up as a 401:
+    the post is marked failed with a "reconnect" message and can be retried after
+    LINKEDIN_ACCESS_TOKEN is replaced. Set LINKEDIN_TOKEN_EXPIRES_AT to get a
+    warning on the Publishing tab a week before.
+    """
+
+    name = "linkedin"
+    label = "LinkedIn (direct)"
+    live = True
+    remote_scheduling = False  # LinkedIn has no scheduling API; social_ops.publish_due posts on time
+    platforms = {"linkedin"}
+
+    def __init__(self, token: str, author: str, version: str = LINKEDIN_DEFAULT_VERSION,
+                 expires_at: Optional[dt.datetime] = None,
+                 transport: Optional[httpx.AsyncBaseTransport] = None) -> None:
+        self._token = token
+        self.author = _author_urn(author)
+        self._version = version
+        self._expires_at = expires_at
+        self._transport = transport
+
+    def _headers(self) -> Dict[str, str]:
+        return {
+            "Authorization": f"Bearer {self._token}",
+            "LinkedIn-Version": self._version,
+            "X-Restli-Protocol-Version": "2.0.0",
+            "Content-Type": "application/json",
+        }
+
+    def skipped_for(self, variants: Dict[str, str]) -> Dict[str, str]:
+        skipped = {}
+        for platform, text in variants.items():
+            if platform not in self.platforms:
+                skipped[platform] = f"the direct publisher only posts to LinkedIn"
+            elif not text.strip():
+                skipped[platform] = "empty variant"
+        return skipped
+
+    async def status(self) -> Dict[str, Any]:
+        reason, ok = None, True
+        if not self.author:
+            ok, reason = False, "Set LINKEDIN_AUTHOR_URN (or LINKEDIN_PERSON_URN) to the person or organization URN to post as"
+        elif self._expires_at:
+            left = self._expires_at - dt.datetime.now(dt.timezone.utc)
+            if left.total_seconds() <= 0:
+                ok, reason = False, "LinkedIn token has expired; generate a new one and update LINKEDIN_ACCESS_TOKEN"
+            elif left < dt.timedelta(days=7):
+                reason = f"LinkedIn token expires in {max(1, left.days)} day(s); renew LINKEDIN_ACCESS_TOKEN"
+        return {"provider": self.name, "label": self.label, "live": True, "canSync": False, "ok": ok,
+                "reason": reason, "author": self.author, "connectedPlatforms": ["linkedin"],
+                "apiVersion": self._version,
+                "tokenExpiresAt": self._expires_at.isoformat() if self._expires_at else None}
+
+    async def channels(self, refresh: bool = False) -> List[Dict[str, Any]]:
+        kind = "organization" if ":organization:" in self.author else "person"
+        return [{"id": self.author, "name": f"LinkedIn {kind}", "provider": f"linkedin-{kind}",
+                 "platform": "linkedin", "disabled": not self.author}]
+
+    async def publish(self, variants: Dict[str, str], when: Optional[dt.datetime], now: bool,
+                      media: Optional[List[Dict[str, str]]] = None) -> Dict[str, Any]:
+        """Posts immediately; social_ops only calls this when the post is due."""
+        skipped = self.skipped_for(variants)
+        text = variants.get("linkedin", "")
+        if "linkedin" in skipped or "linkedin" not in variants:
+            raise PublishError("Nothing to publish: " + ("; ".join(f"{k}: {v}" for k, v in skipped.items())
+                                                         or "no LinkedIn variant"), 422)
+        if not self.author:
+            raise PublishError("LinkedIn author URN is not configured", 503)
+        body = {
+            "author": self.author,
+            "commentary": escape_little_text(text),
+            "visibility": "PUBLIC",
+            "distribution": {"feedDistribution": "MAIN_FEED", "targetEntities": [],
+                             "thirdPartyDistributionChannels": []},
+            "lifecycleState": "PUBLISHED",
+            "isReshareDisabledByAuthor": False,
+        }
+        try:
+            async with httpx.AsyncClient(timeout=30, transport=self._transport) as client:
+                resp = await client.post(f"{LINKEDIN_API}/posts", headers=self._headers(), json=body)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            raise PublishError(f"Could not reach LinkedIn: {exc}", 502) from exc  # never sent: safe to retry
+        except httpx.HTTPError as exc:
+            raise PublishError("LinkedIn did not answer after the post was sent; check the page before "
+                               f"retrying so it isn't posted twice ({exc.__class__.__name__})", 504,
+                               outcome_unknown=True) from exc
+
+        if resp.status_code == 401:
+            raise PublishError("LinkedIn rejected the token (expired or revoked); generate a new one and "
+                               "update LINKEDIN_ACCESS_TOKEN, then retry", 502)
+        if resp.status_code == 403:
+            raise PublishError("LinkedIn refused: the token lacks w_member_social (or w_organization_social "
+                               f"for a company page) for {self.author}: {resp.text[:200]}", 502)
+        if resp.status_code == 426:
+            raise PublishError(f"LinkedIn API version {self._version} is retired; set LINKEDIN_API_VERSION "
+                               "to a current YYYYMM version", 502)
+        if resp.status_code == 429:
+            raise PublishError("LinkedIn rate limit reached; try again later", 429)
+        if resp.status_code >= 400:
+            raise PublishError(f"LinkedIn {resp.status_code}: {resp.text[:400]}", 502)
+
+        urn = resp.headers.get("x-restli-id") or resp.headers.get("x-linkedin-id") or ""
+        if not urn:
+            raise PublishError("LinkedIn accepted the post but returned no id; check the page", 502,
+                               outcome_unknown=True)
+        return {
+            "externalIds": {"linkedin": urn},
+            "skipped": skipped,
+            "dryRun": False,
+            "published": True,
+            "releaseUrls": {"linkedin": f"https://www.linkedin.com/feed/update/{urn}"},
+        }
+
+    async def cancel(self, external_ids: Dict[str, str]) -> None:
+        # Only unsent posts can be cancelled (social_ops refuses published ones),
+        # and unsent posts never reached LinkedIn.
+        return None
+
+    async def fetch_states(self, start: dt.datetime, end: dt.datetime) -> List[Dict[str, Any]]:
+        return []
+
+
+def _parse_expiry(raw: str) -> Optional[dt.datetime]:
+    raw = raw.strip()
+    if not raw:
+        return None
+    try:
+        ts = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        logger.warning(f"Ignoring LINKEDIN_TOKEN_EXPIRES_AT={raw!r}: not an ISO date")
+        return None
+    return ts if ts.tzinfo else ts.replace(tzinfo=dt.timezone.utc)
+
+
 def _parse_pins(raw: str) -> Dict[str, str]:
     pins = {}
     for part in raw.split(","):
@@ -233,10 +416,29 @@ _publisher = None
 
 
 def get_publisher():
+    """SOCIAL_PUBLISHER = linkedin | postiz | dryrun.
+
+    Unset: Postiz if POSTIZ_API_KEY is set, else dry run. LinkedIn is opt-in on
+    purpose: LINKEDIN_ACCESS_TOKEN may already exist for the read-only feed, and
+    approving a post must not start publishing for real without a deliberate switch.
+    """
     global _publisher
     if _publisher is None:
+        choice = os.getenv("SOCIAL_PUBLISHER", "").strip().lower()
         key = os.getenv("POSTIZ_API_KEY", "").strip()
-        if key:
+        if choice == "linkedin":
+            token = os.getenv("LINKEDIN_ACCESS_TOKEN", "").strip()
+            if token:
+                _publisher = LinkedInPublisher(
+                    token=token,
+                    author=os.getenv("LINKEDIN_AUTHOR_URN", "") or os.getenv("LINKEDIN_PERSON_URN", ""),
+                    version=os.getenv("LINKEDIN_API_VERSION", "").strip() or LINKEDIN_DEFAULT_VERSION,
+                    expires_at=_parse_expiry(os.getenv("LINKEDIN_TOKEN_EXPIRES_AT", "")),
+                )
+            else:
+                logger.warning("SOCIAL_PUBLISHER=linkedin but LINKEDIN_ACCESS_TOKEN is empty; using dry run")
+                _publisher = DryRunPublisher()
+        elif key and choice in ("", "postiz"):
             _publisher = PostizPublisher(
                 api_key=key,
                 base_url=os.getenv("POSTIZ_API_URL", "https://api.postiz.com/public/v1"),

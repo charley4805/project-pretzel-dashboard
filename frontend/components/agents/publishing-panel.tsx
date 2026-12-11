@@ -4,7 +4,8 @@
  * Social Hub → Publishing tab.
  *
  * The control surface for the marketing loop:
- *   autopilot drafts ─▶ approval queue (edit / approve / reject) ─▶ Postiz ─▶ networks
+ *   autopilot drafts ─▶ approval queue (edit / approve / reject) ─▶ publisher ─▶ networks
+ *   (publisher = LinkedIn direct, Postiz, or dry run; see backend/app/agents/publisher.py)
  *                                                     published links + UTM attribution ◀─┘
  *
  * Everything here reads live backend state; when the backend is down the panel
@@ -42,6 +43,7 @@ const STATUS_STYLE: Record<string, string> = {
   draft: 'bg-slate-700/40 text-slate-300',
   needs_review: 'bg-amber-500/15 text-amber-400',
   scheduled: 'bg-sky-500/15 text-sky-400',
+  publishing: 'bg-sky-500/15 text-sky-300',
   published: 'bg-emerald-500/15 text-emerald-400',
   failed: 'bg-red-500/15 text-red-400',
   cancelled: 'bg-slate-700/40 text-slate-500',
@@ -128,6 +130,11 @@ function DraftCard({ post, onChanged }: { post: SocialPostRecord; onChanged: () 
         </p>
       )}
       {error && <p className="text-[12px] text-red-400">{error}</p>}
+      {post.outcomeUnknown && (
+        <p className="text-[12px] text-amber-400">
+          This may already be live: the network didn&apos;t confirm. Check the page before approving again.
+        </p>
+      )}
 
       <div className="flex items-center gap-2 flex-wrap pt-1">
         <Button size="sm" disabled={!!busy || over.length > 0} onClick={() => act('slot')}
@@ -255,7 +262,7 @@ export function PublishingPanel() {
   usePolling(load, 60_000);
 
   const queue = useMemo(() => posts.filter((p) => ['draft', 'needs_review', 'failed'].includes(p.status)), [posts]);
-  const pipeline = useMemo(() => posts.filter((p) => ['scheduled', 'published'].includes(p.status)), [posts]);
+  const pipeline = useMemo(() => posts.filter((p) => ['scheduled', 'publishing', 'published'].includes(p.status)), [posts]);
 
   const toggle = async (patch: Partial<SocialConfig>) => {
     try {
@@ -275,7 +282,7 @@ export function PublishingPanel() {
         setNotice(r ? `Autopilot: ${r.action}${r.reason ? ` (${r.reason})` : ''}` : null);
       } else {
         const r = await syncSocialPosts();
-        setNotice(`Synced from Postiz: ${r.changed} update${r.changed === 1 ? '' : 's'}`);
+        setNotice(`Synced from ${publisher?.label ?? 'publisher'}: ${r.changed} update${r.changed === 1 ? '' : 's'}`);
       }
       await load();
     } catch (e) {
@@ -304,16 +311,18 @@ export function PublishingPanel() {
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
             <Rocket size={15} /> Publishing rail
             <Pill className={publisher.live && publisher.ok !== false ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'}>
-              {publisher.live ? (publisher.ok === false ? 'Postiz error' : 'Postiz live') : 'Dry run'}
+              {publisher.live ? `${publisher.label}${publisher.ok === false ? ' · error' : ' · live'}` : 'Dry run'}
             </Pill>
           </div>
           {publisher.reason && <p className="text-[12px] text-amber-400">{publisher.reason}</p>}
           {publisher.live && (
             <p className="text-[12px] text-slate-400">
-              Connected: {publisher.connectedPlatforms?.length ? publisher.connectedPlatforms.map((p) => PLATFORM_LABEL[p] ?? p).join(', ') : 'none — connect channels in Postiz'}
+              {publisher.provider === 'linkedin'
+                ? <>Posting as <span className="text-slate-300">{publisher.author}</span> · other networks are skipped</>
+                : <>Connected: {publisher.connectedPlatforms?.length ? publisher.connectedPlatforms.map((p) => PLATFORM_LABEL[p] ?? p).join(', ') : 'none — connect channels in Postiz'}</>}
             </p>
           )}
-          <Button size="sm" variant="outline" onClick={() => run('sync')} disabled={busy === 'sync' || !publisher.live} className="h-7 text-[11px]">
+          <Button size="sm" variant="outline" onClick={() => run('sync')} disabled={busy === 'sync' || !publisher.canSync} className="h-7 text-[11px]">
             {busy === 'sync' ? <Loader2 size={12} className="animate-spin mr-1" /> : <RefreshCw size={12} className="mr-1" />} Sync status
           </Button>
         </div>
