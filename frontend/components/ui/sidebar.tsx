@@ -3,8 +3,8 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { UserMenu } from '@/components/auth/user-menu';
-import { BarChart3, TrendingUp, DollarSign, Activity, BarChart2, Mail, Share2, Menu, X, Bot, Headphones, MessageSquare, Target, Settings, BookOpen } from 'lucide-react';
+import { BarChart3, TrendingUp, DollarSign, Activity, BarChart2, Mail, Share2, Menu, X, Bot, Headphones, MessageSquare, Target, Settings, BookOpen, LogOut } from 'lucide-react';
+import { fetchSession, logout } from '@/lib/backend';
 
 const navItemsMain = [
   { label: 'Analytics', href: '/admin/analytics', icon: BarChart3 },
@@ -27,6 +27,11 @@ const navItemsAgents = [
 export function Sidebar() {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [adminEmail, setAdminEmail] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetchSession().then((s) => setAdminEmail(s?.email ?? null));
+  }, []);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -178,7 +183,19 @@ export function Sidebar() {
             <Activity size={10} style={{ color: '#177E89' }} />
             <span className="text-[10px] font-medium" style={{ color: '#177E89' }}>All systems operational</span>
           </div>
-          <UserMenu />
+          <div className="mt-3 pt-3 flex items-center gap-2" style={{ borderTop: '1px solid #5a2d04' }}>
+            <span className="text-[11px] truncate" style={{ color: '#E8D5B7' }} title={adminEmail ?? undefined} data-testid="admin-email">
+              {adminEmail ?? 'Signed in'}
+            </span>
+            <button
+              onClick={() => logout()}
+              className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] hover:bg-black/20"
+              style={{ color: '#FFC857' }}
+              data-testid="sign-out"
+            >
+              <LogOut size={12} /> Sign out
+            </button>
+          </div>
         </div>
       </aside>
     </>

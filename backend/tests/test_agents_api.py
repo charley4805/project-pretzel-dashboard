@@ -3,18 +3,13 @@ Agent API smoke tests (template mode — no network, no DB).
 
     cd backend && pip install pytest && pytest -q
 """
-import os
-
-os.environ["AGENT_ENABLE_LLM"] = "false"
-os.environ.pop("DATABASE_URL", None)
 
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
 
-from conftest import ADMIN_HEADERS  # noqa: E402
-
-client = TestClient(app, headers=ADMIN_HEADERS)
+client = TestClient(app)
+assert client.post("/api/auth/login", json={"email": "admin@example.com", "password": "correct horse"}).status_code == 200
 BASE = "/api/admin/agents"
 
 

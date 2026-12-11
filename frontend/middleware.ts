@@ -1,28 +1,30 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getToken } from 'next-auth/jwt';
-import { devBypass, isAllowedAdmin } from '@/lib/admin-allowlist';
 
 /**
- * Gate every page and the /api/backend proxy behind a signed-in admin.
- * Pages redirect to /login; API calls get a 401 JSON the client can act on.
- * The allowlist is re-checked on every request, so removing someone from
- * ADMIN_EMAILS locks them out without waiting for their session to expire.
+ * Page gate: no session cookie, no dashboard. This only checks that a cookie
+ * exists, which keeps signed-out visitors off the pages. The real check is on
+ * the API, which verifies the signature on every request; a stale or forged
+ * cookie gets a 401 there and lib/backend.ts sends the user back to /login.
  */
-export async function middleware(req: NextRequest) {
-  if (devBypass()) return NextResponse.next();
+const COOKIE = 'pp_session';
 
-  const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
-  if (token && isAllowedAdmin(token.email)) return NextResponse.next();
+export function middleware(req: NextRequest) {
+  const { pathname, search } = req.nextUrl;
+  const hasSession = Boolean(req.cookies.get(COOKIE)?.value);
 
-  if (req.nextUrl.pathname.startsWith('/api/')) {
-    return NextResponse.json({ detail: 'Sign in required' }, { status: 401 });
+  if (pathname === '/login') {
+    return NextResponse.next();
   }
-  const login = new URL('/login', req.url);
-  login.searchParams.set('callbackUrl', req.nextUrl.pathname + req.nextUrl.search);
-  return NextResponse.redirect(login);
+  if (!hasSession) {
+    const url = req.nextUrl.clone();
+    url.pathname = '/login';
+    url.search = pathname === '/' ? '' : `?next=${encodeURIComponent(pathname + search)}`;
+    return NextResponse.redirect(url);
+  }
+  return NextResponse.next();
 }
 
 export const config = {
-  // Everything except the sign-in flow itself and static assets.
-  matcher: ['/((?!api/auth|login|_next/static|_next/image|favicon.ico|.*\\.(?:png|svg|jpg|jpeg|gif|webp|ico)$).*)'],
+  // Everything except the API proxy, Next internals and static files.
+  matcher: ['/((?!api/|_next/|favicon.ico|.*\\.(?:png|jpg|jpeg|svg|gif|webp|ico|txt|xml)$).*)'],
 };

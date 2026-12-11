@@ -9,8 +9,10 @@
  *     show *why* an agent didn't run (no API key, rate limit, refusal...).
  */
 
-import { API_BASE } from '@/lib/backend';
-const AGENTS = `${API_BASE}/api/admin/agents`;
+import { redirectToLogin } from '@/lib/backend';
+
+// Same-origin: next.config.js proxies /api/admin/* to the backend.
+const AGENTS = '/api/admin/agents';
 
 export class AgentApiError extends Error {
   constructor(message: string, public status: number) {
@@ -26,14 +28,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
       headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
       cache: 'no-store',
+      credentials: 'same-origin',
     });
   } catch {
-    throw new AgentApiError('Dashboard server unreachable', 0);
+    throw new AgentApiError('Agent backend unreachable', 0);
   }
-  if (res.status === 401 && typeof window !== 'undefined') {
-    // Session expired or revoked: back to sign-in, then return here.
-    window.location.href = `/login?callbackUrl=${encodeURIComponent(window.location.pathname)}`;
-  }
+  if (res.status === 401) redirectToLogin();
   if (!res.ok) {
     let detail = res.statusText;
     try {

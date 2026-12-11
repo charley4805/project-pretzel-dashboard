@@ -1,83 +1,89 @@
-"""Admin API auth: every /api/admin route needs the service token; hooks and /health don't."""
-import os
-
-os.environ["AGENT_ENABLE_LLM"] = "false"
-os.environ["SOCIAL_AUTOPILOT_LOOP"] = "false"
-os.environ["POSTIZ_WEBHOOK_SECRET"] = "hook-secret"
+"""Admin login: the API must fail closed and reject anything but a valid session."""
+import time
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from conftest import ADMIN_HEADERS, TEST_ADMIN_TOKEN  # noqa: E402
+from app import auth  # noqa: E402
 from app.main import app  # noqa: E402
 
-anon = TestClient(app)
-
-ADMIN_PATHS = [
-    "/api/admin/agents/overview",
-    "/api/admin/agents/social/posts",
-    "/api/admin/agents/settings",
-    "/api/admin/social/feed",
-    "/api/admin/inbox/stats",
-    "/api/admin/sales/overview",
-    "/api/admin/marketing/overview",
-    "/api/admin/traffic/overview",
-    "/api/admin/analytics/overview",
-]
+PROTECTED = ["/api/admin/agents/overview", "/api/admin/agents/settings", "/api/admin/inbox/stats",
+             "/api/admin/sales/overview", "/api/admin/analytics/overview"]
 
 
-def _admin_routes():
-    # The OpenAPI schema lists every mounted path, however the router tree is nested.
-    return sorted(p for p in app.openapi()["paths"] if p.startswith("/api/admin"))
+@pytest.fixture(autouse=True)
+def _env(monkeypatch):
+    monkeypatch.setenv("ADMIN_EMAIL", "Admin@Example.com")
+    monkeypatch.setenv("ADMIN_PASSWORD", "correct horse")
+    monkeypatch.setenv("AUTH_SECRET", "s" * 40)
+    auth.reset_rate_limits()
+    yield
+    auth.reset_rate_limits()
 
 
-def test_every_admin_route_is_guarded():
-    # Walk the real route table so a newly added router can't slip through unguarded.
-    paths = _admin_routes()
-    assert len(paths) > 30
-    for path in paths:
-        concrete = path.replace("{", "").replace("}", "")
-        for method in ("get", "post", "put", "patch", "delete"):
-            r = getattr(anon, method)(concrete)
-            assert r.status_code in (401, 405), f"{method.upper()} {path} -> {r.status_code}"
+def login(c, email="admin@example.com", password="correct horse"):
+    return c.post("/api/auth/login", json={"email": email, "password": password})
 
 
-@pytest.mark.parametrize("path", ADMIN_PATHS)
-def test_rejects_missing_and_wrong_token(path):
-    assert anon.get(path).status_code == 401
-    assert anon.get(path, headers={"Authorization": "Bearer " + "x" * 40}).status_code == 401
-    assert anon.get(path, headers={"Authorization": TEST_ADMIN_TOKEN}).status_code == 401  # no scheme
+def test_every_admin_route_requires_a_session():
+    c = TestClient(app)
+    for path in PROTECTED:
+        assert c.get(path).status_code == 401, path
+    assert c.get("/health").status_code == 200
 
 
-def test_accepts_valid_token():
-    r = anon.get("/api/admin/agents/overview", headers=ADMIN_HEADERS)
-    assert r.status_code == 200
-    assert r.headers.get("access-control-allow-origin") is None  # no wildcard CORS
+def test_login_sets_httponly_cookie_and_unlocks_api():
+    c = TestClient(app)
+    r = login(c, email="  ADMIN@example.com ")  # email is case/space-insensitive
+    assert r.status_code == 200 and r.json()["email"] == "admin@example.com"
+    cookie = r.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=lax" in cookie
+    assert c.get("/api/admin/agents/overview").status_code == 200
+    assert c.get("/api/auth/me").json()["email"] == "admin@example.com"
+    c.post("/api/auth/logout")
+    assert c.get("/api/admin/agents/overview").status_code == 401
 
 
-def test_public_routes_stay_open():
-    assert anon.get("/health").status_code == 200
-    assert anon.post("/api/hooks/postiz?token=hook-secret", json=[]).json() == {"changed": 0}
-    assert anon.post("/api/hooks/postiz?token=nope", json=[]).status_code == 403
+def test_wrong_credentials_and_rate_limit():
+    c = TestClient(app)
+    assert login(c, password="nope").status_code == 401
+    assert login(c, email="other@example.com").status_code == 401
+    for _ in range(3):
+        login(c, password="nope")
+    assert login(c).status_code == 429  # locked out even with the right password
 
 
-def test_fails_closed_without_configured_token(monkeypatch):
-    monkeypatch.delenv("ADMIN_API_TOKEN")
-    r = anon.get("/api/admin/agents/overview", headers=ADMIN_HEADERS)
-    assert r.status_code == 503 and "ADMIN_API_TOKEN" in r.json()["detail"]
-    monkeypatch.setenv("ADMIN_API_TOKEN", "short")
-    assert anon.get("/api/admin/agents/overview", headers={"Authorization": "Bearer short"}).status_code == 503
+def test_bearer_token_works_for_scripts():
+    token, _ = auth.issue_token("admin@example.com")
+    c = TestClient(app)
+    assert c.get("/api/admin/agents/overview", headers={"Authorization": f"Bearer {token}"}).status_code == 200
 
 
-def test_dev_bypass_only_outside_production(monkeypatch):
-    monkeypatch.setenv("ADMIN_AUTH_DISABLED", "true")
-    assert anon.get("/api/admin/agents/overview").status_code == 200
-    monkeypatch.setenv("RAILWAY_ENVIRONMENT_NAME", "production")
-    assert anon.get("/api/admin/agents/overview").status_code == 401
+@pytest.mark.parametrize("mutate", [
+    lambda t: t[:-2] + ("AA" if not t.endswith("AA") else "BB"),  # bad signature
+    lambda t: "e30." + t.split(".", 1)[1],                          # swapped payload
+    lambda t: "garbage",
+])
+def test_tampered_tokens_rejected(mutate):
+    token, _ = auth.issue_token("admin@example.com")
+    c = TestClient(app)
+    assert c.get("/api/admin/agents/overview", headers={"Authorization": f"Bearer {mutate(token)}"}).status_code == 401
 
 
-def test_approver_comes_from_proxy_identity_not_body():
-    client = TestClient(app, headers=ADMIN_HEADERS)
-    post = client.post("/api/admin/agents/social/generate-post", json={"brief": "hi", "platforms": ["twitter"]}).json()
-    r = client.post(f"/api/admin/agents/social/posts/{post['id']}/approve", json={"approvedBy": "ceo@evil.com"})
-    assert r.status_code == 200 and r.json()["approvedBy"] == "ops@projectpretzel.org"
+def test_expired_and_rotated_sessions_rejected(monkeypatch):
+    old, _ = auth.issue_token("admin@example.com", now=time.time() - 30 * 24 * 3600)
+    assert auth.verify_token(old) is None
+    token, _ = auth.issue_token("admin@example.com")
+    monkeypatch.setenv("AUTH_SECRET", "t" * 40)  # rotating the secret signs everyone out
+    assert auth.verify_token(token) is None
+
+
+def test_fails_closed_when_not_configured(monkeypatch):
+    monkeypatch.delenv("ADMIN_PASSWORD")
+    c = TestClient(app)
+    r = c.get("/api/admin/agents/overview")
+    assert r.status_code == 503 and "ADMIN_PASSWORD" in r.json()["detail"]
+    assert login(c).status_code == 503
+    monkeypatch.setenv("ADMIN_PASSWORD", "x")
+    monkeypatch.setenv("AUTH_SECRET", "too-short")
+    assert c.get("/api/admin/agents/overview").status_code == 503

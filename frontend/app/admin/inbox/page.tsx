@@ -1,11 +1,10 @@
 'use client';
 
-import { API_BASE as BACKEND_PROXY } from '@/lib/backend';
 import { useEffect, useState } from 'react';
 import { Mail, Star, WifiOff, Headphones, Zap } from 'lucide-react';
 import { fetchAgentsOverview } from '@/lib/api';
+import { apiFetch } from '@/lib/backend';
 
-const API = BACKEND_PROXY; // same-origin proxy adds the admin token server-side
 
 interface Email {
   id: string; from: string; subject: string; snippet: string;
@@ -57,9 +56,9 @@ export default function InboxPage() {
 
   useEffect(() => {
     Promise.all([
-      fetch(`${API}/api/admin/inbox/stats`).then(r => r.json()).catch(() => null),
-      fetch(`${API}/api/admin/inbox/support`).then(r => r.json()).catch(() => null),
-      fetch(`${API}/api/admin/inbox/sales`).then(r => r.json()).catch(() => null),
+      apiFetch(`/api/admin/inbox/stats`).then(r => r.json()).catch(() => null),
+      apiFetch(`/api/admin/inbox/support`).then(r => r.json()).catch(() => null),
+      apiFetch(`/api/admin/inbox/sales`).then(r => r.json()).catch(() => null),
     ]).then(([st, sp, sa]) => {
       setStats(st);
       setSupport(Array.isArray(sp) ? sp : null);

@@ -1,54 +1,108 @@
 'use client';
 
-import { Suspense } from 'react';
+import { Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { signIn } from 'next-auth/react';
-import { LockKeyhole } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { AlertTriangle, Loader2, Lock } from 'lucide-react';
+import { login } from '@/lib/backend';
 
-const ERRORS: Record<string, string> = {
-  AccessDenied: 'That Google account is not on the admin list. Ask an owner to add it.',
-  OAuthCallback: 'Google sign-in did not complete. Try again.',
-  Configuration: 'Sign-in is not configured on this deployment (Google client or NEXTAUTH_SECRET missing).',
-};
+/** Only allow redirects back into this app, never to another site. */
+function safeNext(raw: string | null): string {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/login')) return '/admin/analytics';
+  return raw;
+}
 
-function LoginCard() {
+function LoginForm() {
   const params = useSearchParams();
-  const error = params.get('error');
-  const callbackUrl = params.get('callbackUrl') || '/admin/analytics';
-  // Only same-site paths, so the login page can't be used as an open redirect.
-  const safeCallback = callbackUrl.startsWith('/') && !callbackUrl.startsWith('//') ? callbackUrl : '/admin/analytics';
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await login(email, password);
+      // Full navigation so middleware and every page see the new cookie.
+      window.location.assign(safeNext(params.get('next')));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sign-in failed');
+      setPassword('');
+      setBusy(false);
+    }
+  };
 
   return (
-    <div className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/80 p-8 space-y-6 shadow-xl">
-      <div className="flex items-center gap-3">
-        <div className="h-10 w-10 rounded-lg bg-[#5a2d04] flex items-center justify-center">
-          <LockKeyhole size={18} className="text-[#FFC857]" />
-        </div>
-        <div>
-          <h1 className="text-lg font-semibold text-slate-100">Project Pretzel</h1>
-          <p className="text-[12px] text-slate-500">Command Center — admins only</p>
-        </div>
+    <form onSubmit={submit} className="space-y-4" data-testid="login-form">
+      <div>
+        <label htmlFor="email" className="block text-[12px] font-medium text-slate-300 mb-1.5">Email</label>
+        <input
+          id="email"
+          type="email"
+          autoComplete="username"
+          required
+          autoFocus
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          className="w-full h-10 px-3 rounded-lg border border-slate-700 bg-slate-950/60 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-400/60"
+        />
       </div>
+      <div>
+        <label htmlFor="password" className="block text-[12px] font-medium text-slate-300 mb-1.5">Password</label>
+        <input
+          id="password"
+          type="password"
+          autoComplete="current-password"
+          required
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          className="w-full h-10 px-3 rounded-lg border border-slate-700 bg-slate-950/60 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-400/60"
+        />
+      </div>
+
       {error && (
-        <p className="text-[13px] text-red-400 rounded-lg border border-red-500/20 bg-red-500/5 p-3">
-          {ERRORS[error] ?? 'Sign-in failed. Try again.'}
-        </p>
+        <div role="alert" data-testid="login-error" className="flex items-start gap-2 rounded-lg border border-red-900/60 bg-red-950/30 px-3 py-2.5 text-[12px] text-red-300">
+          <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+          <span>{error}</span>
+        </div>
       )}
-      <Button className="w-full bg-violet-600 hover:bg-violet-700 text-white" onClick={() => signIn('google', { callbackUrl: safeCallback })}>
-        Sign in with Google
-      </Button>
-    </div>
+
+      <button
+        type="submit"
+        disabled={busy}
+        className="w-full h-10 rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
+        style={{ backgroundColor: '#FFC857', color: '#452103' }}
+      >
+        {busy ? <Loader2 size={15} className="animate-spin" /> : <Lock size={14} />}
+        Sign in
+      </button>
+    </form>
   );
 }
 
 export default function LoginPage() {
-  // Full-screen overlay: the root layout still renders the sidebar underneath.
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#0a0d14] p-6">
-      <Suspense fallback={null}>
-        <LoginCard />
-      </Suspense>
+    <div className="min-h-screen flex items-center justify-center px-4 bg-[#0a0d14]">
+      <div className="w-full max-w-sm">
+        <div className="flex items-center gap-3 mb-8 justify-center">
+          <svg width="40" height="40" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect width="64" height="64" rx="12" fill="rgba(255,200,87,0.15)" />
+            <text x="32" y="44" fontFamily="serif" fontSize="36" fontWeight="bold" fill="#FFC857" textAnchor="middle">P</text>
+          </svg>
+          <div>
+            <p className="text-base font-semibold text-white leading-tight">Project Pretzel</p>
+            <p className="text-[10px] tracking-widest uppercase font-medium" style={{ color: '#FFC857' }}>Command Center</p>
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-6 shadow-xl">
+          <h1 className="text-lg font-semibold text-slate-100">Admin sign in</h1>
+          <p className="text-[12px] text-slate-500 mt-1 mb-6">This dashboard is for Project Pretzel admins only.</p>
+          <Suspense fallback={null}>
+            <LoginForm />
+          </Suspense>
+        </div>
+      </div>
     </div>
   );
 }

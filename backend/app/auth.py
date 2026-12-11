@@ -1,74 +1,221 @@
 """
-Admin API authentication.
+Admin authentication for the dashboard API.
 
-Every /api/admin/* route requires a service token. The browser never holds it:
+One admin account, configured by environment variables:
 
-    browser ──(Google sign-in session cookie)──▶ Next.js /api/backend/* proxy
-            ──(Authorization: Bearer ADMIN_API_TOKEN, X-Admin-Email)──▶ FastAPI
+    ADMIN_EMAIL        login email
+    ADMIN_PASSWORD     login password (store it as a Railway variable, never in git)
+    AUTH_SECRET        random string used to sign sessions (e.g. `openssl rand -hex 32`).
+                       Rotating it signs everyone out.
+    SESSION_TTL_HOURS  optional, default 12
+    AUTH_COOKIE_SECURE optional, default true. Set to false only for plain-http local dev.
 
-The proxy is the only caller that knows the token, and it only forwards requests
-from signed-in, allow-listed admins. It passes who that admin is in X-Admin-Email,
-which we trust *only* because the token checked out; it's used for audit fields
-such as "approved by".
-
-Env:
-    ADMIN_API_TOKEN       required. Long random string shared with the dashboard frontend.
-                          Unset = every admin route answers 503 (fail closed).
-    ADMIN_AUTH_DISABLED   "true" to skip the check. Local development only; refused
-                          when ENVIRONMENT/RAILWAY_ENVIRONMENT_NAME says production.
+Sessions are stateless HMAC-signed tokens carried in an HttpOnly, SameSite=Lax
+cookie. The frontend reaches this API through a same-origin Next.js rewrite, so
+the cookie is first-party. `Authorization: Bearer <token>` is also accepted, for
+scripts. If any of the three required variables is missing, every protected
+route returns 503: the API fails closed instead of running open.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import hmac
-import logging
+import json
 import os
-import re
+import threading
+import time
+from collections import defaultdict, deque
+from typing import Deque, Dict, Optional
 
-from fastapi import HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import BaseModel, Field
 
-logger = logging.getLogger(__name__)
+COOKIE_NAME = "pp_session"
+_MIN_SECRET_LEN = 32
 
-_EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,255}$")
-
-
-def _is_production() -> bool:
-    env = (os.getenv("ENVIRONMENT") or os.getenv("RAILWAY_ENVIRONMENT_NAME") or "").lower()
-    return env in ("production", "prod")
-
-
-def auth_disabled() -> bool:
-    if os.getenv("ADMIN_AUTH_DISABLED", "").lower() != "true":
-        return False
-    if _is_production():
-        logger.error("ADMIN_AUTH_DISABLED=true ignored in production")
-        return False
-    return True
+# Brute-force protection: per client IP, at most N failures per window.
+MAX_FAILURES = 5
+FAILURE_WINDOW_S = 15 * 60
 
 
-def _check_token(header: str) -> bool:
-    expected = os.getenv("ADMIN_API_TOKEN", "")
-    if not expected:
-        raise HTTPException(status_code=503, detail="Admin API auth is not configured (ADMIN_API_TOKEN is unset)")
-    if len(expected) < 32:
-        raise HTTPException(status_code=503, detail="ADMIN_API_TOKEN is too short; use at least 32 random characters")
-    scheme, _, supplied = header.partition(" ")
-    if scheme.lower() != "bearer" or not supplied:
-        return False
-    return hmac.compare_digest(supplied.strip().encode(), expected.encode())
+class _Settings:
+    """Read on every request so a Railway variable change needs no code change (just the redeploy it triggers)."""
+
+    @property
+    def email(self) -> str:
+        return os.getenv("ADMIN_EMAIL", "").strip().lower()
+
+    @property
+    def password(self) -> str:
+        return os.getenv("ADMIN_PASSWORD", "")
+
+    @property
+    def secret(self) -> bytes:
+        return os.getenv("AUTH_SECRET", "").encode()
+
+    @property
+    def ttl_s(self) -> int:
+        try:
+            return max(300, int(float(os.getenv("SESSION_TTL_HOURS", "12")) * 3600))
+        except ValueError:
+            return 12 * 3600
+
+    @property
+    def cookie_secure(self) -> bool:
+        return os.getenv("AUTH_COOKIE_SECURE", "true").lower() not in {"0", "false", "no"}
+
+    def problem(self) -> Optional[str]:
+        missing = [n for n, v in (("ADMIN_EMAIL", self.email), ("ADMIN_PASSWORD", self.password),
+                                  ("AUTH_SECRET", self.secret)) if not v]
+        if missing:
+            return f"Admin login is not configured on the server: set {', '.join(missing)}."
+        if len(self.secret) < _MIN_SECRET_LEN:
+            return f"AUTH_SECRET must be at least {_MIN_SECRET_LEN} characters."
+        return None
 
 
-async def require_admin(request: Request) -> str:
-    """FastAPI dependency for every admin router. Returns the acting admin's email."""
-    if auth_disabled():
-        request.state.admin_email = "dev@localhost"
-        return request.state.admin_email
-    if not _check_token(request.headers.get("authorization", "")):
-        raise HTTPException(status_code=401, detail="Missing or invalid admin token",
-                            headers={"WWW-Authenticate": "Bearer"})
-    email = request.headers.get("x-admin-email", "").strip().lower()
-    request.state.admin_email = email if _EMAIL_RE.match(email) else "service"
-    return request.state.admin_email
+settings = _Settings()
 
 
-def admin_email(request: Request) -> str:
-    return getattr(request.state, "admin_email", "unknown")
+# ── Tokens ──────────────────────────────────────────────────
+
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def _unb64(data: str) -> bytes:
+    return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
+
+
+def _sign(payload: str) -> str:
+    return _b64(hmac.new(settings.secret, payload.encode(), hashlib.sha256).digest())
+
+
+def issue_token(email: str, now: Optional[float] = None) -> tuple[str, int]:
+    now = int(now or time.time())
+    exp = now + settings.ttl_s
+    payload = _b64(json.dumps({"sub": email, "iat": now, "exp": exp}, separators=(",", ":")).encode())
+    return f"{payload}.{_sign(payload)}", exp
+
+
+def verify_token(token: str) -> Optional[dict]:
+    try:
+        payload, sig = token.split(".", 1)
+    except ValueError:
+        return None
+    if not hmac.compare_digest(sig, _sign(payload)):
+        return None
+    try:
+        claims = json.loads(_unb64(payload))
+    except (ValueError, json.JSONDecodeError):
+        return None
+    # A changed ADMIN_EMAIL invalidates sessions issued to the old one.
+    if claims.get("exp", 0) < time.time() or claims.get("sub") != settings.email:
+        return None
+    return claims
+
+
+# ── Rate limiting ───────────────────────────────────────────
+
+_failures: Dict[str, Deque[float]] = defaultdict(deque)
+_lock = threading.Lock()
+
+
+def _client_ip(request: Request) -> str:
+    # Railway and Vercel both put the real client first in X-Forwarded-For.
+    fwd = request.headers.get("x-forwarded-for", "")
+    return fwd.split(",")[0].strip() or (request.client.host if request.client else "unknown")
+
+
+def _recent_failures(ip: str) -> Deque[float]:
+    q = _failures[ip]
+    cutoff = time.time() - FAILURE_WINDOW_S
+    while q and q[0] < cutoff:
+        q.popleft()
+    return q
+
+
+def reset_rate_limits() -> None:
+    with _lock:
+        _failures.clear()
+
+
+# ── Dependency ──────────────────────────────────────────────
+
+def _token_from(request: Request) -> Optional[str]:
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return request.cookies.get(COOKIE_NAME)
+
+
+async def require_admin(request: Request) -> dict:
+    """FastAPI dependency: attach to every router that must not be public."""
+    if request.method == "OPTIONS":  # let CORS preflights through
+        return {}
+    problem = settings.problem()
+    if problem:
+        raise HTTPException(status_code=503, detail=problem)
+    token = _token_from(request)
+    claims = verify_token(token) if token else None
+    if not claims:
+        raise HTTPException(status_code=401, detail="Sign in required", headers={"WWW-Authenticate": "Bearer"})
+    return claims
+
+
+# ── Routes ──────────────────────────────────────────────────
+
+router = APIRouter()
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(..., max_length=320)
+    password: str = Field(..., max_length=1024)
+
+
+def _set_cookie(response: Response, token: str, max_age: int) -> None:
+    response.set_cookie(
+        COOKIE_NAME, token, max_age=max_age, httponly=True, secure=settings.cookie_secure,
+        samesite="lax", path="/",
+    )
+
+
+@router.post("/login")
+async def login(body: LoginRequest, request: Request, response: Response):
+    problem = settings.problem()
+    if problem:
+        raise HTTPException(status_code=503, detail=problem)
+
+    ip = _client_ip(request)
+    with _lock:
+        if len(_recent_failures(ip)) >= MAX_FAILURES:
+            raise HTTPException(status_code=429, detail="Too many failed sign-ins. Try again in 15 minutes.")
+
+    # Compare both fields in constant time and always do both, so timing reveals nothing.
+    email_ok = hmac.compare_digest(body.email.strip().lower().encode(), settings.email.encode())
+    password_ok = hmac.compare_digest(
+        hashlib.sha256(body.password.encode()).digest(), hashlib.sha256(settings.password.encode()).digest()
+    )
+    if not (email_ok and password_ok):
+        with _lock:
+            _recent_failures(ip).append(time.time())
+        raise HTTPException(status_code=401, detail="Incorrect email or password")
+
+    with _lock:
+        _failures.pop(ip, None)
+    token, exp = issue_token(settings.email)
+    _set_cookie(response, token, settings.ttl_s)
+    return {"email": settings.email, "expiresAt": exp}
+
+
+@router.post("/logout")
+async def logout(response: Response):
+    response.delete_cookie(COOKIE_NAME, path="/", secure=settings.cookie_secure, httponly=True, samesite="lax")
+    return {"ok": True}
+
+
+@router.get("/me")
+async def me(request: Request):
+    claims = await require_admin(request)
+    return {"email": claims["sub"], "expiresAt": claims["exp"]}

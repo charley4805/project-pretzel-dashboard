@@ -9,14 +9,14 @@ is declared BEFORE the catch-all /{agent_type} and /{agent_id}/... routes.
 from typing import Any, Dict, List, Optional
 
 import datetime as dt
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from pydantic import ValidationError
 
 from app.agents import runtime, social_ops, store
 from app.agents.publisher import get_publisher
-from app.auth import admin_email
+from app.auth import require_admin
 from app.agents.config import AGENT_KINDS, EFFORTS, MODELS
 from app.agents.config import store as config_store
 from app.agents.llm import AgentRuntimeError, get_llm
@@ -285,12 +285,12 @@ async def get_publisher_channels():
 
 
 @router.post("/social/posts/{post_id}/approve")
-async def approve_post(post_id: str, payload: ApprovePostRequest, request: Request):
+async def approve_post(post_id: str, payload: ApprovePostRequest, session: dict = Depends(require_admin)):
     """Human-in-the-loop gate: schedule (default: next free slot) or publish now."""
     try:
-        # The signed-in admin, as vouched for by the dashboard proxy; not client-supplied.
+        # Recorded from the signed-in session, never from the request body.
         return await social_ops.approve_post(post_id, when=payload.scheduledFor, now=payload.publishNow,
-                                             variants=payload.variants, approved_by=admin_email(request))
+                                             variants=payload.variants, approved_by=session.get("sub") or "Operator")
     except KeyError:
         raise HTTPException(status_code=404, detail="Post not found")
     except AgentRuntimeError as exc:

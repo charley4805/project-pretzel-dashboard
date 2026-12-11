@@ -83,8 +83,8 @@ and are editable from the Publishing tab.
 
 ## Known limits / next steps
 
-- Admin API auth is in place (see `AUTH.md`): the dashboard proxies every call with a
-  server-side token, and only allow-listed Google accounts can sign in.
+- Every `/api/admin` route requires the dashboard admin session (PR #20). The Postiz webhook
+  lives at `/api/hooks/postiz`, outside that, and is checked with its own shared secret.
 - Posts and autopilot state are in memory (like the rest of `store.py`); a restart
   loses the queue. Postiz still holds anything already scheduled. Move to Postgres next.
 - The in-process loop assumes one replica; with more, use the cron endpoint.

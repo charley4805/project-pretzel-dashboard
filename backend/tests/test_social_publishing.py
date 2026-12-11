@@ -8,10 +8,8 @@ import asyncio
 import json
 import os
 
-os.environ["AGENT_ENABLE_LLM"] = "false"
 os.environ["SOCIAL_AUTOPILOT_LOOP"] = "false"
 os.environ["POSTIZ_WEBHOOK_SECRET"] = "hook-secret"
-os.environ.pop("DATABASE_URL", None)
 
 import httpx  # noqa: E402
 import pytest  # noqa: E402
@@ -22,9 +20,8 @@ from app.agents.config import store as config_store  # noqa: E402
 from app.agents.publisher import DryRunPublisher, PostizPublisher, set_publisher, text_to_html  # noqa: E402
 from app.main import app  # noqa: E402
 
-from conftest import ADMIN_HEADERS  # noqa: E402
-
-client = TestClient(app, headers=ADMIN_HEADERS)
+client = TestClient(app)
+assert client.post("/api/auth/login", json={"email": "admin@example.com", "password": "correct horse"}).status_code == 200
 BASE = "/api/admin/agents"
 
 INTEGRATIONS = [
@@ -275,3 +272,20 @@ def test_settings_validation_for_new_fields():
     assert client.put(f"{BASE}/settings/social", json={"publishMode": "yolo"}).status_code == 422
     assert client.put(f"{BASE}/settings/social", json={"autopilot": {"platforms": ["myspace"]}}).status_code == 422
     assert client.put(f"{BASE}/settings/social", json={"utmCampaign": "bad value!"}).status_code == 422
+
+
+# ── Auth boundary for the publishing surface ───────────────
+
+def test_publishing_routes_need_a_session_but_webhook_does_not():
+    anon = TestClient(app)
+    for path in ("/api/admin/agents/social/posts", "/api/admin/agents/social/publisher", "/api/admin/agents/social/autopilot"):
+        assert anon.get(path).status_code == 401, path
+    assert anon.post("/api/admin/agents/social/autopilot/run").status_code == 401
+    assert anon.post("/api/hooks/postiz?token=hook-secret", json=[]).json() == {"changed": 0}
+    assert anon.post("/api/hooks/postiz?token=nope", json=[]).status_code == 403
+
+
+def test_approver_comes_from_session_not_body():
+    post = _draft({"twitter": "hi"})
+    r = client.post(f"{BASE}/social/posts/{post['id']}/approve", json={"approvedBy": "ceo@evil.com"})
+    assert r.status_code == 200 and r.json()["approvedBy"] == "admin@example.com"

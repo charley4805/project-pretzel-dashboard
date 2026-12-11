@@ -1,7 +1,12 @@
+"""Shared test environment: template mode, no DB, and one known admin account."""
 import os
 
-# Every test module talks to the admin API the way the dashboard proxy does.
-TEST_ADMIN_TOKEN = "t" * 40
-os.environ["ADMIN_API_TOKEN"] = TEST_ADMIN_TOKEN
-os.environ.pop("ADMIN_AUTH_DISABLED", None)
-ADMIN_HEADERS = {"Authorization": f"Bearer {TEST_ADMIN_TOKEN}", "X-Admin-Email": "ops@projectpretzel.org"}
+os.environ["AGENT_ENABLE_LLM"] = "false"
+os.environ.pop("DATABASE_URL", None)
+os.environ.pop("AGENT_CONFIG_PATH", None)
+os.environ.update(
+    ADMIN_EMAIL="Admin@Example.com",
+    ADMIN_PASSWORD="correct horse",
+    AUTH_SECRET="s" * 40,
+    AUTH_COOKIE_SECURE="false",  # TestClient talks plain http
+)
