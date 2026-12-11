@@ -1,6 +1,6 @@
 import './globals.css'
 import type { Metadata } from 'next'
-import { Sidebar } from '@/components/ui/sidebar'
+import { AppShell } from '@/components/auth/app-shell'
 
 export const metadata: Metadata = {
   title: 'Project Pretzel — Command Center',
@@ -15,12 +15,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className="bg-[#0a0d14] text-slate-100">
-        <Sidebar />
-        <main className="md:pl-56 min-h-screen overflow-y-auto">
-          {/* Spacer for the mobile hamburger button */}
-          <div className="h-14 md:h-0" />
-          {children}
-        </main>
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   )

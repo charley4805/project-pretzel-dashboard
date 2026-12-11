@@ -9,8 +9,8 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, PieChart, Pie, Cell,
 } from 'recharts';
+import { apiFetch } from '@/lib/backend';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
 
 function Disconnected({ label = 'Disconnected — data unavailable' }: { label?: string }) {
   return (
@@ -30,12 +30,12 @@ export default function MarketingCommandCenter() {
     setLoading(true);
     try {
       const [ovRes, funnelRes, acqRes, trendsRes, searchRes, campRes] = await Promise.all([
-        fetch(`${API_BASE}/api/admin/marketing/overview`),
-        fetch(`${API_BASE}/api/admin/marketing/funnel`),
-        fetch(`${API_BASE}/api/admin/marketing/acquisition`),
-        fetch(`${API_BASE}/api/admin/marketing/trends`),
-        fetch(`${API_BASE}/api/admin/marketing/search-terms`),
-        fetch(`${API_BASE}/api/admin/marketing/campaigns`),
+        apiFetch(`/api/admin/marketing/overview`),
+        apiFetch(`/api/admin/marketing/funnel`),
+        apiFetch(`/api/admin/marketing/acquisition`),
+        apiFetch(`/api/admin/marketing/trends`),
+        apiFetch(`/api/admin/marketing/search-terms`),
+        apiFetch(`/api/admin/marketing/campaigns`),
       ]);
       const [ov, funnel, acq, trends, search, camp] = await Promise.all([
         ovRes.json(), funnelRes.json(), acqRes.json(),

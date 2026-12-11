@@ -7,8 +7,8 @@ import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   BarChart, Bar, Cell,
 } from 'recharts';
+import { apiFetch } from '@/lib/backend';
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
 
 const SOURCE_COLORS: Record<string, string> = {
   organic: '#f59e0b', direct: '#6366f1', social: '#ec4899',
@@ -59,10 +59,10 @@ export default function TrafficPage() {
 
   useEffect(() => {
     Promise.all([
-      fetch(`${API}/api/admin/traffic/overview`).then(r => r.json()).catch(() => null),
-      fetch(`${API}/api/admin/traffic/daily-trend`).then(r => r.json()).catch(() => null),
-      fetch(`${API}/api/admin/traffic/top-pages`).then(r => r.json()).catch(() => null),
-      fetch(`${API}/api/admin/traffic/sources`).then(r => r.json()).catch(() => null),
+      apiFetch(`/api/admin/traffic/overview`).then(r => r.json()).catch(() => null),
+      apiFetch(`/api/admin/traffic/daily-trend`).then(r => r.json()).catch(() => null),
+      apiFetch(`/api/admin/traffic/top-pages`).then(r => r.json()).catch(() => null),
+      apiFetch(`/api/admin/traffic/sources`).then(r => r.json()).catch(() => null),
     ]).then(([ov, tr, tp, src]) => {
       setOverview(ov?.disconnected ? null : ov);
       setTrend(Array.isArray(tr) ? tr : null);
