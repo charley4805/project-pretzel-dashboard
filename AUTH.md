@@ -29,8 +29,8 @@
    OAuth client ID → Web application). Authorized redirect URI:
    `https://<dashboard-domain>/api/auth/callback/google` (add `http://localhost:3000/...` for dev).
    If the consent screen is "Internal" to the projectpretzel.org Workspace, outsiders can't even start sign-in.
-3. **Backend service (Railway)**: `ADMIN_API_TOKEN`.
-4. **Dashboard service (Railway / Vercel)**: `ADMIN_API_TOKEN` (same value), `BACKEND_URL`,
+3. **Backend service (Railway `project-pretzel-dashboard`, root `/backend`)**: `ADMIN_API_TOKEN`, `POSTIZ_WEBHOOK_SECRET`, `ENVIRONMENT=production`.
+4. **Dashboard frontend (Vercel `p_p_dashboard`)**: `ADMIN_API_TOKEN` (same value), `BACKEND_URL`,
    `NEXTAUTH_URL`, `NEXTAUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
    `ADMIN_EMAIL_DOMAINS` and/or `ADMIN_EMAILS`. Remove `NEXT_PUBLIC_API_URL`.
 5. Deploy **both** together: the backend starts refusing tokenless calls the moment it ships.
@@ -46,7 +46,8 @@ Cron jobs or scripts that call the API directly send `Authorization: Bearer $ADM
 
 ## Hardening next
 
-- Put the backend on Railway private networking (`BACKEND_URL=http://<service>.railway.internal:<port>`)
-  and drop its public domain; the token then becomes a second layer, not the only one.
+- The frontend runs on Vercel, so it must reach the backend's public Railway domain; Railway
+  private networking only helps if the frontend moves onto Railway too. Until then the token is
+  the backend's gate, so keep it long and rotate it if it ever leaks.
 - Rotate `ADMIN_API_TOKEN` by deploying both services with the new value.
 - Turn off `/docs` and `/openapi.json` in production if the route map is sensitive.
