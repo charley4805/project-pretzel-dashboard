@@ -17,6 +17,7 @@ import {
   Rocket, Send, ShieldAlert, Trash2, XCircle, Zap,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { usePolling } from '@/lib/use-polling';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
@@ -250,11 +251,8 @@ export function PublishingPanel() {
     }
   }, []);
 
-  useEffect(() => {
-    load();
-    const t = setInterval(load, 30_000);
-    return () => clearInterval(t);
-  }, [load]);
+  // 60s is plenty: posts change state a few times a day, and hidden tabs don't poll.
+  usePolling(load, 60_000);
 
   const queue = useMemo(() => posts.filter((p) => ['draft', 'needs_review', 'failed'].includes(p.status)), [posts]);
   const pipeline = useMemo(() => posts.filter((p) => ['scheduled', 'published'].includes(p.status)), [posts]);

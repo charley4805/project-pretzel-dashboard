@@ -289,3 +289,53 @@ def test_approver_comes_from_session_not_body():
     post = _draft({"twitter": "hi"})
     r = client.post(f"{BASE}/social/posts/{post['id']}/approve", json={"approvedBy": "ceo@evil.com"})
     assert r.status_code == 200 and r.json()["approvedBy"] == "admin@example.com"
+
+
+# ── Persistence across restarts (Railway volume) ───────────
+
+def test_queue_and_autopilot_state_survive_a_restart(tmp_path, monkeypatch):
+    from app.agents import social_state
+
+    state_file = tmp_path / "social-state.json"
+    monkeypatch.setenv("SOCIAL_STATE_PATH", str(state_file))
+
+    draft = _draft({"twitter": "keep me", "linkedin": "keep me"})
+    scheduled = _draft({"twitter": "ship me"})
+    client.post(f"{BASE}/social/posts/{scheduled['id']}/approve", json={})
+    social_ops.AUTOPILOT_STATE["topicIndex"] = 3
+    social_ops.persist()
+    assert state_file.exists()
+
+    # Simulate a redeploy: wipe memory and the id counter, then restore.
+    store.POSTS.clear()
+    social_ops.AUTOPILOT_STATE.update({"topicIndex": 0, "lastRunAt": None, "lastResult": None})
+    import itertools
+    store._ids = itertools.count(1)
+    assert social_ops.restore() == 2
+
+    by_id = {p["id"]: p for p in store.POSTS}
+    assert by_id[draft["id"]]["status"] == "draft"
+    assert by_id[scheduled["id"]]["status"] == "scheduled"
+    assert social_ops.AUTOPILOT_STATE["topicIndex"] == 3
+    # New ids never collide with restored ones (UTM links carry the post id).
+    fresh = _draft({"twitter": "new one"})
+    assert fresh["id"] not in (draft["id"], scheduled["id"])
+    assert social_ops.autopilot_status()["persistent"] is True
+
+
+def test_state_is_memory_only_without_a_volume(monkeypatch):
+    from app.agents import social_state
+
+    monkeypatch.delenv("SOCIAL_STATE_PATH", raising=False)
+    monkeypatch.delenv("AGENT_CONFIG_PATH", raising=False)
+    assert social_state.persistent() is False
+    social_ops.persist()  # no-op, no error
+    assert social_ops.restore() == 0
+
+
+def test_state_file_defaults_next_to_agent_config(tmp_path, monkeypatch):
+    from app.agents import social_state
+
+    monkeypatch.delenv("SOCIAL_STATE_PATH", raising=False)
+    monkeypatch.setenv("AGENT_CONFIG_PATH", str(tmp_path / "agent-config.json"))
+    assert social_state._path() == tmp_path / "social-state.json"

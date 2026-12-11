@@ -24,7 +24,7 @@ import re
 from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from app.agents import runtime, store
+from app.agents import runtime, social_state, store
 from app.agents.config import SocialConfig
 from app.agents.config import store as config_store
 from app.agents.llm import AgentRuntimeError
@@ -36,6 +36,11 @@ URL_RE = re.compile(r"https?://[^\s<>\"')\]]+")
 X_URL_WEIGHT = 23  # X counts every link as 23 characters (t.co)
 
 OPEN_STATES = {"draft", "needs_review", "failed"}
+
+
+def persist() -> None:
+    """Write the queue + autopilot state to the volume (no-op without one)."""
+    social_state.save(AUTOPILOT_STATE)
 
 
 def _parse_ts(value: Any) -> Optional[dt.datetime]:
@@ -146,6 +151,7 @@ async def approve_post(post_id: str, *, when: Optional[dt.datetime] = None, now:
     except PublishError as exc:
         post["status"], post["error"] = "failed", str(exc)
         store.log_activity(agent_id, "Publish failed", f"{post_id}: {str(exc)[:80]}", "Failed", "red")
+        persist()
         raise
 
     post.update({
@@ -163,6 +169,7 @@ async def approve_post(post_id: str, *, when: Optional[dt.datetime] = None, now:
     store.log_activity(agent_id, f"{'Queued (dry run)' if result['dryRun'] else 'Scheduled'} post {target}",
                        f"{', '.join(result['externalIds'] or post['platforms'])} — {post_id}",
                        "Dry run" if result["dryRun"] else "Scheduled", "amber" if result["dryRun"] else "sky")
+    persist()
     return post
 
 
@@ -174,6 +181,7 @@ async def cancel_post(post_id: str) -> Dict[str, Any]:
         await get_publisher().cancel(post["externalIds"])
     post["status"] = "cancelled"
     store.log_activity(store.ROUTING["social_post"], "Cancelled post", post_id)
+    persist()
     return post
 
 
@@ -217,6 +225,8 @@ def apply_external_states(records: List[Dict[str, Any]]) -> int:
                 store.log_activity(agent_id, "Published post", links or post["id"], "Live", "emerald")
             else:
                 store.log_activity(agent_id, "Network rejected post", post.get("error") or post["id"], "Failed", "red")
+    if changed:
+        persist()
     return changed
 
 
@@ -255,6 +265,7 @@ def autopilot_status() -> Dict[str, Any]:
         "postsPerWeek": cfg.autopilot.postsPerWeek,
         "awaitingApproval": sum(1 for p in store.POSTS if p.get("status") in ("draft", "needs_review")),
         "nextSlot": next_slot(cfg).isoformat(),
+        "persistent": social_state.persistent(),
     }
 
 
@@ -266,6 +277,8 @@ async def autopilot_tick(force: bool = False) -> Dict[str, Any]:
 
     def done(result: Dict[str, Any]) -> Dict[str, Any]:
         AUTOPILOT_STATE["lastResult"] = result
+        if result.get("action") != "skipped":  # skips change nothing worth a disk write
+            persist()
         return result
 
     if not force:
@@ -300,6 +313,11 @@ async def autopilot_tick(force: bool = False) -> Dict[str, Any]:
            else "template output is never auto-published" if post.get("source") != "claude"
            else "approval mode")
     return done({"action": "queued", "postId": post["id"], "topic": topic, "reason": why})
+
+
+def restore() -> int:
+    """Load the persisted queue on startup (see social_state)."""
+    return social_state.load(AUTOPILOT_STATE)
 
 
 async def _loop(interval: int) -> None:

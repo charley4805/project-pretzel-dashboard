@@ -260,6 +260,7 @@ async def schedule_post(payload: schemas.SchedulePostRequest):
         "createdAt": store.now().isoformat(),
     }
     store.POSTS.insert(0, post)
+    social_ops.persist()
     try:
         post = await social_ops.approve_post(post["id"], when=payload.scheduled_for)
     except AgentRuntimeError as exc:
@@ -317,6 +318,7 @@ async def reject_post(post_id: str):
         raise HTTPException(status_code=409, detail=f"Post is {post.get('status')}")
     post["status"] = "rejected"
     store.log_activity(store.ROUTING["social_post"], "Draft rejected", post_id)
+    social_ops.persist()
     return post
 
 

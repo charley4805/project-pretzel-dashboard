@@ -394,10 +394,11 @@ async def generate_post(brief: str, platforms: List[str], post_type: str, campai
                 "hashtags": hashtags, "flaggedWords": flagged, "status": "needs_review" if flagged else "draft",
                 "campaignId": campaign_id, "systemPrompt": system if dry_run else None,
                 "brief": brief, "origin": origin, "createdAt": store.now().isoformat(), **meta}
-        from app.agents.social_ops import track_post  # local: social_ops imports this module
+        from app.agents.social_ops import persist, track_post  # local: social_ops imports this module
         track_post(post, cfg)  # the human approves the exact text that goes out, UTM links included
         if not dry_run:
             store.POSTS.insert(0, post)
+            persist()
             store.log_activity(agent_id, f"Drafted {post_type} post", f"{', '.join(platforms)} — {brief[:60] or 'auto topic'}",
                                "Flagged" if flagged else None, "red")
     return post

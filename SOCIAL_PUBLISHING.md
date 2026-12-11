@@ -85,8 +85,22 @@ and are editable from the Publishing tab.
 
 - Every `/api/admin` route requires the dashboard admin session (PR #20). The Postiz webhook
   lives at `/api/hooks/postiz`, outside that, and is checked with its own shared secret.
-- Posts and autopilot state are in memory (like the rest of `store.py`); a restart
-  loses the queue. Postiz still holds anything already scheduled. Move to Postgres next.
+- Posts and autopilot state are saved to `SOCIAL_STATE_PATH` (default: `social-state.json`
+  next to `AGENT_CONFIG_PATH`, i.e. the `/data` volume on Railway), so redeploys keep the
+  queue. It's a JSON file, not Postgres: fine for one replica and a few posts a day.
 - The in-process loop assumes one replica; with more, use the cron endpoint.
 - Engagement (replies/mentions) is still sample data. Postiz exposes comments per
   post; wiring that into the Engagement tab is the natural follow-up.
+
+## Running costs
+
+What this feature adds to the bill, and how to keep it near zero:
+
+| Item | Cost driver | Cheapest setting |
+|---|---|---|
+| Claude calls | One call per drafted post (~1.5k input + ~0.5k output tokens) | Social agent on Claude Haiku 5.5 in Settings ($0.10 / $0.50 per M tokens, vs $4 / $20 for Opus 5.5). At 5 posts/week that is about 1 cent a month on Haiku and about 35 cents on Opus (more if Opus thinks at length). |
+| Autopilot loop | Wakes every 15 min; calls Claude only when a post is due, Postiz only when something is scheduled | Defaults are fine. No LLM spend while autopilot is off. |
+| Dashboard polling | Each open tab polls the API | Polls pause in hidden tabs; 30–120s intervals. |
+| Postiz | Hosting (self-hosting runs the app plus Postgres and Redis, and recent versions also need Temporal) or a cloud plan | For a handful of posts a week, a cloud plan is cheaper than self-hosting on Railway. |
+| Storage | One small JSON file on the existing volume | Capped at 500 posts. |
+
