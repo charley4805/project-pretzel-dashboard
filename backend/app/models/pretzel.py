@@ -35,6 +35,7 @@ class PretzelContract(Base):
     __tablename__ = "contracts"
 
     id = Column(Uuid, primary_key=True)
+    title = Column(String(500))
     status = Column(String(50))
     total_amount = Column(Numeric(12, 2))
     created_at = Column(DateTime(timezone=True))
