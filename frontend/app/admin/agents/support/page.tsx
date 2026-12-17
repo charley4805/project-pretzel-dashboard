@@ -28,6 +28,7 @@ import {
   defined,
   type SupportReplyResult,
 } from '@/lib/api';
+import { SampleDataNotice, hasSampleRecords } from '@/components/agents/sample-data-notice';
 import { RuntimeBadge, SourceTag } from '@/components/agents/runtime-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -317,6 +318,8 @@ export default function SupportConsole() {
     ),
   );
   const [backendOnline, setBackendOnline] = useState(false);
+  const [backendChecked, setBackendChecked] = useState(false);
+  const [sampleData, setSampleData] = useState(true);
   const [drafting, setDrafting] = useState(false);
   const [draftResult, setDraftResult] = useState<SupportReplyResult | null>(null);
   const [agentError, setAgentError] = useState<string | null>(null);
@@ -325,8 +328,10 @@ export default function SupportConsole() {
       .then((data) => {
         setConversations((prev) => mergeById(prev, data, normalizeConversation));
         setBackendOnline(true);
+        setSampleData(hasSampleRecords(data));
       })
-      .catch(() => setBackendOnline(false));
+      .catch(() => setBackendOnline(false))
+      .finally(() => setBackendChecked(true));
   }, []);
   const [queueFilter, setQueueFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -341,9 +346,12 @@ export default function SupportConsole() {
   const updateConversation = (id: string, fn: (c: Conversation) => Conversation) =>
     setConversations((prev) => prev.map((c) => (c.id === id ? fn(c) : c)));
 
-  // Auto-scroll to bottom on new messages
+  // Auto-scroll to bottom on new messages. Scroll only the message pane's own
+  // viewport: scrollIntoView also scrolls every overflow-hidden ancestor, which
+  // pushed the whole console up and hid the conversation header and its menu.
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const viewport = messagesEndRef.current?.closest<HTMLElement>('[data-radix-scroll-area-viewport]');
+    viewport?.scrollTo({ top: viewport.scrollHeight, behavior: 'smooth' });
   }, [messages.length, drafting]);
 
   // Reset agent draft state when switching conversations
@@ -507,6 +515,9 @@ export default function SupportConsole() {
       </motion.div>
 
       {/* -- Main Three-Column Layout -- */}
+      {backendChecked && (sampleData || !backendOnline) && (
+        <SampleDataNotice what="conversations" offline={!backendOnline} />
+      )}
       <div className="flex flex-1 overflow-hidden">
         {/* -- Column 1: Chat Queue -- */}
         <div className="w-[280px] flex flex-col shrink-0" style={{ backgroundColor: '#E8D5B7', borderRight: '1px solid rgba(69,33,3,0.2)' }}>

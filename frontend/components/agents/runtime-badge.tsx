@@ -15,8 +15,9 @@ export function useAgentRuntime(pollMs = 120_000) {
   // The runtime mode only changes on a redeploy, so a slow poll is enough.
   const [state, setState] = useState<State>({ kind: 'loading' });
   const mounted = useRef(true);
-  useEffect(() => () => {
-    mounted.current = false;
+  useEffect(() => {
+    mounted.current = true; // strict mode remounts in dev
+    return () => { mounted.current = false; };
   }, []);
   const load = useCallback(
     () =>
