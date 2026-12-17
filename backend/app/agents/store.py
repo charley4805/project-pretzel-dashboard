@@ -54,6 +54,7 @@ AGENTS: List[Dict[str, Any]] = [
     {"id": "lg-1", "name": "Lead Gen Scout", "type": "leadgen", "status": "online", "description": "Reddit & forum prospecting", "handle": "@lead-scout"},
     {"id": "lg-2", "name": "Lead Gen Hunter", "type": "leadgen", "status": "online", "description": "Lead scoring & qualification", "handle": "@lead-hunter"},
     {"id": "lg-3", "name": "Lead Gen Tracker", "type": "leadgen", "status": "online", "description": "Outreach drafting", "handle": "@lead-tracker"},
+    {"id": "or-1", "name": "Growth Orchestrator", "type": "orchestrator", "status": "online", "description": "Paces the monthly goal and steers the other agents", "handle": "@orchestrator"},
 ]
 
 # Which agent picks up which job type.

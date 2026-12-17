@@ -15,12 +15,15 @@ import {
 import { apiFetch } from '@/lib/backend';
 
 
+// Plan families from backend/app/pricing.py
 const TIER_COLORS: Record<string, string> = {
-  Solo: '#F5A524',
-  Pro: '#A7ACF7',
-  Team: '#8B90F1',
-  Enterprise: '#34d399',
+  Lite: '#F5A524',
+  'Project Pass': '#FFD266',
+  'Base Pro': '#A7ACF7',
+  'Power Pro': '#8B90F1',
   Group: '#FC814A',
+  Free: '#515C74',
+  Unpriced: '#F43F5E',
 };
 
 function Disconnected({ label = 'Disconnected — data unavailable' }: { label?: string }) {
@@ -116,13 +119,24 @@ export default function SalesCommandCenter() {
           <>
             <AnalyticsKpiCard title="MRR" value={data.mrr} delta={data.mrr_delta} icon={<DollarSign size={17} className="text-emerald-400" />} loading={loading} prefix="$" />
             <AnalyticsKpiCard title="ARR" value={data.arr} delta={data.arr_delta} icon={<TrendingUp size={17} className="text-emerald-400" />} loading={loading} prefix="$" />
-            <AnalyticsKpiCard title="Active Subs" value={data.active_subscriptions} delta={data.active_subs_delta} icon={<Users size={17} className="text-amber-400" />} loading={loading} />
+            <AnalyticsKpiCard title="Paying Subs" value={data.active_subscriptions} delta={data.active_subs_delta} icon={<Users size={17} className="text-amber-400" />} loading={loading} />
             <AnalyticsKpiCard title="Trial → Paid MTD" value={data.trial_conversions_this_month} delta={data.trial_conv_delta} icon={<Repeat size={17} className="text-purple-400" />} loading={loading} />
             <AnalyticsKpiCard title="Churn Rate" value={data.churn_rate} delta={data.churn_delta} icon={<AlertCircle size={17} className="text-rose-400" />} loading={loading} suffix="%" isDecimal invertDelta />
             <AnalyticsKpiCard title="ARPU" value={data.avg_revenue_per_user} icon={<CreditCard size={17} className="text-blue-400" />} loading={loading} prefix="$" isDecimal />
           </>
         )}
       </div>
+      {data && data.available !== false && (
+        <div className="-mt-5 mb-8 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
+          <span>MRR counts active Stripe subscriptions only.</span>
+          {typeof data.trialing === 'number' && <span>{data.trialing} trialing</span>}
+          {typeof data.free_accounts === 'number' && <span>{data.free_accounts} on the free Lite tier</span>}
+          {typeof data.comped_accounts === 'number' && <span>{data.comped_accounts} comped (beta, manual or legacy)</span>}
+          {data.unpriced_tiers?.length > 0 && (
+            <span className="text-rose-400">Unpriced plan codes: {data.unpriced_tiers.join(', ')}. Add them to backend/app/pricing.py.</span>
+          )}
+        </div>
+      )}
 
       {/* AGENT FLEET SUMMARY */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
@@ -211,7 +225,10 @@ export default function SalesCommandCenter() {
                       <span className="inline-block w-2 h-2 rounded-full" style={{ backgroundColor: TIER_COLORS[t.tier] ?? '#9AA4B8' }} />
                       {t.tier}
                     </span>
-                    <span className="text-slate-300 font-mono">${t.mrr.toLocaleString()}<span className="text-slate-600">/mo</span></span>
+                    <span className="text-slate-300 font-mono">
+                      {t.count.toLocaleString()} <span className="text-slate-600">({(t.paying ?? 0).toLocaleString()} paying)</span>{' '}
+                      ${t.mrr.toLocaleString(undefined, { maximumFractionDigits: 2 })}<span className="text-slate-600">/mo</span>
+                    </span>
                   </div>
                 ))}
               </div>

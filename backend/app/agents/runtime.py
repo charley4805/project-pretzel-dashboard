@@ -36,8 +36,13 @@ KIND_LABEL = {"support": "Support", "social": "Social", "leadgen": "Lead Gen"}
 
 def sync_agent_status() -> None:
     """Paused agent types show as offline on the fleet board."""
+    from app.agents import orchestrator
+
     for agent in store.AGENTS:
-        enabled = config_store.get(agent["type"]).enabled
+        if agent["type"] == "orchestrator":  # no Settings entry: it's "on" while a goal is set
+            enabled = orchestrator.STATE.get("goal") is not None
+        else:
+            enabled = config_store.get(agent["type"]).enabled
         if not enabled:
             agent["status"] = "offline"
         elif agent["status"] == "offline":

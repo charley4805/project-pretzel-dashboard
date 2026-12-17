@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from pydantic import ValidationError
 
-from app.agents import gmail_tickets, runtime, social_ops, store, vault_state
+from app.agents import gmail_tickets, orchestrator, runtime, social_ops, store, vault_state
 from app.agents.publisher import get_publisher
 from app.auth import require_admin
 from app.agents.config import AGENT_KINDS, EFFORTS, MODELS
@@ -423,6 +423,68 @@ async def get_social_attribution(days: int = 30):
         {"postId": r.post_id, "platform": r.platform, "visits": r.visits, "signups": r.signups,
          "preview": titles.get(r.post_id)} for r in rows
     ]}
+
+
+# ════════════════════════════════════════════════════════════
+# ORCHESTRATOR (monthly goal)
+# ════════════════════════════════════════════════════════════
+
+@router.get("/orchestrator")
+async def get_orchestrator():
+    """Goal, live pace, latest plan, recent plans, month history, and the levers it steers."""
+    return await orchestrator.status()
+
+
+@router.put("/orchestrator/goal")
+async def put_orchestrator_goal(payload: Dict[str, Any]):
+    try:
+        goal = orchestrator.GoalIn(**payload)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=_validation_detail(exc))
+    await orchestrator.set_goal(goal)
+    runtime.sync_agent_status()
+    return await orchestrator.status()
+
+
+@router.delete("/orchestrator/goal")
+async def delete_orchestrator_goal():
+    orchestrator.clear_goal()
+    runtime.sync_agent_status()
+    return await orchestrator.status()
+
+
+@router.post("/orchestrator/run")
+async def run_orchestrator(force: bool = True):
+    """Dashboard "Run now" (force=true), or an external cron (force=false: once a day at runHourUtc)."""
+    try:
+        return await orchestrator.tick(force=force)
+    except AgentRuntimeError as exc:
+        _raise(exc)
+
+
+def _orchestrator_action(plan_id: str, action_id: str):
+    try:
+        return orchestrator.find_action(plan_id, action_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="No such plan or action")
+
+
+@router.post("/orchestrator/plans/{plan_id}/actions/{action_id}/apply")
+async def apply_orchestrator_action(plan_id: str, action_id: str, session: dict = Depends(require_admin)):
+    _, action = _orchestrator_action(plan_id, action_id)
+    try:
+        return orchestrator.apply_action(action, by=session.get("sub") or "Operator")
+    except AgentRuntimeError as exc:
+        _raise(exc)
+
+
+@router.post("/orchestrator/plans/{plan_id}/actions/{action_id}/dismiss")
+async def dismiss_orchestrator_action(plan_id: str, action_id: str):
+    _, action = _orchestrator_action(plan_id, action_id)
+    try:
+        return orchestrator.dismiss_action(action)
+    except AgentRuntimeError as exc:
+        _raise(exc)
 
 
 # ════════════════════════════════════════════════════════════

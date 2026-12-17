@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   BarChart3, TrendingUp, DollarSign, Activity, BarChart2, Mail, Share2, Menu, X, Bot,
-  Headphones, MessageSquare, Target, Settings, BookOpen, LogOut, type LucideIcon,
+  Headphones, MessageSquare, Target, Settings, BookOpen, LogOut, Gauge, type LucideIcon,
 } from 'lucide-react';
 import { fetchSession, logout } from '@/lib/backend';
 import { cn } from '@/lib/utils';
@@ -23,6 +23,7 @@ const navItemsMain: NavItem[] = [
 
 const navItemsAgents: NavItem[] = [
   { label: 'Agents', href: '/admin/agents', icon: Bot, exact: true },
+  { label: 'Orchestrator', href: '/admin/agents/orchestrator', title: 'Growth orchestrator', icon: Gauge, child: true },
   { label: 'Support', href: '/admin/agents/support', title: 'Support agent', icon: Headphones, child: true },
   { label: 'Social', href: '/admin/agents/social', title: 'Social agent', icon: MessageSquare, child: true },
   { label: 'Leads', href: '/admin/agents/leads', title: 'Lead generation', icon: Target, child: true },
