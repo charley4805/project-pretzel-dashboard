@@ -260,7 +260,7 @@ export default function SalesCommandCenter() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left border-b border-slate-800">
-                  {['Customer', 'Plan', 'Amount', 'Source', 'Date', 'Status'].map(h => (
+                  {['Contract', 'Plan', 'Amount', 'Source', 'Date', 'Status'].map(h => (
                     <th key={h} className="pb-3 pr-6 text-xs text-slate-500 font-medium">{h}</th>
                   ))}
                 </tr>
@@ -268,7 +268,7 @@ export default function SalesCommandCenter() {
               <tbody className="divide-y divide-slate-800/50">
                 {data.recent_transactions.map((tx: any, i: number) => (
                   <tr key={i} className="hover:bg-slate-900/40">
-                    <td className="py-3 pr-6 text-slate-200 font-medium whitespace-nowrap">{tx.user}</td>
+                    <td className="py-3 pr-6 text-slate-200 font-medium whitespace-nowrap">{tx.contract ?? tx.user}</td>
                     <td className="py-3 pr-6">
                       <span
                         className="text-xs px-2 py-0.5 rounded-full border font-medium"

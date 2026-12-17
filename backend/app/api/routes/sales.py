@@ -260,7 +260,7 @@ async def get_recent_transactions(limit: int = Query(10)):
                 "transactions": [
                     {
                         "id": str(tx.id),
-                        "user": tx.title or "Unknown",
+                        "contract": tx.title or "Untitled contract",
                         "plan": "—",
                         "amount": float(tx.amount or 0),
                         "status": _tx_status(tx.event_type, tx.status),
