@@ -2,20 +2,61 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Design tokens as CSS variables, for inline styles and charts.
+ * Values mirror tailwind.config.ts (ink / brand / accent / coral / iris).
+ */
+:root {
+  color-scheme: dark;
+  --bg: #0E1322;          /* ink-950  page background */
+  --surface: #171D2E;     /* ink-900  cards, sidebar */
+  --surface-2: #252D42;   /* ink-800  raised / hover / borders */
+  --border: #252D42;
+  --border-strong: #374159;
+  --text: #F4F6FA;        /* ink-50 */
+  --text-muted: #9AA4B8;  /* ink-400 */
+  --text-subtle: #7C88A0; /* ink-500 */
+  --brand: #177E89;       /* teal, primary actions */
+  --brand-fg: #34BAC4;    /* teal for text/icons on dark */
+  --accent: #FFC857;      /* pollen */
+  --coral: #FC814A;
+  --iris: #8B90F1;
+  --success: #34D399;
+  --danger: #FB7185;
+  --focus: #FFC857;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  -webkit-tap-highlight-color: transparent;
+  overflow-x: hidden;
+}
+
+/* Visible keyboard focus everywhere */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 /* Custom scrollbar */
 ::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #D2B48C;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #452103;
-  border-radius: 2px;
+  background: var(--border-strong);
+  border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #FFC857;
+  background: #515C74;
 }
 
 /* Smooth transitions globally */
@@ -25,64 +66,78 @@
   transition-duration: 100ms;
 }
 
+/* Recharts: keep axis text readable on dark surfaces */
+.recharts-cartesian-axis-tick-value {
+  fill: var(--text-subtle);
+}
+
+@media (max-width: 767px) {
+  /* iOS zooms into inputs under 16px; avoid that on phones */
+  input:not([type=checkbox]):not([type=radio]):not([type=range]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 /* Brand component classes used by Guardrails and Harnesses pages */
 @layer components {
   .card-dark {
     @apply rounded-xl;
-    background-color: #452103;
-    border: 1px solid #5a2d04;
+    background-color: var(--surface);
+    border: 1px solid var(--border);
   }
 
   .metric-card {
     @apply rounded-xl p-4;
-    background-color: #452103;
-    border: 1px solid #5a2d04;
+    background-color: var(--surface);
+    border: 1px solid var(--border);
   }
 
   .input-dark {
     @apply w-full h-9 px-3 rounded-lg text-sm outline-none;
-    background-color: rgba(255,255,255,0.08);
-    color: #E8D5B7;
-    border: 1px solid rgba(255,200,87,0.2);
+    background-color: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
   }
-  .input-dark::placeholder { color: #8B6355; }
-  .input-dark:focus { border-color: #FFC857; box-shadow: 0 0 0 2px rgba(255,200,87,0.15); }
+  .input-dark::placeholder { color: var(--text-subtle); }
+  .input-dark:focus { border-color: var(--brand-fg); box-shadow: 0 0 0 2px rgba(52,186,196,0.2); }
 
   .textarea-dark {
     @apply w-full px-3 py-2 rounded-lg text-sm outline-none resize-none;
-    background-color: rgba(255,255,255,0.08);
-    color: #E8D5B7;
-    border: 1px solid rgba(255,200,87,0.2);
+    background-color: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
   }
-  .textarea-dark::placeholder { color: #8B6355; }
-  .textarea-dark:focus { border-color: #FFC857; }
+  .textarea-dark::placeholder { color: var(--text-subtle); }
+  .textarea-dark:focus { border-color: var(--brand-fg); }
 
   .select-dark {
     @apply h-9 px-3 rounded-lg text-sm outline-none;
-    background-color: #452103;
-    color: #E8D5B7;
-    border: 1px solid rgba(255,200,87,0.2);
+    background-color: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
   }
-  .select-dark:focus { border-color: #FFC857; }
+  .select-dark:focus { border-color: var(--brand-fg); }
 
   .btn-primary {
     @apply inline-flex items-center gap-1 px-3 py-2 rounded-lg font-semibold transition-all;
-    background-color: #177E89;
+    background-color: var(--brand);
     color: #fff;
     border: none;
   }
-  .btn-primary:hover { background-color: #1a919d; }
+  .btn-primary:hover { background-color: #15656F; }
 
   .btn-secondary {
     @apply inline-flex items-center gap-1 px-3 py-2 rounded-lg font-semibold transition-all;
-    background-color: rgba(255,255,255,0.08);
-    color: #E8D5B7;
-    border: 1px solid rgba(255,200,87,0.15);
+    background-color: transparent;
+    color: var(--text);
+    border: 1px solid var(--border-strong);
   }
-  .btn-secondary:hover { background-color: rgba(255,255,255,0.12); }
+  .btn-secondary:hover { background-color: var(--surface-2); }
 
   .section-header {
     @apply flex items-center gap-1.5 text-sm font-semibold mb-3;
-    color: #FFC857;
+    color: var(--accent);
   }
 }

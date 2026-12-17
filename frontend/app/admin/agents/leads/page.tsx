@@ -131,12 +131,12 @@ interface OutreachEntry {
 // -------------------------------------------
 
 const STAGE_CONFIG: Record<PipelineStage, { label: string; color: string; bg: string; border: string }> = {
-  discovered: { label: 'DISCOVERED', color: '#94a3b8', bg: '#FFC857', border: '#452103' },
-  qualified: { label: 'QUALIFIED', color: '#38bdf8', bg: '#f0f9ff', border: '#bae6fd' },
-  contacted: { label: 'CONTACTED', color: '#fbbf24', bg: '#fffbeb', border: 'rgba(255,200,87,0.15)' },
-  responded: { label: 'RESPONDED', color: '#34d399', bg: '#f5f3ff', border: '#ddd6fe' },
-  meeting_scheduled: { label: 'MEETING SCHEDULED', color: '#ec4899', bg: '#fdf2f8', border: '#fbcfe8' },
-  converted: { label: 'CONVERTED', color: '#34d399', bg: 'rgba(23,126,137,0.1)', border: '#a7f3d0' },
+  discovered: { label: 'DISCOVERED', color: '#9AA4B8', bg: '#171D2E', border: '#252D42' },
+  qualified: { label: 'QUALIFIED', color: '#34BAC4', bg: '#171D2E', border: '#252D42' },
+  contacted: { label: 'CONTACTED', color: '#FFC857', bg: '#171D2E', border: '#252D42' },
+  responded: { label: 'RESPONDED', color: '#8B90F1', bg: '#171D2E', border: '#252D42' },
+  meeting_scheduled: { label: 'MEETING SCHEDULED', color: '#FC814A', bg: '#171D2E', border: '#252D42' },
+  converted: { label: 'CONVERTED', color: '#34D399', bg: '#171D2E', border: '#252D42' },
 };
 
 const defaultLeads: LeadCard[] = [
@@ -205,7 +205,7 @@ const scanTargets: ScanTarget[] = [
 // -------------------------------------------
 
 function getScoreColor(score: number): string {
-  if (score >= 80) return '#177E89';
+  if (score >= 80) return '#34BAC4';
   if (score >= 50) return '#FFC857';
   return '#FC814A';
 }
@@ -213,11 +213,11 @@ function getScoreColor(score: number): string {
 function getSourceIcon(source: string) {
   if (source.includes('Reddit')) return <Globe size={14} className="text-orange-500" />;
   if (source.includes('Twitter')) return <Twitter size={14} className="text-sky-500" />;
-  if (source.includes('LinkedIn')) return <Linkedin size={14} className="text-blue-600" />;
+  if (source.includes('LinkedIn')) return <Linkedin size={14} className="text-blue-400" />;
   if (source.includes('ProductHunt')) return <ExternalLink size={14} className="text-rose-500" />;
   if (source.includes('IndieHackers')) return <MessageCircle size={14} className="text-indigo-500" />;
   if (source.includes('Discord')) return <MessageCircle size={14} className="text-indigo-400" />;
-  if (source.includes('HackerNews')) return <TrendingUp size={14} className="text-orange-600" />;
+  if (source.includes('HackerNews')) return <TrendingUp size={14} className="text-orange-400" />;
   if (source.includes('StackOverflow')) return <Code size={14} className="text-emerald-500" />;
   return <Globe size={14} className="text-slate-500" />;
 }
@@ -303,7 +303,7 @@ function KanbanBoard({
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.4, delay: colIdx * 0.06, ease: [0.25, 0.1, 0.25, 1] as [number, number, number, number] }}
               className="flex-shrink-0 rounded-xl flex flex-col"
-              style={{ width: 280, backgroundColor: config.bg, borderTop: `3px solid ${config.color}` }}
+              style={{ width: 'min(280px, 80vw)', backgroundColor: config.bg, borderTop: `3px solid ${config.color}` }}
             >
               {/* Column Header */}
               <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: config.border }}>
@@ -339,7 +339,7 @@ function KanbanBoard({
                             {...provided.draggableProps}
                             {...provided.dragHandleProps}
                             onClick={() => onCardClick(lead)}
-                            className="bg-[#0f1420] rounded-lg border border-slate-800 p-3.5 cursor-grab active:cursor-grabbing hover:shadow-md hover:bg-slate-900 transition-all duration-200 group"
+                            className="bg-[#0E1322] rounded-lg border border-slate-800 p-3.5 cursor-grab active:cursor-grabbing hover:shadow-md hover:bg-slate-900 transition-all duration-200 group"
                             style={{
                               ...provided.draggableProps.style,
                               transform: snapshot.isDragging
@@ -420,15 +420,15 @@ function ScanTargetsTab() {
       case 'IndieHackers': return <MessageCircle size={20} className="text-indigo-500" />;
       case 'ProductHunt': return <ExternalLink size={20} className="text-rose-500" />;
       case 'Twitter': return <Twitter size={20} className="text-sky-500" />;
-      case 'LinkedIn': return <Linkedin size={20} className="text-blue-600" />;
+      case 'LinkedIn': return <Linkedin size={20} className="text-blue-400" />;
       case 'Discord': return <MessageCircle size={20} className="text-indigo-400" />;
-      case 'HackerNews': return <TrendingUp size={20} className="text-orange-600" />;
+      case 'HackerNews': return <TrendingUp size={20} className="text-orange-400" />;
       case 'StackOverflow': return <Code size={20} className="text-emerald-500" />;
       default: return <Globe size={20} className="text-slate-500" />;
     }
   };
 
-  const getStatusColor = (active: boolean) => active ? '#177E89' : '#FFC857';
+  const getStatusColor = (active: boolean) => active ? '#34BAC4' : '#FFC857';
 
   return (
     <div className="space-y-5">
@@ -440,7 +440,7 @@ function ScanTargetsTab() {
             <Play size={14} />
             Run All Scans
           </button>
-          <button className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-emerald-600 text-white hover:bg-[#1a919d] transition-colors">
+          <button className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-brand-600 text-white hover:bg-[#15656F] transition-colors">
             <Plus size={14} />
             Add Target
           </button>
@@ -495,12 +495,12 @@ function ScanTargetsTab() {
               </div>
               <div>
                 <p className="text-[11px] text-slate-400 uppercase tracking-wide mb-0.5">Leads Today</p>
-                <p className="text-[13px] font-semibold text-emerald-600">{target.leadsToday}</p>
+                <p className="text-[13px] font-semibold text-emerald-400">{target.leadsToday}</p>
               </div>
             </div>
 
             {/* Sparkline */}
-            <MiniSparkline data={target.sparkline} color={target.active ? '#177E89' : '#94a3b8'} />
+            <MiniSparkline data={target.sparkline} color={target.active ? '#34BAC4' : '#9AA4B8'} />
 
             {/* Footer */}
             <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-800">
@@ -611,7 +611,7 @@ function LeadAgentPanel({ lead, onLeadUpdate }: { lead: LeadCard; onLeadUpdate: 
         <button
           onClick={runScore}
           disabled={busy !== null}
-          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-emerald-600 text-white hover:bg-[#1a919d] disabled:opacity-60 transition-colors"
+          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-brand-600 text-white hover:bg-[#15656F] disabled:opacity-60 transition-colors"
         >
           {busy === 'score' ? <Loader2 size={12} className="animate-spin" /> : <Target size={12} />} Score lead
         </button>
@@ -669,9 +669,9 @@ function LeadDetailSidebar({ lead, onClose, onLeadUpdate }: { lead: LeadCard; on
 
   const breakdowns = [
     { label: 'Problem Fit', value: lead.problemFit || 0, color: '#34d399' },
-    { label: 'Intent Signals', value: lead.intentSignals || 0, color: '#38bdf8' },
+    { label: 'Intent Signals', value: lead.intentSignals || 0, color: '#34BAC4' },
     { label: 'Profile Fit', value: lead.profileFit || 0, color: '#34d399' },
-    { label: 'Accessibility', value: lead.accessibility || 0, color: '#fbbf24' },
+    { label: 'Accessibility', value: lead.accessibility || 0, color: '#FFC857' },
   ];
 
   const timeline: SidebarTimelineEntry[] = lead.outreachHistory || [
@@ -695,10 +695,10 @@ function LeadDetailSidebar({ lead, onClose, onLeadUpdate }: { lead: LeadCard; on
         animate={{ x: 0 }}
         exit={{ x: '100%' }}
         transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-        className="fixed right-0 top-0 bottom-0 w-[420px] bg-[#0f1420] shadow-2xl z-50 overflow-y-auto border-l border-slate-800"
+        className="fixed right-0 top-0 bottom-0 w-full sm:w-[420px] bg-[#0E1322] shadow-2xl z-50 overflow-y-auto border-l border-slate-800"
       >
         {/* Header */}
-        <div className="sticky top-0 bg-[#0f1420] border-b border-slate-800 px-6 py-4 flex items-center justify-between z-10">
+        <div className="sticky top-0 bg-[#0E1322] border-b border-slate-800 px-6 py-4 flex items-center justify-between z-10">
           <h2 className="text-lg font-semibold text-slate-100">Lead Profile</h2>
           <button onClick={onClose} className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-800/50 transition-colors">
             <X size={20} />
@@ -767,7 +767,7 @@ function LeadDetailSidebar({ lead, onClose, onLeadUpdate }: { lead: LeadCard; on
           >
             <div className="relative w-24 h-24">
               <svg className="w-full h-full -rotate-90" viewBox="0 0 80 80">
-                <circle cx="40" cy="40" r="36" fill="none" stroke="#452103" strokeWidth="5" />
+                <circle cx="40" cy="40" r="36" fill="none" stroke="#171D2E" strokeWidth="5" />
                 <motion.circle
                   cx="40" cy="40" r="36" fill="none" stroke={scoreColor}
                   strokeWidth="5" strokeLinecap="round"
@@ -828,7 +828,7 @@ function LeadDetailSidebar({ lead, onClose, onLeadUpdate }: { lead: LeadCard; on
             <h4 className="text-sm font-semibold text-slate-100 mb-2">Pain Points</h4>
             <div className="flex flex-wrap gap-1.5">
               {['Customer support scaling', 'Manual processes', 'High costs', 'Tool fragmentation'].map(tag => (
-                <span key={tag} className="text-[10px] font-medium px-2 py-1 rounded-md bg-red-500/10 text-red-400 border border-red-100">
+                <span key={tag} className="text-[10px] font-medium px-2 py-1 rounded-md bg-red-500/10 text-red-400 border border-red-500/30">
                   {tag}
                 </span>
               ))}
@@ -844,7 +844,7 @@ function LeadDetailSidebar({ lead, onClose, onLeadUpdate }: { lead: LeadCard; on
             <h4 className="text-sm font-semibold text-slate-100 mb-2">Intent Signals</h4>
             <div className="flex flex-wrap gap-1.5">
               {['Asked for pricing', 'Mentioned competitor', 'Used comparison language', 'Budget mentioned'].map(tag => (
-                <span key={tag} className="text-[10px] font-medium px-2 py-1 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-100">
+                <span key={tag} className="text-[10px] font-medium px-2 py-1 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
                   {tag}
                 </span>
               ))}
@@ -907,22 +907,22 @@ function LeadDetailSidebar({ lead, onClose, onLeadUpdate }: { lead: LeadCard; on
             <div className="bg-slate-800/50 rounded-lg p-3">
               <p className="text-[12px] text-slate-500 mb-1">Original post on {lead.source}</p>
               <p className="text-[13px] text-slate-300 italic">&ldquo;{lead.painPoint}&rdquo;</p>
-              <a href="#" className="text-[12px] text-sky-600 hover:text-sky-400 mt-2 inline-flex items-center gap-0.5">
+              <a href="#" className="text-[12px] text-sky-400 hover:text-sky-400 mt-2 inline-flex items-center gap-0.5">
                 View original post <ExternalLink size={10} />
               </a>
             </div>
           </motion.div>
 
           {/* Actions Footer */}
-          <div className="sticky bottom-0 bg-[#0f1420] border-t border-slate-800 pt-4 pb-2 space-y-2">
-            <button className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium bg-emerald-600 text-white hover:bg-[#1a919d] transition-colors">
+          <div className="sticky bottom-0 bg-[#0E1322] border-t border-slate-800 pt-4 pb-2 space-y-2">
+            <button className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium bg-brand-600 text-white hover:bg-[#15656F] transition-colors">
               <ChevronRight size={16} /> Move to Next Stage
             </button>
             <div className="flex gap-2">
               <button className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-slate-800 text-slate-300 hover:bg-slate-800/50 transition-colors">
                 <Send size={12} /> Send Message
               </button>
-              <button className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-red-600 hover:bg-red-500/10 transition-colors">
+              <button className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-red-400 hover:bg-red-500/10 transition-colors">
                 <AlertCircle size={12} /> Disqualify
               </button>
             </div>
@@ -951,9 +951,9 @@ function OutreachLogTab() {
 
   const getResponseBadge = (response: string) => {
     switch (response) {
-      case 'Positive': return 'bg-emerald-100 text-emerald-400 border-emerald-300';
-      case 'Neutral': return 'bg-amber-100 text-amber-400 border-amber-300';
-      case 'Negative': return 'bg-red-100 text-red-400 border-red-300';
+      case 'Positive': return 'bg-emerald-500/15 text-emerald-400 border-emerald-300';
+      case 'Neutral': return 'bg-amber-500/15 text-amber-400 border-amber-300';
+      case 'Negative': return 'bg-red-500/15 text-red-400 border-red-300';
       default: return 'bg-slate-800/50 text-slate-400 border-slate-300';
     }
   };
@@ -967,12 +967,12 @@ function OutreachLogTab() {
   return (
     <div className="space-y-5">
       {/* Stats */}
-      <div className="grid grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
-          { value: '47', label: 'messages sent', trend: '+23%', trendColor: 'text-emerald-600' },
-          { value: '68%', label: 'avg response rate', trend: '+12%', trendColor: 'text-emerald-600' },
-          { value: '18h', label: 'avg response time', trend: '-4h', trendColor: 'text-emerald-600' },
-          { value: '14.9%', label: 'lead ? customer', trend: '+3.2%', trendColor: 'text-emerald-600' },
+          { value: '47', label: 'messages sent', trend: '+23%', trendColor: 'text-emerald-400' },
+          { value: '68%', label: 'avg response rate', trend: '+12%', trendColor: 'text-emerald-400' },
+          { value: '18h', label: 'avg response time', trend: '-4h', trendColor: 'text-emerald-400' },
+          { value: '14.9%', label: 'lead ? customer', trend: '+3.2%', trendColor: 'text-emerald-400' },
         ].map((stat, idx) => (
           <motion.div
             key={stat.label}
@@ -1093,14 +1093,14 @@ function OutreachLogTab() {
 
 function KpiPills() {
   const pills = [
-    { icon: Search, value: 378, label: 'scanned', color: '#94a3b8' },
-    { icon: Target, value: 47, label: 'qualified', color: '#38bdf8' },
-    { icon: Send, value: 12, label: 'contacted', color: '#fbbf24' },
+    { icon: Search, value: 378, label: 'scanned', color: '#9AA4B8' },
+    { icon: Target, value: 47, label: 'qualified', color: '#34BAC4' },
+    { icon: Send, value: 12, label: 'contacted', color: '#FFC857' },
     { icon: CheckCircle, value: 3, label: 'converted', color: '#34d399' },
   ];
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       {pills.map((pill, idx) => (
         <motion.div
           key={pill.label}
@@ -1148,9 +1148,9 @@ export default function LeadGen() {
   }, []);
 
   return (
-    <div className="p-8">
+    <div className="p-4 md:p-8">
       {/* Page Header */}
-      <div className="flex items-start justify-between mb-6">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-slate-100 tracking-tight">Lead Generation</h1>
           <p className="mt-1 text-[13px] text-slate-500">5 agents scanning - 8 active targets - Last scan: 2m ago</p>
@@ -1166,7 +1166,8 @@ export default function LeadGen() {
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
           <TabsList className="bg-slate-800/50 p-1">
             <TabsTrigger value="pipeline" className="data-[state=active]:bg-slate-900/40 data-[state=active]:text-emerald-400 text-slate-400 text-sm gap-1.5">
               <Layout size={16} /> Pipeline
@@ -1178,22 +1179,23 @@ export default function LeadGen() {
               <Mail size={16} /> Outreach Log
             </TabsTrigger>
           </TabsList>
+          </div>
 
           {activeTab === 'pipeline' && (
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              className="flex gap-2"
+              className="flex flex-wrap gap-2"
             >
-              <div className="relative">
+              <div className="relative w-full sm:w-auto">
                 <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
                   placeholder="Search leads..."
-                  className="pl-8 pr-3 py-1.5 h-8 rounded-lg border border-slate-800 text-sm text-slate-300 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500 w-48"
+                  className="pl-8 pr-3 py-1.5 h-8 rounded-lg border border-slate-800 text-sm text-slate-300 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500 w-full sm:w-48"
                 />
               </div>
-              <button className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white hover:bg-[#1a919d] transition-colors h-8">
+              <button className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-brand-600 text-white hover:bg-[#15656F] transition-colors h-8">
                 <Plus size={12} /> Add Target
               </button>
               <button className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-800 text-slate-300 hover:bg-slate-800/50 transition-colors h-8">
