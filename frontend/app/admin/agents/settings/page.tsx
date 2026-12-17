@@ -92,11 +92,11 @@ const availableIntegrations: IntegrationItem[] = [
 // -------------------------------------------
 
 const agentTabs: { id: AgentType; label: string; icon: typeof Headphones; color: string; bg: string }[] = [
-  { id: 'support', label: 'Support Agent', icon: Headphones, color: '#34d399', bg: '#f5f3ff' },
-  { id: 'social', label: 'Social Media Agent', icon: Share2, color: '#38bdf8', bg: '#f0f9ff' },
+  { id: 'support', label: 'Support Agent', icon: Headphones, color: '#34d399', bg: 'rgba(139,144,241,0.12)' },
+  { id: 'social', label: 'Social Media Agent', icon: Share2, color: '#34BAC4', bg: 'rgba(52,186,196,0.12)' },
   { id: 'leadgen', label: 'Lead Gen Agent', icon: Target, color: '#34d399', bg: 'rgba(23,126,137,0.1)' },
-  { id: 'integrations', label: 'Integrations', icon: Plug, color: '#fbbf24', bg: '#fffbeb' },
-  { id: 'general', label: 'General', icon: Settings, color: '#94a3b8', bg: '#141B41' },
+  { id: 'integrations', label: 'Integrations', icon: Plug, color: '#FFC857', bg: 'rgba(255,200,87,0.12)' },
+  { id: 'general', label: 'General', icon: Settings, color: '#9AA4B8', bg: '#171D2E' },
 ];
 
 // -------------------------------------------
@@ -232,7 +232,7 @@ function SocialAgentSettings() {
               </div>
               <div className="flex items-center gap-2">
                 {p.connected && (
-                  <button className="text-[11px] text-red-500 hover:text-red-600 font-medium">Disconnect</button>
+                  <button className="text-[11px] text-red-500 hover:text-red-300 font-medium">Disconnect</button>
                 )}
                 <Switch checked={p.connected} onCheckedChange={() => togglePlatform(p.id)} />
               </div>
@@ -307,7 +307,7 @@ function SocialAgentSettings() {
 
           <div>
             <label className="text-[13px] font-medium text-slate-300 mb-3 block">Max Hashtags Per Platform</label>
-            <div className="grid grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               {(Object.entries(maxHashtags) as [string, number][]).map(([platform, value]) => (
                 <div key={platform} className="text-center">
                   <p className="text-[11px] text-slate-500 capitalize mb-1">{platform}</p>
@@ -392,7 +392,7 @@ function LeadGenAgentSettings() {
           <h3 className="text-base font-semibold text-slate-100">Outreach Settings</h3>
         </div>
 
-        <div className="grid grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
           <div>
             <label className="text-[13px] font-medium text-slate-300 mb-2 block">Max Follow-ups</label>
             <input
@@ -549,7 +549,7 @@ function IntegrationsSettings() {
           <div className="flex items-center gap-3">
             <span className="text-[12px] text-slate-500">{connectedCount} connected</span>
             {issueCount > 0 && (
-              <span className="text-[12px] text-amber-600 font-medium">{issueCount} with issues</span>
+              <span className="text-[12px] text-amber-400 font-medium">{issueCount} with issues</span>
             )}
           </div>
         </div>
@@ -618,14 +618,14 @@ function IntegrationsSettings() {
                 {int.connected ? (
                   <button
                     onClick={() => toggleConnection(int.id)}
-                    className="text-[11px] text-red-500 hover:text-red-600 font-medium"
+                    className="text-[11px] text-red-500 hover:text-red-300 font-medium"
                   >
                     Disconnect
                   </button>
                 ) : (
                   <button
                     onClick={() => toggleConnection(int.id)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-[11px] font-medium bg-emerald-600 text-white hover:bg-[#1a919d] transition-colors"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-[11px] font-medium bg-brand-600 text-white hover:bg-[#15656F] transition-colors"
                   >
                     <Plug size={10} /> Connect
                   </button>
@@ -659,7 +659,7 @@ function IntegrationsSettings() {
                 <h4 className="text-[14px] font-semibold text-slate-100">{int.name}</h4>
               </div>
               <p className="text-[12px] text-slate-500 mb-4">{int.description}</p>
-              <button className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-emerald-600 text-white hover:bg-[#1a919d] transition-colors">
+              <button className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-brand-600 text-white hover:bg-[#15656F] transition-colors">
                 <Plug size={12} /> Connect
               </button>
             </motion.div>
@@ -697,7 +697,7 @@ function AgentHoursSettings() {
   });
 
   const agentLabels: Record<string, { label: string; color: string; icon: typeof Headphones }> = {
-    support: { label: 'Support Agent', color: '#177E89', icon: Headphones },
+    support: { label: 'Support Agent', color: '#34BAC4', icon: Headphones },
     social: { label: 'Social Media Agent', color: '#FC814A', icon: Share2 },
     leadgen: { label: 'Lead Gen Agent', color: '#FFC857', icon: Target },
   };
@@ -775,7 +775,7 @@ function AgentHoursSettings() {
                             className="w-10 h-9 rounded-lg text-xs font-semibold transition-all"
                             style={{
                               backgroundColor: active ? `${meta.color}20` : 'rgba(255,255,255,0.04)',
-                              color: active ? meta.color : '#64748b',
+                              color: active ? meta.color : '#7C88A0',
                               border: active ? `1px solid ${meta.color}40` : '1px solid rgba(255,255,255,0.06)',
                             }}
                           >
@@ -1193,9 +1193,9 @@ export default function SettingsPage() {
   const activeKind = isAgentKind(activeAgent) ? activeAgent : null;
 
   return (
-    <div className="p-8">
+    <div className="p-4 md:p-8">
       {/* Page Header */}
-      <div className="flex items-start justify-between mb-8 gap-4">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between mb-8">
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold text-slate-100 tracking-tight">Agent Settings</h1>
@@ -1203,7 +1203,7 @@ export default function SettingsPage() {
           </div>
           <p className="mt-1 text-[13px] text-slate-500">Configure models, behavior and guardrails for your AI agent fleet</p>
         </div>
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-3">
           {notice && !hasChanges && (
             <span className="flex items-center gap-1.5 text-[12px] text-emerald-400 font-medium" data-testid="save-notice">
               <Check size={14} /> {notice}
@@ -1239,7 +1239,7 @@ export default function SettingsPage() {
             data-testid="save-settings"
             onClick={handleSave}
             disabled={!hasChanges || saving}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-medium bg-emerald-600 text-white hover:bg-[#1a919d] transition-colors disabled:opacity-40 disabled:hover:bg-emerald-600"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-medium bg-brand-600 text-white hover:bg-[#15656F] transition-colors disabled:opacity-40 disabled:hover:bg-brand-700"
           >
             {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save Changes
           </button>
@@ -1253,10 +1253,10 @@ export default function SettingsPage() {
       )}
 
       {/* Layout: Sidebar + Content */}
-      <div className="flex gap-6">
+      <div className="flex flex-col md:flex-row gap-4 md:gap-6">
         {/* Agent Type Selector */}
-        <div className="w-16 shrink-0">
-          <div className="flex flex-col gap-2 sticky top-4">
+        <div className="md:w-16 shrink-0">
+          <div className="flex md:flex-col gap-2 md:sticky md:top-4 overflow-x-auto">
             {agentTabs.map(tab => {
               const isActive = activeAgent === tab.id;
               const isDirty = isAgentKind(tab.id) && Boolean(patches[tab.id]);
@@ -1266,17 +1266,17 @@ export default function SettingsPage() {
                   data-testid={`tab-${tab.id}`}
                   title={tab.label}
                   onClick={() => setActiveAgent(tab.id)}
-                  className={`relative w-12 h-12 rounded-xl flex items-center justify-center transition-colors duration-200 mx-auto ${
+                  className={`relative w-12 h-12 shrink-0 rounded-xl flex items-center justify-center transition-colors duration-200 md:mx-auto ${
                     isActive ? '' : 'hover:bg-slate-800'
                   }`}
                   style={{
-                    backgroundColor: isActive ? `${tab.color}20` : '#452103',
+                    backgroundColor: isActive ? `${tab.color}20` : '#171D2E',
                     borderLeft: isActive ? `3px solid ${tab.color}` : '3px solid transparent',
                   }}
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.95 }}
                 >
-                  <tab.icon size={22} style={{ color: isActive ? tab.color : '#94a3b8' }} />
+                  <tab.icon size={22} style={{ color: isActive ? tab.color : '#9AA4B8' }} />
                   {isDirty && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-400" />}
                   {isActive && (
                     <motion.div

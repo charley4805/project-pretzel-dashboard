@@ -46,9 +46,9 @@ const itemFade = {
 
 /* --- KPI Cards --- */
 const kpiCards = [
-  { label: 'Agents Online', value: '12/15', icon: Zap, iconColor: '#177E89', iconBg: 'rgba(23,126,137,0.12)', trend: '+8%', trendUp: true, sparkline: sparklineData.activeAgents, nav: '/settings' },
-  { label: 'Live Conversations', value: '47', icon: MessageCircle, iconColor: '#0ea5e9', iconBg: '#e0f2fe', trend: '+23%', trendUp: true, sparkline: sparklineData.conversations, nav: '/support' },
-  { label: 'Avg Response', value: '1m 42s', icon: Clock, iconColor: '#177E89', iconBg: '#d1fae5', trend: '-18%', trendUp: true, sparkline: sparklineData.responseTime, nav: '/support' },
+  { label: 'Agents Online', value: '12/15', icon: Zap, iconColor: '#34BAC4', iconBg: 'rgba(23,126,137,0.12)', trend: '+8%', trendUp: true, sparkline: sparklineData.activeAgents, nav: '/settings' },
+  { label: 'Live Conversations', value: '47', icon: MessageCircle, iconColor: '#1E9DA8', iconBg: 'rgba(52,186,196,0.12)', trend: '+23%', trendUp: true, sparkline: sparklineData.conversations, nav: '/support' },
+  { label: 'Avg Response', value: '1m 42s', icon: Clock, iconColor: '#34BAC4', iconBg: 'rgba(52,211,153,0.12)', trend: '-18%', trendUp: true, sparkline: sparklineData.responseTime, nav: '/support' },
   { label: 'CSAT Score', value: '94.2%', icon: ThumbsUp, iconColor: '#FFC857', iconBg: 'rgba(255,200,87,0.12)', trend: '+2.1%', trendUp: true, sparkline: sparklineData.satisfaction, nav: '/support' },
 ];
 
@@ -67,9 +67,9 @@ interface AgentGroup {
 }
 
 const agentGroups: AgentGroup[] = [
-  { type: 'support', label: 'Support Agents', icon: Headphones, iconColor: '#177E89', total: 6, active: 4, warning: 1, error: 1, avatarIndices: [1, 2, 3, 4], sparkline: agentGroupSparklines.support },
-  { type: 'social', label: 'Social Agents', icon: Share2, iconColor: '#0ea5e9', total: 4, active: 3, warning: 1, error: 0, avatarIndices: [5, 3, 1, 6], sparkline: agentGroupSparklines.social },
-  { type: 'leadgen', label: 'Lead Gen Agents', icon: Target, iconColor: '#177E89', total: 5, active: 4, warning: 1, error: 0, avatarIndices: [2, 4, 6, 5], sparkline: agentGroupSparklines.leadgen },
+  { type: 'support', label: 'Support Agents', icon: Headphones, iconColor: '#34BAC4', total: 6, active: 4, warning: 1, error: 1, avatarIndices: [1, 2, 3, 4], sparkline: agentGroupSparklines.support },
+  { type: 'social', label: 'Social Agents', icon: Share2, iconColor: '#1E9DA8', total: 4, active: 3, warning: 1, error: 0, avatarIndices: [5, 3, 1, 6], sparkline: agentGroupSparklines.social },
+  { type: 'leadgen', label: 'Lead Gen Agents', icon: Target, iconColor: '#34BAC4', total: 5, active: 4, warning: 1, error: 0, avatarIndices: [2, 4, 6, 5], sparkline: agentGroupSparklines.leadgen },
 ];
 
 /* --- Quick Actions --- */
@@ -87,16 +87,16 @@ const healthServices = [
   { name: 'API Gateway', status: 'Online', icon: Server, color: '#34d399' },
   { name: 'Message Queue', status: 'Online', icon: Layers, color: '#34d399' },
   { name: 'LLM Provider', status: 'Online', icon: Brain, color: '#34d399' },
-  { name: 'Database', status: 'Degraded', icon: Database, color: '#fbbf24' },
+  { name: 'Database', status: 'Degraded', icon: Database, color: '#FFC857' },
   { name: 'WebSocket', status: 'Online', icon: Radio, color: '#34d399' },
   { name: 'Search Index', status: 'Online', icon: Search, color: '#34d399' },
 ];
 
 const resources = [
   { label: 'CPU', value: 42, color: '#34d399' },
-  { label: 'Memory', value: 67, color: '#fbbf24' },
+  { label: 'Memory', value: 67, color: '#FFC857' },
   { label: 'Disk', value: 23, color: '#34d399' },
-  { label: 'Network', value: 78, color: '#fbbf24' },
+  { label: 'Network', value: 78, color: '#FFC857' },
 ];
 
 /* --- Activity Feed Filter --- */
@@ -104,14 +104,14 @@ type ActivityFilter = 'all' | 'support' | 'social' | 'leadgen';
 
 const agentTypeColors: Record<AgentType, string> = {
   support: 'rgba(23,126,137,0.12)',
-  social: '#e0f2fe',
-  leadgen: '#d1fae5',
+  social: 'rgba(52,186,196,0.12)',
+  leadgen: 'rgba(52,211,153,0.12)',
 };
 
 const agentTypeIconColors: Record<AgentType, string> = {
-  support: '#177E89',
-  social: '#0ea5e9',
-  leadgen: '#177E89',
+  support: '#34BAC4',
+  social: '#1E9DA8',
+  leadgen: '#34BAC4',
 };
 
 export default function Overview() {
@@ -162,13 +162,13 @@ export default function Overview() {
 
   const services = healthServices.map(svc => {
     if (svc.name === 'API Gateway') {
-      return isLive ? svc : { ...svc, status: 'Offline', color: '#f87171' };
+      return isLive ? svc : { ...svc, status: 'Offline', color: '#FB7185' };
     }
     if (svc.name === 'LLM Provider') {
-      if (!isLive) return { ...svc, status: 'Unknown', color: '#94a3b8' };
+      if (!isLive) return { ...svc, status: 'Unknown', color: '#9AA4B8' };
       return overview.runtime.mode === 'live'
         ? { ...svc, status: 'Claude', color: '#34d399' }
-        : { ...svc, status: 'Not configured', color: '#fbbf24' };
+        : { ...svc, status: 'Not configured', color: '#FFC857' };
     }
     return svc;
   });
@@ -178,7 +178,7 @@ export default function Overview() {
     : recentActivity.filter(a => a.agentType === activityFilter);
 
   return (
-    <div className="p-8">
+    <div className="p-4 md:p-8">
       {/* Subtitle */}
       <div className="flex flex-wrap items-center gap-3 mb-6">
         <p className="text-sm text-slate-500">Real-time overview of your agent fleet</p>
@@ -212,7 +212,7 @@ export default function Overview() {
                 ) : (
                   <TrendingDown size={14} className="text-red-500" />
                 )}
-                <span className={`text-xs font-semibold ${kpi.trendUp ? 'text-emerald-600' : 'text-red-600'}`}>
+                <span className={`text-xs font-semibold ${kpi.trendUp ? 'text-emerald-400' : 'text-red-400'}`}>
                   {kpi.trend}
                 </span>
               </div>
@@ -328,9 +328,9 @@ export default function Overview() {
                   </div>
                   {/* Stats */}
                   <div className="flex gap-3 text-xs">
-                    <span className="text-emerald-600 font-medium">Active: {group.active}</span>
-                    {group.warning > 0 && <span className="text-amber-600 font-medium">Warning: {group.warning}</span>}
-                    {group.error > 0 && <span className="text-red-600 font-medium">Error: {group.error}</span>}
+                    <span className="text-emerald-400 font-medium">Active: {group.active}</span>
+                    {group.warning > 0 && <span className="text-amber-400 font-medium">Warning: {group.warning}</span>}
+                    {group.error > 0 && <span className="text-red-400 font-medium">Error: {group.error}</span>}
                   </div>
                   {/* Mini sparkline */}
                   <div className="mt-3 h-8">
@@ -378,17 +378,17 @@ export default function Overview() {
             <div className="h-80">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={performanceData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1c2658" vertical={false} />
-                  <XAxis dataKey="day" tick={{ fontSize: 12, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-                  <YAxis yAxisId="left" tick={{ fontSize: 12, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-                  <YAxis yAxisId="right" orientation="right" domain={[0, 300]} tick={{ fontSize: 12, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#171D2E" vertical={false} />
+                  <XAxis dataKey="day" tick={{ fontSize: 12, fill: '#9AA4B8' }} axisLine={false} tickLine={false} />
+                  <YAxis yAxisId="left" tick={{ fontSize: 12, fill: '#9AA4B8' }} axisLine={false} tickLine={false} />
+                  <YAxis yAxisId="right" orientation="right" domain={[0, 300]} tick={{ fontSize: 12, fill: '#9AA4B8' }} axisLine={false} tickLine={false} />
                   <Tooltip
-                    contentStyle={{ background: '#0f172a', borderRadius: 8, border: '1px solid #334155', boxShadow: '0 4px 12px rgba(0,0,0,0.08)', fontSize: 12 }}
-                    labelStyle={{ color: '#94a3b8', fontSize: 12 }}
+                    contentStyle={{ background: '#171D2E', borderRadius: 8, border: '1px solid #374159', boxShadow: '0 4px 12px rgba(0,0,0,0.08)', fontSize: 12 }}
+                    labelStyle={{ color: '#9AA4B8', fontSize: 12 }}
                   />
-                  <Line yAxisId="left" type="monotone" dataKey="conversations" name="Conversations" stroke="#177E89" strokeWidth={2} dot={false} animationDuration={800} />
-                  <Line yAxisId="left" type="monotone" dataKey="resolved" name="Resolved" stroke="#0ea5e9" strokeWidth={2} dot={false} animationDuration={800} />
-                  <Line yAxisId="right" type="monotone" dataKey="responseTime" name="Response Time (s)" stroke="#177E89" strokeWidth={2} strokeDasharray="6 4" dot={false} animationDuration={800} />
+                  <Line yAxisId="left" type="monotone" dataKey="conversations" name="Conversations" stroke="#34BAC4" strokeWidth={2} dot={false} animationDuration={800} />
+                  <Line yAxisId="left" type="monotone" dataKey="resolved" name="Resolved" stroke="#1E9DA8" strokeWidth={2} dot={false} animationDuration={800} />
+                  <Line yAxisId="right" type="monotone" dataKey="responseTime" name="Response Time (s)" stroke="#34BAC4" strokeWidth={2} strokeDasharray="6 4" dot={false} animationDuration={800} />
                   <Line yAxisId="left" type="monotone" dataKey="escalationRate" name="Escalation %" stroke="#FFC857" strokeWidth={2} strokeDasharray="3 3" dot={false} animationDuration={800} />
                 </LineChart>
               </ResponsiveContainer>
@@ -397,9 +397,9 @@ export default function Overview() {
             <div className="flex flex-wrap gap-4 mt-3">
               {[
                 { label: 'Conversations', color: '#34d399', style: 'solid' },
-                { label: 'Resolved', color: '#38bdf8', style: 'solid' },
+                { label: 'Resolved', color: '#34BAC4', style: 'solid' },
                 { label: 'Response Time', color: '#34d399', style: 'dashed' },
-                { label: 'Escalation Rate', color: '#fbbf24', style: 'dotted' },
+                { label: 'Escalation Rate', color: '#FFC857', style: 'dotted' },
               ].map(item => (
                 <div key={item.label} className="flex items-center gap-1.5 text-xs text-slate-500">
                   <span className="w-3 h-0.5 rounded" style={{ backgroundColor: item.color, borderTop: item.style !== 'solid' ? `2px ${item.style} ${item.color}` : undefined, background: item.style !== 'solid' ? 'transparent' : item.color }} />
@@ -417,9 +417,9 @@ export default function Overview() {
             className="space-y-4"
           >
             {([
-              { type: 'support', label: 'Support Agent Breakdown', icon: Headphones, iconColor: '#177E89', data: hourlyBreakdown.support, metrics: { h1: 'Handled: 84', h2: 'Success Rate: 91%', h3: 'Avg Time: 3.2m' }, actions: ['Resolved billing inquiry - 2m ago', 'Escalated technical issue to L2 - 5m ago', 'Closed duplicate ticket - 8m ago'] },
-              { type: 'social', label: 'Social Media Agent Breakdown', icon: Share2, iconColor: '#0ea5e9', data: hourlyBreakdown.social, metrics: { h1: 'Posts: 95', h2: 'Engagement: 6.8%', h3: 'Reach: 12.4K' }, actions: ['Published LinkedIn article - 1m ago', 'Replied to Twitter mention - 4m ago', 'Scheduled Instagram post - 12m ago'] },
-              { type: 'leadgen', label: 'Lead Gen Agent Breakdown', icon: Target, iconColor: '#177E89', data: hourlyBreakdown.leadgen, metrics: { h1: 'Scanned: 378', h2: 'Qualified: 47', h3: 'Conversion: 12.4%' }, actions: ['New lead from Reddit r/SaaS - 30s ago', 'Qualified prospect on IndieHackers - 3m ago', 'Outreach sent to ProductHunt user - 7m ago'] },
+              { type: 'support', label: 'Support Agent Breakdown', icon: Headphones, iconColor: '#34BAC4', data: hourlyBreakdown.support, metrics: { h1: 'Handled: 84', h2: 'Success Rate: 91%', h3: 'Avg Time: 3.2m' }, actions: ['Resolved billing inquiry - 2m ago', 'Escalated technical issue to L2 - 5m ago', 'Closed duplicate ticket - 8m ago'] },
+              { type: 'social', label: 'Social Media Agent Breakdown', icon: Share2, iconColor: '#1E9DA8', data: hourlyBreakdown.social, metrics: { h1: 'Posts: 95', h2: 'Engagement: 6.8%', h3: 'Reach: 12.4K' }, actions: ['Published LinkedIn article - 1m ago', 'Replied to Twitter mention - 4m ago', 'Scheduled Instagram post - 12m ago'] },
+              { type: 'leadgen', label: 'Lead Gen Agent Breakdown', icon: Target, iconColor: '#34BAC4', data: hourlyBreakdown.leadgen, metrics: { h1: 'Scanned: 378', h2: 'Qualified: 47', h3: 'Conversion: 12.4%' }, actions: ['New lead from Reddit r/SaaS - 30s ago', 'Qualified prospect on IndieHackers - 3m ago', 'Outreach sent to ProductHunt user - 7m ago'] },
             ] as const).map((section) => {
               const isExpanded = expandedBreakdown === section.type;
               return (
@@ -449,15 +449,15 @@ export default function Overview() {
                       animate={{ height: 'auto', opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }}
                       transition={{ duration: 0.25, ease: 'easeInOut' }}
-                      className="px-5 pb-5 border-t border-slate-50"
+                      className="px-5 pb-5 border-t border-slate-800"
                     >
                       {/* Mini bar chart */}
                       <div className="mt-4 h-28">
                         <ResponsiveContainer width="100%" height="100%">
                           <BarChart data={section.data.map((v, i) => ({ v, h: `${i + 8}am` }))}>
-                            <XAxis dataKey="h" tick={{ fontSize: 10, fill: '#94a3b8' }} axisLine={false} tickLine={false} interval={1} />
+                            <XAxis dataKey="h" tick={{ fontSize: 10, fill: '#9AA4B8' }} axisLine={false} tickLine={false} interval={1} />
                             <Tooltip
-                              contentStyle={{ borderRadius: 6, border: '1px solid #334155', fontSize: 12 }}
+                              contentStyle={{ borderRadius: 6, border: '1px solid #374159', fontSize: 12 }}
                               cursor={{ fill: 'transparent' }}
                             />
                             <Bar dataKey="v" fill={section.iconColor} radius={[3, 3, 0, 0]} animationDuration={500} />
@@ -555,7 +555,7 @@ export default function Overview() {
                         <span
                           className="text-[11px] font-semibold px-2 py-0.5 rounded-md"
                           style={{
-                            backgroundColor: act.badgeColor === 'emerald' ? '#d1fae5' : act.badgeColor === 'amber' ? 'rgba(255,200,87,0.12)' : act.badgeColor === 'red' ? 'rgba(252,129,74,0.12)' : 'rgba(23,126,137,0.12)',
+                            backgroundColor: act.badgeColor === 'emerald' ? 'rgba(52,211,153,0.12)' : act.badgeColor === 'amber' ? 'rgba(255,200,87,0.12)' : act.badgeColor === 'red' ? 'rgba(252,129,74,0.12)' : 'rgba(23,126,137,0.12)',
                             color: act.badgeColor === 'emerald' ? '#065f46' : act.badgeColor === 'amber' ? '#FFC857' : act.badgeColor === 'red' ? '#FC814A' : '#5b21b6',
                           }}
                         >
@@ -585,7 +585,7 @@ export default function Overview() {
                     hidden: { opacity: 0, scale: 0.95 },
                     show: { opacity: 1, scale: 1, transition: { type: 'spring', stiffness: 400, damping: 25 } },
                   }}
-                  whileHover={{ y: -1, backgroundColor: '#1e293b' }}
+                  whileHover={{ y: -1, backgroundColor: '#252D42' }}
                   whileTap={{ scale: 0.97 }}
                   className="flex flex-col items-center justify-center gap-2 rounded-xl p-4 min-h-[80px] transition-all duration-150" style={{ backgroundColor: 'rgba(255,200,87,0.1)', border: '1px solid rgba(255,200,87,0.2)' }}
                 >
@@ -606,7 +606,7 @@ export default function Overview() {
           >
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-base font-semibold text-white">System Health</h2>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-400">99.97%</span>
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400">99.97%</span>
             </div>
             {/* Services */}
             <div className="space-y-2.5">

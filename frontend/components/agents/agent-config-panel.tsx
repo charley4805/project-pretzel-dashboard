@@ -46,7 +46,7 @@ export interface TestState {
   error: string | null;
 }
 
-const ACCENT: Record<AgentKind, string> = { support: '#34d399', social: '#38bdf8', leadgen: '#34d399' };
+const ACCENT: Record<AgentKind, string> = { support: '#34d399', social: '#34BAC4', leadgen: '#34d399' };
 
 const EFFORT_HELP: Record<Effort, string> = {
   low: 'Fastest and cheapest. Fine for short, routine replies.',
@@ -62,9 +62,9 @@ const TEST_PLACEHOLDER: Record<AgentKind, string> = {
 
 const WEIGHT_LABELS: { key: keyof ScoringWeights; label: string; help: string; color: string }[] = [
   { key: 'problemFit', label: 'Problem fit', help: 'Do they have the problem we solve?', color: '#34d399' },
-  { key: 'intentSignals', label: 'Intent signals', help: 'Are they actively looking for a fix?', color: '#38bdf8' },
-  { key: 'profileFit', label: 'Profile fit', help: 'Do they match the ideal customer profile?', color: '#a78bfa' },
-  { key: 'accessibility', label: 'Accessibility', help: 'Can we actually reach a decision maker?', color: '#fbbf24' },
+  { key: 'intentSignals', label: 'Intent signals', help: 'Are they actively looking for a fix?', color: '#34BAC4' },
+  { key: 'profileFit', label: 'Profile fit', help: 'Do they match the ideal customer profile?', color: '#A7ACF7' },
+  { key: 'accessibility', label: 'Accessibility', help: 'Can we actually reach a decision maker?', color: '#FFC857' },
 ];
 
 // ── Small building blocks ───────────────────────────────────
@@ -169,7 +169,7 @@ export function ListEditor({ values, onChange, placeholder, prefix, max = 30, te
           }}
           placeholder={values.length >= max ? `Limit of ${max} reached` : placeholder}
           disabled={values.length >= max}
-          className="flex-1 h-9 px-3 rounded-lg border border-slate-800 bg-slate-950/40 text-[13px] text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/60 placeholder:text-slate-600"
+          className="flex-1 min-w-0 h-9 px-3 rounded-lg border border-slate-800 bg-slate-950/40 text-[13px] text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/60 placeholder:text-slate-600"
         />
         <button
           type="button"
@@ -495,7 +495,7 @@ function TestCard({ kind, test, dirty, savedPrompt, onInput, onRun }: {
             onKeyDown={(e) => e.key === 'Enter' && !test.running && onRun()}
             placeholder={TEST_PLACEHOLDER[kind]}
             maxLength={4000}
-            className="flex-1 h-10 px-3 rounded-lg border border-slate-800 bg-slate-950/40 text-[13px] text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/60 placeholder:text-slate-600"
+            className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-slate-800 bg-slate-950/40 text-[13px] text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/60 placeholder:text-slate-600"
           />
           <button
             type="button"

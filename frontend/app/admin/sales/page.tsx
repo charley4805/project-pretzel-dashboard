@@ -16,11 +16,11 @@ import { apiFetch } from '@/lib/backend';
 
 
 const TIER_COLORS: Record<string, string> = {
-  Solo: '#f59e0b',
-  Pro: '#a78bfa',
-  Team: '#60a5fa',
+  Solo: '#F5A524',
+  Pro: '#A7ACF7',
+  Team: '#8B90F1',
   Enterprise: '#34d399',
-  Group: '#fb923c',
+  Group: '#FC814A',
 };
 
 function Disconnected({ label = 'Disconnected — data unavailable' }: { label?: string }) {
@@ -90,7 +90,7 @@ export default function SalesCommandCenter() {
     <div className="min-h-screen text-white p-4 md:p-6 font-sans">
 
       {/* HEADER */}
-      <div className="flex justify-between items-start mb-8">
+      <div className="flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-start mb-8">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <DollarSign size={20} className="text-emerald-500" />
@@ -102,7 +102,7 @@ export default function SalesCommandCenter() {
         </div>
         <button
           onClick={fetchData}
-          className="flex items-center gap-2 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg px-4 py-1.5 text-sm font-medium"
+          className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg px-4 h-10 text-sm font-medium self-start"
         >
           <RefreshCw size={13} /> Refresh
         </button>
@@ -189,16 +189,16 @@ export default function SalesCommandCenter() {
                     layout="vertical"
                     margin={{ top: 0, right: 10, left: 10, bottom: 0 }}
                   >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" horizontal={false} />
-                    <XAxis type="number" stroke="#475569" fontSize={10} tickLine={false} axisLine={false} />
-                    <YAxis type="category" dataKey="tier" stroke="#475569" fontSize={11} tickLine={false} axisLine={false} width={62} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#252D42" horizontal={false} />
+                    <XAxis type="number" stroke="#515C74" fontSize={10} tickLine={false} axisLine={false} />
+                    <YAxis type="category" dataKey="tier" stroke="#515C74" fontSize={11} tickLine={false} axisLine={false} width={62} />
                     <Tooltip
-                      contentStyle={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', fontSize: '12px' }}
+                      contentStyle={{ backgroundColor: '#171D2E', border: '1px solid #252D42', borderRadius: '8px', fontSize: '12px' }}
                       formatter={(v: any) => [v.toLocaleString(), 'Subscribers']}
                     />
                     <Bar dataKey="count" radius={[0, 4, 4, 0]}>
                       {data.subscription_tiers.map((entry: any, i: number) => (
-                        <Cell key={i} fill={TIER_COLORS[entry.tier] ?? '#94a3b8'} />
+                        <Cell key={i} fill={TIER_COLORS[entry.tier] ?? '#9AA4B8'} />
                       ))}
                     </Bar>
                   </BarChart>
@@ -208,7 +208,7 @@ export default function SalesCommandCenter() {
                 {data.subscription_tiers.map((t: any, i: number) => (
                   <div key={i} className="flex justify-between text-xs">
                     <span className="flex items-center gap-1.5 text-slate-400">
-                      <span className="inline-block w-2 h-2 rounded-full" style={{ backgroundColor: TIER_COLORS[t.tier] ?? '#94a3b8' }} />
+                      <span className="inline-block w-2 h-2 rounded-full" style={{ backgroundColor: TIER_COLORS[t.tier] ?? '#9AA4B8' }} />
                       {t.tier}
                     </span>
                     <span className="text-slate-300 font-mono">${t.mrr.toLocaleString()}<span className="text-slate-600">/mo</span></span>
@@ -229,7 +229,7 @@ export default function SalesCommandCenter() {
         {!data || !data.contract_pipeline?.length ? (
           <Disconnected label="Pipeline data unavailable" />
         ) : (
-          <div className="grid grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             {data.contract_pipeline.map((stage: any, i: number) => {
               const pct = Math.round((stage.count / maxPipeline) * 100);
               return (
@@ -280,9 +280,9 @@ export default function SalesCommandCenter() {
                       <span
                         className="text-xs px-2 py-0.5 rounded-full border font-medium"
                         style={{
-                          color: TIER_COLORS[tx.plan] ?? '#94a3b8',
-                          borderColor: (TIER_COLORS[tx.plan] ?? '#94a3b8') + '40',
-                          backgroundColor: (TIER_COLORS[tx.plan] ?? '#94a3b8') + '12',
+                          color: TIER_COLORS[tx.plan] ?? '#9AA4B8',
+                          borderColor: (TIER_COLORS[tx.plan] ?? '#9AA4B8') + '40',
+                          backgroundColor: (TIER_COLORS[tx.plan] ?? '#9AA4B8') + '12',
                         }}
                       >
                         {tx.plan}

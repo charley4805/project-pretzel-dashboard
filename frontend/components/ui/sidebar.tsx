@@ -3,10 +3,16 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BarChart3, TrendingUp, DollarSign, Activity, BarChart2, Mail, Share2, Menu, X, Bot, Headphones, MessageSquare, Target, Settings, BookOpen, LogOut } from 'lucide-react';
+import {
+  BarChart3, TrendingUp, DollarSign, Activity, BarChart2, Mail, Share2, Menu, X, Bot,
+  Headphones, MessageSquare, Target, Settings, BookOpen, LogOut, type LucideIcon,
+} from 'lucide-react';
 import { fetchSession, logout } from '@/lib/backend';
+import { cn } from '@/lib/utils';
 
-const navItemsMain = [
+type NavItem = { label: string; href: string; icon: LucideIcon; exact?: boolean; child?: boolean; title?: string };
+
+const navItemsMain: NavItem[] = [
   { label: 'Analytics', href: '/admin/analytics', icon: BarChart3 },
   { label: 'Marketing', href: '/admin/marketing', icon: TrendingUp },
   { label: 'Sales', href: '/admin/sales', icon: DollarSign },
@@ -15,14 +21,58 @@ const navItemsMain = [
   { label: 'Social', href: '/admin/social', icon: Share2 },
 ];
 
-const navItemsAgents = [
-  { label: 'Agents', href: '/admin/agents', icon: Bot, section: true },
-  { label: '   Support', href: '/admin/agents/support', icon: Headphones },
-  { label: '   Social', href: '/admin/agents/social', icon: MessageSquare },
-  { label: '   Leads', href: '/admin/agents/leads', icon: Target },
-  { label: '   Settings', href: '/admin/agents/settings', icon: Settings },
-  { label: '   Vault', href: '/admin/agents/vault', icon: BookOpen },
+const navItemsAgents: NavItem[] = [
+  { label: 'Agents', href: '/admin/agents', icon: Bot, exact: true },
+  { label: 'Support', href: '/admin/agents/support', title: 'Support agent', icon: Headphones, child: true },
+  { label: 'Social', href: '/admin/agents/social', title: 'Social agent', icon: MessageSquare, child: true },
+  { label: 'Leads', href: '/admin/agents/leads', title: 'Lead generation', icon: Target, child: true },
+  { label: 'Settings', href: '/admin/agents/settings', title: 'Agent settings', icon: Settings, child: true },
+  { label: 'Vault', href: '/admin/agents/vault', title: 'Knowledge vault', icon: BookOpen, child: true },
 ];
+
+const allItems = [...navItemsMain, ...navItemsAgents];
+
+function isActive(pathname: string, item: NavItem) {
+  return item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(item.href + '/');
+}
+
+function Logo() {
+  return (
+    <div className="flex items-center gap-2.5 min-w-0">
+      <span
+        aria-hidden
+        className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-accent-400/15 font-serif text-lg font-bold text-accent-400"
+      >
+        P
+      </span>
+      <div className="min-w-0">
+        <p className="truncate text-sm font-semibold leading-tight tracking-tight text-ink-50">Project Pretzel</p>
+        <p className="text-[10px] font-medium uppercase tracking-widest text-accent-400">Command Center</p>
+      </div>
+    </div>
+  );
+}
+
+function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
+  const active = isActive(pathname, item);
+  const Icon = item.icon;
+  return (
+    <Link
+      href={item.href}
+      aria-current={active ? 'page' : undefined}
+      className={cn(
+        'group flex min-h-[44px] items-center gap-3 rounded-lg border px-3 text-sm font-medium md:min-h-[40px]',
+        active
+          ? 'border-accent-400/25 bg-accent-400/10 text-accent-300'
+          : 'border-transparent text-ink-300 hover:bg-ink-800 hover:text-ink-50',
+      )}
+    >
+      <Icon size={16} className={cn('shrink-0', active ? 'text-accent-400' : 'text-ink-500 group-hover:text-ink-300')} />
+      <span className="truncate">{item.label}</span>
+      {active && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent-400" />}
+    </Link>
+  );
+}
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -37,163 +87,103 @@ export function Sidebar() {
     setMobileOpen(false);
   }, [pathname]);
 
+  // Lock page scroll while the drawer is open on mobile.
+  useEffect(() => {
+    document.body.style.overflow = mobileOpen ? 'hidden' : '';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [mobileOpen]);
+
+  const current = allItems.find((i) => isActive(pathname, i));
+  const currentLabel = current ? current.title ?? current.label : 'Dashboard';
+
   return (
     <>
-      {/* Mobile hamburger button */}
-      <button
-        onClick={() => setMobileOpen(true)}
-        className="fixed top-4 left-4 z-50 p-2 rounded-lg md:hidden"
-        style={{ backgroundColor: '#452103', border: '1px solid #5a2d04' }}
-        aria-label="Open navigation"
+      {/* Mobile top bar */}
+      <header
+        className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-ink-800 bg-ink-950/90 px-3 backdrop-blur md:hidden"
+        style={{ paddingTop: 'env(safe-area-inset-top)' }}
       >
-        <Menu size={18} style={{ color: '#FFC857' }} />
-      </button>
+        <button
+          onClick={() => setMobileOpen(true)}
+          className="grid h-11 w-11 place-items-center rounded-lg text-ink-200 hover:bg-ink-800"
+          aria-label="Open navigation"
+          aria-expanded={mobileOpen}
+        >
+          <Menu size={20} />
+        </button>
+        <span aria-hidden className="grid h-7 w-7 place-items-center rounded-md bg-accent-400/15 font-serif text-sm font-bold text-accent-400">
+          P
+        </span>
+        <p className="truncate text-sm font-semibold text-ink-50">{currentLabel}</p>
+      </header>
 
       {/* Backdrop */}
       {mobileOpen && (
-        <div
-          className="fixed inset-0 z-30 bg-black/60 md:hidden"
-          onClick={() => setMobileOpen(false)}
-        />
+        <div className="fixed inset-0 z-40 bg-black/60 md:hidden" onClick={() => setMobileOpen(false)} aria-hidden />
       )}
 
-      {/* Sidebar */}
+      {/* Sidebar / drawer */}
       <aside
-        className={`
-          fixed inset-y-0 left-0 z-40 w-56 flex flex-col
-          transform transition-transform duration-300 ease-in-out
-          md:translate-x-0
-          ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}
-        `}
-        style={{ backgroundColor: '#452103', borderRight: '1px solid #5a2d04' }}
+        className={cn(
+          'fixed inset-y-0 left-0 z-50 flex w-[17rem] max-w-[85vw] flex-col border-r border-ink-800 bg-ink-900',
+          'transform transition-transform duration-300 ease-in-out md:w-60 md:translate-x-0',
+          mobileOpen ? 'translate-x-0' : '-translate-x-full',
+        )}
+        aria-label="Main navigation"
       >
-        {/* Header */}
-        <div
-          className="px-5 py-5 flex items-center justify-between"
-          style={{ borderBottom: '1px solid #5a2d04' }}
-        >
-          <div className="flex items-center gap-2.5">
-            <svg width="32" height="32" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-label="Project Pretzel">
-              <rect width="64" height="64" rx="12" fill="rgba(255,200,87,0.15)"/>
-              <text x="32" y="44" fontFamily="serif" fontSize="36" fontWeight="bold" fill="#FFC857" textAnchor="middle">P</text>
-            </svg>
-            <div>
-              <p className="text-sm font-semibold text-white tracking-tight leading-tight">Project Pretzel</p>
-              <p className="text-[10px] tracking-widest uppercase font-medium" style={{ color: '#FFC857' }}>
-                Command Center
-              </p>
-            </div>
-          </div>
+        <div className="flex items-center justify-between border-b border-ink-800 px-4 py-4">
+          <Logo />
           <button
             onClick={() => setMobileOpen(false)}
-            className="md:hidden p-1 rounded"
-            style={{ color: '#FFC857' }}
+            className="grid h-11 w-11 place-items-center rounded-lg text-ink-300 hover:bg-ink-800 md:hidden"
             aria-label="Close navigation"
           >
-            <X size={16} />
+            <X size={18} />
           </button>
         </div>
 
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {/* Business Operations */}
-          <p className="text-[9px] uppercase tracking-widest font-semibold px-3 py-1 mb-1" style={{ color: '#B8946E' }}>
-            Business
-          </p>
-          {navItemsMain.map(({ label, href, icon: Icon }) => {
-            const isActive = pathname === href || (pathname.startsWith(href) && href !== '/admin/analytics' ? false : pathname === href);
-            const isCurrentSection = pathname.startsWith(href);
-            return (
-              <Link
-                key={href}
-                href={href}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150`}
-                style={{
-                  backgroundColor: isCurrentSection ? 'rgba(255,200,87,0.15)' : 'transparent',
-                  color: isCurrentSection ? '#FFC857' : '#E8D5B7',
-                  border: isCurrentSection ? '1px solid rgba(255,200,87,0.25)' : '1px solid transparent',
-                }}
-              >
-                <Icon
-                  size={15}
-                  style={{ color: isCurrentSection ? '#FFC857' : '#B8946E' }}
-                />
-                {label}
-                {isCurrentSection && (
-                  <span className="ml-auto h-1.5 w-1.5 rounded-full" style={{ backgroundColor: '#FFC857' }} />
-                )}
-              </Link>
-            );
-          })}
+        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+          <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-widest text-ink-500">Business</p>
+          {navItemsMain.map((item) => (
+            <NavLink key={item.href} item={item} pathname={pathname} />
+          ))}
 
-          {/* Divider */}
-          <div className="my-3 h-px" style={{ backgroundColor: '#5a2d04' }} />
+          <div className="!my-4 h-px bg-ink-800" />
 
-          {/* Agent Operations */}
-          <p className="text-[9px] uppercase tracking-widest font-semibold px-3 py-1 mb-1" style={{ color: '#B8946E' }}>
-            Agent Operations
-          </p>
-          {navItemsAgents.map(({ label, href, icon: Icon }) => {
-            const isActive = pathname === href;
-            const isCurrentSection = pathname.startsWith(href) && href !== '/admin/agents'
-              ? true
-              : pathname === href;
-            return (
-              <Link
-                key={href}
-                href={href}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150`}
-                style={{
-                  backgroundColor: isCurrentSection ? 'rgba(23,126,137,0.15)' : 'transparent',
-                  color: isCurrentSection ? '#177E89' : '#E8D5B7',
-                  border: isCurrentSection ? '1px solid rgba(23,126,137,0.25)' : '1px solid transparent',
-                }}
-              >
-                <Icon
-                  size={15}
-                  style={{ color: isCurrentSection ? '#177E89' : '#B8946E' }}
-                />
-                {label}
-                {isCurrentSection && (
-                  <span className="ml-auto h-1.5 w-1.5 rounded-full" style={{ backgroundColor: '#177E89' }} />
-                )}
-              </Link>
-            );
-          })}
+          <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-widest text-ink-500">Agent operations</p>
+          {navItemsAgents.map((item) => (
+            <NavLink key={item.href} item={item} pathname={pathname} />
+          ))}
         </nav>
 
-        {/* Footer */}
-        <div
-          className="px-4 pb-5 pt-4 space-y-2"
-          style={{ borderTop: '1px solid #5a2d04' }}
-        >
-          <p className="text-[9px] uppercase tracking-widest font-semibold mb-2" style={{ color: '#B8946E' }}>
-            Live Sources
-          </p>
+        <div className="space-y-2 border-t border-ink-800 px-4 pb-5 pt-4" style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}>
+          <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-ink-500">Live sources</p>
           <div className="flex items-center gap-2">
-            <div className="h-1.5 w-1.5 rounded-full animate-pulse" style={{ backgroundColor: '#FFC857' }} />
-            <span className="text-[11px]" style={{ color: '#E8D5B7' }}>Pretzel.io</span>
-            <span className="ml-auto text-[10px]" style={{ color: '#B8946E' }}>FastAPI</span>
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-coral-400" />
+            <span className="text-xs text-ink-300">Pretzel.io</span>
+            <span className="ml-auto text-[11px] text-ink-500">FastAPI</span>
           </div>
           <div className="flex items-center gap-2">
-            <div className="h-1.5 w-1.5 rounded-full animate-pulse" style={{ backgroundColor: '#177E89' }} />
-            <span className="text-[11px]" style={{ color: '#E8D5B7' }}>PretzelKnot</span>
-            <span className="ml-auto text-[10px]" style={{ color: '#B8946E' }}>.NET</span>
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand-400" />
+            <span className="text-xs text-ink-300">PretzelKnot</span>
+            <span className="ml-auto text-[11px] text-ink-500">.NET</span>
           </div>
-          <div className="flex items-center gap-2 mt-1">
-            <Activity size={10} style={{ color: '#177E89' }} />
-            <span className="text-[10px] font-medium" style={{ color: '#177E89' }}>All systems operational</span>
+          <div className="mt-1 flex items-center gap-2 text-brand-400">
+            <Activity size={11} />
+            <span className="text-[11px] font-medium">All systems operational</span>
           </div>
-          <div className="mt-3 pt-3 flex items-center gap-2" style={{ borderTop: '1px solid #5a2d04' }}>
-            <span className="text-[11px] truncate" style={{ color: '#E8D5B7' }} title={adminEmail ?? undefined} data-testid="admin-email">
+          <div className="mt-3 flex items-center gap-2 border-t border-ink-800 pt-3">
+            <span className="min-w-0 truncate text-xs text-ink-300" title={adminEmail ?? undefined} data-testid="admin-email">
               {adminEmail ?? 'Signed in'}
             </span>
             <button
               onClick={() => logout()}
-              className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] hover:bg-black/20"
-              style={{ color: '#FFC857' }}
+              className="ml-auto inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-accent-400 hover:bg-ink-800"
               data-testid="sign-out"
             >
-              <LogOut size={12} /> Sign out
+              <LogOut size={13} /> Sign out
             </button>
           </div>
         </div>

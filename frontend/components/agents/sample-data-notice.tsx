@@ -9,9 +9,9 @@ export function SampleDataNotice({ what, offline = false }: { what: string; offl
   return (
     <div
       role="status"
-      className="flex items-center gap-2 px-6 py-2 text-xs font-medium shrink-0 border-b border-amber-300 bg-amber-100 text-amber-900"
+      className="flex items-center gap-2 px-4 md:px-6 py-2 text-xs font-medium shrink-0 border-b border-amber-400/20 bg-amber-400/10 text-amber-200"
     >
-      <FlaskConical size={13} className="shrink-0 text-amber-700" />
+      <FlaskConical size={13} className="shrink-0 text-amber-400" />
       {offline
         ? `Backend unreachable: showing sample ${what}.`
         : `Sample ${what}: no live source is connected yet. These are seeded examples and reset on every deploy.`}

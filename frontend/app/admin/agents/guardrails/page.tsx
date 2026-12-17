@@ -12,19 +12,19 @@ type Severity = 'critical' | 'high' | 'medium'
 type GuardrailAgent = 'all' | 'support' | 'social' | 'leads'
 
 const severityConfig: Record<Severity, { color: string; bg: string; icon: typeof AlertTriangle }> = {
-  critical: { color: '#fb923c', bg: 'rgba(252,129,74,0.12)', icon: AlertCircle },
-  high: { color: '#fbbf24', bg: 'rgba(255,200,87,0.12)', icon: AlertTriangle },
+  critical: { color: '#FC814A', bg: 'rgba(252,129,74,0.12)', icon: AlertCircle },
+  high: { color: '#FFC857', bg: 'rgba(255,200,87,0.12)', icon: AlertTriangle },
   medium: { color: '#34d399', bg: 'rgba(23,126,137,0.12)', icon: Shield },
 }
 
 const categoryColors: Record<string, { color: string; bg: string }> = {
-  Privacy: { color: '#8b5cf6', bg: 'rgba(139,92,246,0.12)' },
-  Escalation: { color: '#fbbf24', bg: 'rgba(255,200,87,0.12)' },
+  Privacy: { color: '#A7ACF7', bg: 'rgba(139,92,246,0.12)' },
+  Escalation: { color: '#FFC857', bg: 'rgba(255,200,87,0.12)' },
   Content: { color: '#34d399', bg: 'rgba(23,126,137,0.12)' },
-  Brand: { color: '#fb923c', bg: 'rgba(252,129,74,0.12)' },
+  Brand: { color: '#FC814A', bg: 'rgba(252,129,74,0.12)' },
   Compliance: { color: '#10b981', bg: 'rgba(16,185,129,0.12)' },
   Quality: { color: '#06b6d4', bg: 'rgba(6,182,212,0.12)' },
-  Performance: { color: '#94a3b8', bg: 'rgba(148,163,184,0.12)' },
+  Performance: { color: '#9AA4B8', bg: 'rgba(148,163,184,0.12)' },
 }
 
 const agentOptions: { value: GuardrailAgent; label: string; icon: typeof MessageSquare }[] = [
@@ -62,10 +62,10 @@ const triggerLog = [
 
 function getAgentBadge(type: string) {
   switch (type) {
-    case 'support': return { text: 'Support', color: '#3b82f6', bg: 'rgba(59,130,246,0.12)' }
-    case 'social': return { text: 'Social', color: '#8b5cf6', bg: 'rgba(139,92,246,0.12)' }
-    case 'leads': return { text: 'Leads', color: '#fbbf24', bg: 'rgba(255,200,87,0.12)' }
-    default: return { text: 'All', color: '#94a3b8', bg: 'rgba(148,163,184,0.12)' }
+    case 'support': return { text: 'Support', color: '#6F72E8', bg: 'rgba(59,130,246,0.12)' }
+    case 'social': return { text: 'Social', color: '#A7ACF7', bg: 'rgba(139,92,246,0.12)' }
+    case 'leads': return { text: 'Leads', color: '#FFC857', bg: 'rgba(255,200,87,0.12)' }
+    default: return { text: 'All', color: '#9AA4B8', bg: 'rgba(148,163,184,0.12)' }
   }
 }
 
@@ -125,7 +125,7 @@ export default function Guardrails() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="p-4 md:p-8 space-y-4">
       {/* Agent Filter Tabs */}
       <div className="flex items-center gap-1.5">
         {agentOptions.map((opt) => (
@@ -135,7 +135,7 @@ export default function Guardrails() {
             className="flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold transition-all"
             style={{
               background: activeFilter === opt.value ? 'rgba(255,200,87,0.1)' : 'transparent',
-              color: activeFilter === opt.value ? '#FFC857' : '#64748b',
+              color: activeFilter === opt.value ? '#FFC857' : '#7C88A0',
               border: activeFilter === opt.value ? '1px solid rgba(255,200,87,0.25)' : '1px solid transparent',
             }}
           >
@@ -146,12 +146,12 @@ export default function Guardrails() {
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
-          { label: 'Total Guardrails', value: stats.total, icon: Shield, color: '#fbbf24' },
+          { label: 'Total Guardrails', value: stats.total, icon: Shield, color: '#FFC857' },
           { label: 'Active', value: stats.active, icon: CheckCircle, color: '#34d399' },
-          { label: 'Critical', value: stats.critical, icon: AlertCircle, color: '#fb923c' },
-          { label: 'Warning', value: stats.warning, icon: AlertTriangle, color: '#fbbf24' },
+          { label: 'Critical', value: stats.critical, icon: AlertCircle, color: '#FC814A' },
+          { label: 'Warning', value: stats.warning, icon: AlertTriangle, color: '#FFC857' },
         ].map((stat, i) => (
           <motion.div
             key={stat.label}
@@ -161,7 +161,7 @@ export default function Guardrails() {
             className="metric-card"
           >
             <div className="flex items-center justify-between mb-1">
-              <span className="text-[11px] font-medium" style={{ color: '#94a3b8' }}>{stat.label}</span>
+              <span className="text-[11px] font-medium" style={{ color: '#9AA4B8' }}>{stat.label}</span>
               <stat.icon size={16} style={{ color: stat.color }} />
             </div>
             <div className="text-xl font-bold text-white">{stat.value}</div>
@@ -172,7 +172,7 @@ export default function Guardrails() {
       {/* Search + Add */}
       <div className="flex items-center gap-2">
         <div className="relative flex-1 max-w-sm">
-          <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: '#94a3b8' }} />
+          <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: '#9AA4B8' }} />
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search guardrails..." className="input-dark pl-8" />
         </div>
         <button onClick={() => setShowAddModal(true)} className="btn-primary text-xs"><Plus size={12} /> New Guardrail</button>
@@ -185,7 +185,7 @@ export default function Guardrails() {
             const sev = severityConfig[g.severity as Severity]
             const SevIcon = sev.icon
             const isEditing = editingId === g.id
-            const cat = categoryColors[g.category] || { color: '#94a3b8', bg: 'rgba(148,163,184,0.12)' }
+            const cat = categoryColors[g.category] || { color: '#9AA4B8', bg: 'rgba(148,163,184,0.12)' }
             const agentBadge = getAgentBadge(g.agent)
 
             return (
@@ -217,15 +217,15 @@ export default function Guardrails() {
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded" style={{ background: sev.bg, color: sev.color, border: `1px solid ${sev.color}33` }}>{g.severity.toUpperCase()}</span>
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded" style={{ background: cat.bg, color: cat.color, border: `1px solid ${cat.color}33` }}>{g.category}</span>
                       </div>
-                      <p className="text-xs" style={{ color: '#94a3b8' }}>{g.description}</p>
+                      <p className="text-xs" style={{ color: '#9AA4B8' }}>{g.description}</p>
                       <div className="flex items-center gap-2 mt-1.5">
                         <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded" style={{ background: agentBadge.bg, color: agentBadge.color, border: `1px solid ${agentBadge.color}33` }}>{agentBadge.text}</span>
-                        <span className="text-[10px]" style={{ color: '#94a3b8' }}>Triggered 12 times today</span>
+                        <span className="text-[10px]" style={{ color: '#9AA4B8' }}>Triggered 12 times today</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <button onClick={() => toggleStatus(g.id)} className="text-[10px] font-semibold px-2 py-1 rounded transition-colors" style={{ background: g.status === 'active' ? 'rgba(23,126,137,0.15)' : 'rgba(148,163,184,0.1)', color: g.status === 'active' ? '#177E89' : '#64748b', border: g.status === 'active' ? '1px solid rgba(23,126,137,0.25)' : '1px solid rgba(148,163,184,0.15)' }}>{g.status === 'active' ? 'Active' : 'Paused'}</button>
-                      <button onClick={() => setEditingId(g.id)} className="p-1 transition-colors" style={{ color: '#94a3b8' }}><Edit2 size={13} /></button>
+                      <button onClick={() => toggleStatus(g.id)} className="text-[10px] font-semibold px-2 py-1 rounded transition-colors" style={{ background: g.status === 'active' ? 'rgba(23,126,137,0.15)' : 'rgba(148,163,184,0.1)', color: g.status === 'active' ? '#34BAC4' : '#7C88A0', border: g.status === 'active' ? '1px solid rgba(23,126,137,0.25)' : '1px solid rgba(148,163,184,0.15)' }}>{g.status === 'active' ? 'Active' : 'Paused'}</button>
+                      <button onClick={() => setEditingId(g.id)} className="p-1 transition-colors" style={{ color: '#9AA4B8' }}><Edit2 size={13} /></button>
                     </div>
                   </div>
                 )}
@@ -241,7 +241,7 @@ export default function Guardrails() {
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
-              <tr style={{ borderBottom: '1px solid #452103', color: '#94a3b8' }}>
+              <tr style={{ borderBottom: '1px solid #171D2E', color: '#9AA4B8' }}>
                 <th className="pb-2 font-medium text-left">Time</th>
                 <th className="pb-2 font-medium text-left">Guardrail</th>
                 <th className="pb-2 font-medium text-left">Agent</th>
@@ -251,17 +251,17 @@ export default function Guardrails() {
             </thead>
             <tbody>
               {triggerLog.map((log) => (
-                <tr key={log.id} className="hover:bg-slate-900/40/[0.02] transition-colors" style={{ borderBottom: '1px solid #452103' }}>
-                  <td className="py-2" style={{ color: '#94a3b8' }}>{log.time}</td>
+                <tr key={log.id} className="hover:bg-slate-900/40/[0.02] transition-colors" style={{ borderBottom: '1px solid #171D2E' }}>
+                  <td className="py-2" style={{ color: '#9AA4B8' }}>{log.time}</td>
                   <td className="py-2 text-white">{log.guardrail}</td>
                   <td className="py-2">
                     <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded" style={{
                       background: log.agent.includes('Support') ? 'rgba(59,130,246,0.12)' : log.agent.includes('Social') ? 'rgba(139,92,246,0.12)' : log.agent.includes('Lead') ? 'rgba(255,200,87,0.12)' : 'rgba(148,163,184,0.1)',
-                      color: log.agent.includes('Support') ? '#3b82f6' : log.agent.includes('Social') ? '#8b5cf6' : log.agent.includes('Lead') ? '#FFC857' : '#94a3b8',
+                      color: log.agent.includes('Support') ? '#6F72E8' : log.agent.includes('Social') ? '#A7ACF7' : log.agent.includes('Lead') ? '#FFC857' : '#9AA4B8',
                       border: `1px solid ${log.agent.includes('Support') ? 'rgba(59,130,246,0.2)' : log.agent.includes('Social') ? 'rgba(139,92,246,0.2)' : log.agent.includes('Lead') ? 'rgba(255,200,87,0.2)' : 'rgba(148,163,184,0.15)'}`,
                     }}>{log.agent}</span>
                   </td>
-                  <td className="py-2" style={{ color: '#94a3b8' }}>{log.context}</td>
+                  <td className="py-2" style={{ color: '#9AA4B8' }}>{log.context}</td>
                   <td className="py-2" style={{ color: '#34d399' }}>{log.action}</td>
                 </tr>
               ))}
@@ -274,28 +274,28 @@ export default function Guardrails() {
       <AnimatePresence>
         {showAddModal && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }} onClick={() => setShowAddModal(false)}>
-            <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} transition={{ duration: 0.2 }} className="card-dark w-full max-w-md p-5" style={{ background: '#452103' }} onClick={(e) => e.stopPropagation()}>
+            <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} transition={{ duration: 0.2 }} className="card-dark w-full max-w-md p-5" style={{ background: '#171D2E' }} onClick={(e) => e.stopPropagation()}>
               <h3 className="text-base font-bold text-white mb-3">New Guardrail</h3>
               <div className="space-y-2.5">
                 <div>
-                  <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#94a3b8' }}>Name</label>
+                  <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#9AA4B8' }}>Name</label>
                   <input value={newGuardrail.name} onChange={(e) => setNewGuardrail({ ...newGuardrail, name: e.target.value })} placeholder="e.g., No Pricing in DMs" className="input-dark" />
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#94a3b8' }}>Description</label>
+                  <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#9AA4B8' }}>Description</label>
                   <textarea value={newGuardrail.description} onChange={(e) => setNewGuardrail({ ...newGuardrail, description: e.target.value })} placeholder="What should this guardrail prevent?" rows={2} className="textarea-dark" />
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   <div>
-                    <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#94a3b8' }}>Severity</label>
+                    <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#9AA4B8' }}>Severity</label>
                     <select value={newGuardrail.severity} onChange={(e) => setNewGuardrail({ ...newGuardrail, severity: e.target.value as Severity })} className="select-dark"><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option></select>
                   </div>
                   <div>
-                    <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#94a3b8' }}>Category</label>
+                    <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#9AA4B8' }}>Category</label>
                     <select value={newGuardrail.category} onChange={(e) => setNewGuardrail({ ...newGuardrail, category: e.target.value })} className="select-dark">{Object.keys(categoryColors).map(c => <option key={c} value={c}>{c}</option>)}</select>
                   </div>
                   <div>
-                    <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#94a3b8' }}>Applies To</label>
+                    <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#9AA4B8' }}>Applies To</label>
                     <select value={newGuardrail.agent} onChange={(e) => setNewGuardrail({ ...newGuardrail, agent: e.target.value as GuardrailAgent })} className="select-dark"><option value="all">All</option><option value="support">Support</option><option value="social">Social</option><option value="leads">Leads</option></select>
                   </div>
                 </div>

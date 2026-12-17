@@ -85,7 +85,7 @@ export default function MarketingCommandCenter() {
     <div className="min-h-screen text-white p-4 md:p-6 font-sans">
 
       {/* HEADER */}
-      <div className="flex justify-between items-start mb-8">
+      <div className="flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-start mb-8">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Megaphone size={20} className="text-amber-500" />
@@ -97,7 +97,7 @@ export default function MarketingCommandCenter() {
         </div>
         <button
           onClick={fetchData}
-          className="flex items-center gap-2 bg-amber-600 hover:bg-amber-500 text-white rounded-lg px-4 py-1.5 text-sm font-medium"
+          className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg px-4 h-10 text-sm font-medium self-start"
         >
           <RefreshCw size={13} /> Refresh
         </button>
@@ -184,11 +184,11 @@ export default function MarketingCommandCenter() {
                       paddingAngle={3}
                     >
                       {data.acquisition_sources.map((entry: any, i: number) => (
-                        <Cell key={i} fill={entry.color ?? '#64748b'} />
+                        <Cell key={i} fill={entry.color ?? '#7C88A0'} />
                       ))}
                     </Pie>
                     <Tooltip
-                      contentStyle={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', fontSize: '12px' }}
+                      contentStyle={{ backgroundColor: '#171D2E', border: '1px solid #252D42', borderRadius: '8px', fontSize: '12px' }}
                       formatter={(v: any, name: any) => [`${v}%`, name]}
                     />
                   </PieChart>
@@ -197,7 +197,7 @@ export default function MarketingCommandCenter() {
               <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 mt-2">
                 {data.acquisition_sources.map((s: any, i: number) => (
                   <div key={i} className="flex items-center gap-2 text-xs text-slate-400">
-                    <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: s.color ?? '#64748b' }} />
+                    <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: s.color ?? '#7C88A0' }} />
                     <span>{s.source} <span className="text-slate-600">({s.value}%)</span></span>
                   </div>
                 ))}
@@ -225,16 +225,16 @@ export default function MarketingCommandCenter() {
             <div className="h-56">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={data.weekly_signups} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-                  <XAxis dataKey="day" stroke="#475569" fontSize={11} tickLine={false} axisLine={false} />
-                  <YAxis stroke="#475569" fontSize={11} tickLine={false} axisLine={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#252D42" vertical={false} />
+                  <XAxis dataKey="day" stroke="#515C74" fontSize={11} tickLine={false} axisLine={false} />
+                  <YAxis stroke="#515C74" fontSize={11} tickLine={false} axisLine={false} />
                   <Tooltip
-                    contentStyle={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', fontSize: '12px' }}
+                    contentStyle={{ backgroundColor: '#171D2E', border: '1px solid #252D42', borderRadius: '8px', fontSize: '12px' }}
                   />
-                  <Line type="monotone" dataKey="signups" stroke="#f59e0b" strokeWidth={2} dot={false} name="Pretzel.io" />
+                  <Line type="monotone" dataKey="signups" stroke="#F5A524" strokeWidth={2} dot={false} name="Pretzel.io" />
                   {/* Knot signups are hardcoded to 0 by the API until it's wired; don't draw a fake flat line. */}
                   {hasSeries(data.weekly_signups, 'knot') && (
-                    <Line type="monotone" dataKey="knot" stroke="#60a5fa" strokeWidth={2} dot={false} name="PretzelKnot" />
+                    <Line type="monotone" dataKey="knot" stroke="#8B90F1" strokeWidth={2} dot={false} name="PretzelKnot" />
                   )}
                 </LineChart>
               </ResponsiveContainer>
