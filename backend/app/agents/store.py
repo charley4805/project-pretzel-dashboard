@@ -248,21 +248,16 @@ def _q(aid: str, category: str, title: str, question: str, tags: List[str], draf
 
 # Bump when the seed drafts change: vault_state.load() then refreshes any seed
 # article nobody has edited yet (an edited article is never overwritten).
-SEED_REV = 2
+SEED_REV = 3
 
 # The drafts below were written from what Pretzel.io's code and the PretzelKnot
 # site actually do (see each article's sources), not invented. They are still
 # unconfirmed: the agent ignores them until a person confirms each one, and a
 # draft that still holds a "[DECIDE: ...]" placeholder cannot be confirmed.
-_PRICING_GAPS = (
-    "The pricing page and the limits the app enforces disagree:\n"
-    "• Lite: site says \"limited AI\"; the app gives Lite no AI at all.\n"
-    "• Base Pass: site says unlimited team members; the app allows 5.\n"
-    "• Power Pass: site says 1 project; the app allows unlimited projects.\n"
-    "• Base Pro: site says unlimited team members; the app allows 5 (and 100 AI messages a month).\n"
-    "• Power Pro: site says unlimited projects; the app allows 15.\n"
-    "• Group Power: site says unlimited projects; the app allows 45.\n"
-    "Fix whichever side is wrong before confirming limits, or a customer will be told one thing and blocked by the other."
+_PLAN_LIMITS_NOTE = (
+    "The plan limits in this answer were settled on Dec 17, 2026: the app now enforces what the pricing page sells "
+    "(project-pretzel#267, PretzelKnot#171). Confirm only once both are deployed, or a customer will be told a "
+    "limit the live app still blocks."
 )
 
 VAULT: List[Dict[str, Any]] = [
@@ -282,16 +277,18 @@ VAULT: List[Dict[str, Any]] = [
     _q("kv-8", "support", "Plans, billing cycle & upgrades",
        "Which plans exist and what do they cost? When does the billing cycle reset, and how is an upgrade mid-cycle charged?",
        ["billing", "plan", "pricing", "upgrade", "invoice"],
-       "• Lite Renovation: free, no card needed. 1 project, 2 team members.\n"
-       "• Base Pass: $4.99 for 3 months, 1 project. Power Pass: $9.99 for 6 months. "
-       "A Project Extension ($3.99, one-time) adds 1 month to a pass.\n"
-       "• Base Pro: $14.99/month, 5 projects. Power Pro: $20.99/month.\n"
-       "• Group Base: $49.99/month, 5 managers, 15 projects. Group Power: $64.99/month, 15 managers.\n"
+       "• Lite Renovation: free, no card needed. 1 project, 2 team members. No AI assistant.\n"
+       "• Base Pass: $4.99 for 3 months. 1 project, unlimited team members, no AI assistant.\n"
+       "• Power Pass: $9.99 for 6 months. Unlimited projects and team members, AI assistant (500 messages a month).\n"
+       "  A Project Extension ($3.99, one-time) adds 1 month to a pass.\n"
+       "• Base Pro: $14.99/month. 5 active projects, unlimited team members, AI assistant (100 messages a month).\n"
+       "• Power Pro: $20.99/month. Unlimited projects and team members, AI assistant (500 messages a month).\n"
+       "• Group Base: $49.99/month. 5 managers, 15 active projects. Group Power: $64.99/month. 15 managers, unlimited projects. Both include the AI assistant (500 messages a month).\n"
+       "• Extra AI usage: AI Credit Packs, custom pricing.\n"
        "• Pro and Group plans start with a 14-day free trial (one per email address). Projects stay after the trial ends.\n"
-       "• Team-member, project and AI limits per plan: [DECIDE: the pricing page and the app disagree, see the notes]\n"
        "Monthly plans renew automatically until cancelled. Plans are bought and changed on PretzelKnot under "
        "Account Settings → Billing. Changing plan mid-cycle: [DECIDE: prorated or charged from the next cycle?]",
-       _PRICING_GAPS + "\n\nProration is not decided in code: plan changes go through the Stripe billing portal, so it "
+       _PLAN_LIMITS_NOTE + "\n\nProration is not decided in code: plan changes go through the Stripe billing portal, so it "
        "follows the portal settings in your Stripe dashboard. Also check that the Stripe price IDs in production match "
        "these prices (appsettings.json only has placeholders).",
        ["pretzelknot: frontend/src/app/pricing/page.tsx",
