@@ -10,3 +10,8 @@ os.environ.update(
     AUTH_SECRET="s" * 40,
     AUTH_COOKIE_SECURE="false",  # TestClient talks plain http
 )
+
+# Background loops off: tests drive ticks themselves.
+os.environ["SOCIAL_AUTOPILOT_LOOP"] = "false"
+os.environ["ORCHESTRATOR_LOOP"] = "false"
+os.environ.pop("ORCHESTRATOR_STATE_PATH", None)

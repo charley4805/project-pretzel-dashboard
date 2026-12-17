@@ -22,6 +22,7 @@ import {
 } from '@/lib/mockData';
 import { fetchAgentsOverview, type AgentsOverview } from '@/lib/api';
 import { RuntimeBadge } from '@/components/agents/runtime-badge';
+import { GoalSummaryCard } from '@/components/agents/goal-summary-card';
 
 /* --- Animation Variants --- */
 const cardStagger = {
@@ -185,6 +186,8 @@ export default function Overview() {
         <RuntimeBadge />
         {!isLive && <span className="text-[11px] text-slate-500">Showing sample data until the backend responds</span>}
       </div>
+
+      <GoalSummaryCard />
 
       {/* --- KPI Cards Row --- */}
       <motion.div

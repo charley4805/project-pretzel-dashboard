@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BarChart3, TrendingUp, DollarSign, Activity, BarChart2, Mail, Share2, Menu, X, Bot, Headphones, MessageSquare, Target, Settings, BookOpen, LogOut } from 'lucide-react';
+import { BarChart3, TrendingUp, DollarSign, Activity, BarChart2, Mail, Share2, Menu, X, Bot, Headphones, MessageSquare, Target, Settings, BookOpen, LogOut, Gauge } from 'lucide-react';
 import { fetchSession, logout } from '@/lib/backend';
 
 const navItemsMain = [
@@ -17,6 +17,7 @@ const navItemsMain = [
 
 const navItemsAgents = [
   { label: 'Agents', href: '/admin/agents', icon: Bot, section: true },
+  { label: '   Orchestrator', href: '/admin/agents/orchestrator', icon: Gauge },
   { label: '   Support', href: '/admin/agents/support', icon: Headphones },
   { label: '   Social', href: '/admin/agents/social', icon: MessageSquare },
   { label: '   Leads', href: '/admin/agents/leads', icon: Target },
