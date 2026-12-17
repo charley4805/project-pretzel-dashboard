@@ -49,7 +49,8 @@ app.include_router(hooks.router, prefix="/api/hooks", tags=["Webhooks"])
 
 @app.on_event("startup")
 async def _start_social_autopilot():
-    from app.agents import social_ops
+    from app.agents import social_ops, vault_state
+    vault_state.load()  # confirmed knowledge-vault answers survive redeploys
     social_ops.restore()  # drafts and scheduled posts survive redeploys (Railway volume)
     social_ops.start_loop()
 

@@ -130,6 +130,10 @@ export interface SupportReplyResult extends GenerationMeta {
   sentiment: string | null;
   suggestedStatus: string | null;
   sources: string[];
+  /** Vault questions that match this ticket but nobody has confirmed yet (not used in the reply). */
+  unconfirmedTopics?: { id: string; title: string }[];
+  /** Facts the agent needed that the vault doesn't have, phrased as questions for the owner. */
+  knowledgeGaps?: string[];
   sentMessage: Record<string, unknown> | null;
 }
 
@@ -167,9 +171,48 @@ export const fetchRuntimeStatus = () => request<RuntimeStatus>('/runtime');
 export const fetchAgentsOverview = () => request<AgentsOverview>('/overview');
 export const fetchAgentsByType = (type: string) => request<AgentRecord[]>(`/${type}`);
 export const fetchSupportConversations = () => request<unknown[]>('/support/conversations');
+
+/** Where the support console's tickets come from (live Gmail or seeded samples). */
+export interface SupportSource {
+  source: 'gmail' | 'sample';
+  configured: boolean;
+  connected: boolean;
+  account: string | null;
+  query: string | null;
+  lastSyncAt: string | null;
+  lastError: string | null;
+  canSend: boolean | null; // null = not known until Google reports the token's scopes
+  threadCount: number;
+}
+export const fetchSupportSource = () => request<SupportSource>('/support/source');
+export const syncSupportInbox = () => post<SupportSource>('/support/sync', {});
 export const fetchSocialCampaigns = () => request<unknown[]>('/social/campaigns');
 export const fetchLeadsPipeline = () => request<unknown[]>('/leads/pipeline');
-export const fetchKnowledgeVault = () => request<unknown[]>('/vault');
+export type VaultCategory = 'support' | 'social' | 'leadgen' | 'general';
+export type VaultStatus = 'verified' | 'needs_review';
+export interface VaultArticle {
+  id: string;
+  category: VaultCategory;
+  title: string;
+  content: string;
+  tags: string[];
+  status: VaultStatus;
+  question?: string | null;
+  updatedAt?: string | null;
+  verifiedAt?: string | null;
+  /** For the owner only: what to check or decide before confirming. Never shown to the agent. */
+  reviewNotes?: string;
+  /** Files the draft was written from. */
+  sources?: string[];
+}
+export type VaultArticleInput = Partial<Omit<VaultArticle, 'id' | 'updatedAt' | 'verifiedAt' | 'reviewNotes' | 'sources'>>;
+
+export const fetchKnowledgeVault = () => request<VaultArticle[]>('/vault');
+export const createVaultArticle = (body: VaultArticleInput & { title: string }) => post<VaultArticle>('/vault', body);
+export const updateVaultArticle = (id: string, body: VaultArticleInput) =>
+  request<VaultArticle>(`/vault/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) });
+export const deleteVaultArticle = (id: string) =>
+  request<{ deleted: string }>(`/vault/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 // ── Agent actions ───────────────────────────────────────────
 
@@ -193,6 +236,9 @@ export const requestSupportReply = (
 
 export const sendSupportMessage = (conversationId: string, content: string, agentName?: string) =>
   post<TranscriptMessage>(`/support/conversations/${encodeURIComponent(conversationId)}/messages`, { content, agentName });
+
+export const setConversationStatus = (conversationId: string, status: 'active' | 'waiting' | 'resolved' | 'escalated') =>
+  post<Record<string, unknown>>(`/support/conversations/${encodeURIComponent(conversationId)}/status`, { status });
 
 export const escalateConversation = (conversationId: string, reason?: string) =>
   post<{ status: string }>('/support/escalate', { conversation_id: conversationId, reason });

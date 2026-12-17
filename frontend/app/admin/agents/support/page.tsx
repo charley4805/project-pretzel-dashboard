@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search,
@@ -18,17 +18,26 @@ import {
   Sparkles,
   Loader2,
   ArrowLeft,
+  Mail,
+  RefreshCw,
+  Inbox,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   fetchSupportConversations,
+  fetchSupportSource,
+  syncSupportInbox,
+  setConversationStatus,
   requestSupportReply,
   sendSupportMessage,
   escalateConversation,
+  createVaultArticle,
   mergeById,
   defined,
   type SupportReplyResult,
+  type SupportSource,
 } from '@/lib/api';
+import { usePolling } from '@/lib/use-polling';
 import { SampleDataNotice, hasSampleRecords } from '@/components/agents/sample-data-notice';
 import { RuntimeBadge, SourceTag } from '@/components/agents/runtime-badge';
 import { Badge } from '@/components/ui/badge';
@@ -75,6 +84,7 @@ interface Conversation {
   ticketNumber: string;
   tags: string[];
   messages: ChatMessage[];
+  subject?: string;
 }
 
 interface SupportAgent {
@@ -188,12 +198,11 @@ const escalationTickets: EscalationTicket[] = [
 
 const cannedResponses = [
   { category: 'Greetings', items: [
-    { label: 'Welcome greeting', text: 'Hello! Welcome to NexusAI support. How can I help you today?' },
+    { label: 'Welcome greeting', text: 'Hello! Thanks for contacting Project Pretzel support. How can I help you today?' },
     { label: 'Welcome back', text: 'Welcome back! Great to see you again. What can I assist with?' },
   ]},
   { category: 'Technical', items: [
     { label: 'Password reset steps', text: 'I can help you reset your password. Please check your email for a reset link which will arrive within 2 minutes.' },
-    { label: 'API documentation', text: 'You can find our full API documentation at docs.nexusai.com/api. Let me know if you need help with a specific endpoint.' },
     { label: 'Clear cache', text: 'Please try clearing your browser cache and cookies, then refresh the page. This resolves most display issues.' },
   ]},
   { category: 'Billing', items: [
@@ -207,12 +216,30 @@ const cannedResponses = [
 ];
 
 const filterTabs = [
-  { key: 'all', label: 'All', count: 47 },
-  { key: 'active', label: 'Active', count: 28 },
-  { key: 'waiting', label: 'Waiting', count: 12 },
-  { key: 'resolved', label: 'Resolved', count: 89 },
-  { key: 'escalated', label: 'Escalated', count: 3 },
+  { key: 'all', label: 'All' },
+  { key: 'active', label: 'Active' },
+  { key: 'waiting', label: 'Waiting' },
+  { key: 'resolved', label: 'Resolved' },
+  { key: 'escalated', label: 'Escalated' },
 ] as const;
+
+/** Email tickets come from Gmail (ids "gm-<threadId>"); replies to them are real emails. */
+const isEmailTicket = (id: string) => id.startsWith('gm-');
+
+/** Stable stock avatar per conversation id (the API has no customer photos). */
+function avatarFor(id: string): string {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  return `/avatar-${(Math.abs(h) % 6) + 1}.svg`;
+}
+
+function syncedAgo(iso: string | null): string {
+  if (!iso) return 'never';
+  const secs = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (secs < 60) return 'just now';
+  if (secs < 3600) return `${Math.floor(secs / 60)}m ago`;
+  return `${Math.floor(secs / 3600)}h ago`;
+}
 
 // --- Animation Config --------------------------------------------------------
 
@@ -290,7 +317,7 @@ function normalizeMessages(raw: unknown, customerAvatar: string): ChatMessage[] 
 function normalizeConversation(raw: Record<string, unknown>, base?: Conversation): Conversation {
   const id = String(raw.id);
   const fallback: Conversation = {
-    id, userName: 'Unknown customer', email: '', avatar: `/avatar-${(Number(id) % 6) + 1 || 1}.svg`, plan: 'Starter',
+    id, userName: 'Unknown customer', email: '', avatar: avatarFor(id), plan: 'Unknown',
     lastMessage: '', timestamp: '', status: 'active', priority: 'medium', sentiment: 'neutral',
     unread: 0, ticketNumber: '', tags: [], messages: [],
   };
@@ -323,19 +350,57 @@ export default function SupportConsole() {
   const [backendOnline, setBackendOnline] = useState(false);
   const [backendChecked, setBackendChecked] = useState(false);
   const [sampleData, setSampleData] = useState(true);
+  const [source, setSource] = useState<SupportSource | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [sending, setSending] = useState(false);
   const [drafting, setDrafting] = useState(false);
   const [draftResult, setDraftResult] = useState<SupportReplyResult | null>(null);
   const [agentError, setAgentError] = useState<string | null>(null);
-  useEffect(() => {
-    fetchSupportConversations()
-      .then((data) => {
-        setConversations((prev) => mergeById(prev, data, normalizeConversation));
-        setBackendOnline(true);
-        setSampleData(hasSampleRecords(data));
-      })
-      .catch(() => setBackendOnline(false))
-      .finally(() => setBackendChecked(true));
+  const [gapsAdded, setGapsAdded] = useState<Record<string, 'saving' | 'added' | 'error'>>({});
+  const live = source?.source === 'gmail';
+
+  const applyServerData = useCallback((src: SupportSource, data: unknown[]) => {
+    setSource(src);
+    setBackendOnline(true);
+    if (src.source === 'gmail') {
+      // Live inbox: the server is the whole truth, so no sample thread survives the merge.
+      setConversations((prev) => {
+        const byId = new Map(prev.map((c) => [c.id, c]));
+        return data
+          .filter((raw): raw is Record<string, unknown> => !!raw && typeof raw === 'object' && typeof (raw as { id?: unknown }).id === 'string')
+          .map((raw) => normalizeConversation(raw, byId.get(raw.id as string)));
+      });
+      setSampleData(false);
+    } else {
+      setConversations((prev) => mergeById(prev, data, normalizeConversation));
+      setSampleData(hasSampleRecords(data));
+    }
   }, []);
+
+  // Gmail is re-read at most once a minute on the server; poll at the same pace while the tab is visible.
+  const load = useCallback(async () => {
+    try {
+      const [src, data] = await Promise.all([fetchSupportSource(), fetchSupportConversations()]);
+      applyServerData(src, data);
+    } catch {
+      setBackendOnline(false);
+    } finally {
+      setBackendChecked(true);
+    }
+  }, [applyServerData]);
+  usePolling(load, 60_000);
+
+  const handleSyncNow = async () => {
+    setSyncing(true);
+    try {
+      const src = await syncSupportInbox();
+      applyServerData(src, await fetchSupportConversations());
+    } catch (e) {
+      setAgentError((e as Error).message);
+    } finally {
+      setSyncing(false);
+    }
+  };
   const [queueFilter, setQueueFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [messageText, setMessageText] = useState('');
@@ -386,11 +451,36 @@ export default function SupportConsole() {
     return matchesFilter && headerMatch && matchesSearch;
   });
 
-  const handleSendMessage = () => {
+  const handleSendMessage = async () => {
     const content = messageText.trim();
-    if (!content || !selectedConversation) return;
+    if (!content || !selectedConversation || sending) return;
     const convId = selectedConversation.id;
     const agentName = draftResult?.source === 'claude' ? 'Support Agent (AI, approved)' : 'Operator';
+
+    if (isEmailTicket(convId)) {
+      // A real email: record it only once Gmail has accepted it, and keep the text if it fails.
+      setSending(true);
+      setAgentError(null);
+      try {
+        const sent = await sendSupportMessage(convId, content, agentName);
+        const [msg] = normalizeMessages([sent], selectedConversation.avatar);
+        updateConversation(convId, (c) => ({
+          ...c,
+          messages: [...c.messages, { ...msg, avatar: AGENT_AVATAR }],
+          lastMessage: content,
+          unread: 0,
+          status: c.status === 'active' ? 'waiting' : c.status,
+        }));
+        setMessageText('');
+        setDraftResult(null);
+      } catch (e) {
+        setAgentError(`Email not sent: ${(e as Error).message}`);
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+
     const newMessage: ChatMessage = {
       id: `new-${Date.now()}`,
       type: 'agent',
@@ -442,11 +532,32 @@ export default function SupportConsole() {
   };
 
   const handleResolve = () => {
-    if (selectedConversation) updateConversation(selectedConversation.id, (c) => ({ ...c, status: 'resolved', unread: 0 }));
+    if (!selectedConversation) return;
+    const convId = selectedConversation.id;
+    updateConversation(convId, (c) => ({ ...c, status: 'resolved', unread: 0 }));
+    if (backendOnline) setConversationStatus(convId, 'resolved').catch((e: Error) => setAgentError(e.message));
   };
 
   const handleClaimEscalation = (id: string) => {
+    const conv = live ? conversations.find((c) => c.id === id) : undefined;
+    if (conv) {
+      // Live tickets: open the conversation; it leaves the queue when it's resolved.
+      setSelectedId(conv.id);
+      setMobilePane('chat');
+      return;
+    }
     setEscalations((prev) => prev.filter((e) => e.id !== id));
+  };
+
+  /** Turn a fact the agent was missing into a vault question for the owner to answer. */
+  const handleAddGap = async (gap: string) => {
+    setGapsAdded((prev) => ({ ...prev, [gap]: 'saving' }));
+    try {
+      await createVaultArticle({ title: gap.replace(/\?$/, ''), question: gap, category: 'support', status: 'needs_review' });
+      setGapsAdded((prev) => ({ ...prev, [gap]: 'added' }));
+    } catch {
+      setGapsAdded((prev) => ({ ...prev, [gap]: 'error' }));
+    }
   };
 
   const handleInsertCanned = (text: string) => {
@@ -455,6 +566,28 @@ export default function SupportConsole() {
 
   const escalatedCount = conversations.filter((c) => c.status === 'escalated').length;
   const onlineAgents = supportAgents.filter((a) => a.status === 'online').length;
+  const tabCount = (key: string) => (key === 'all' ? conversations.length : conversations.filter((c) => c.status === key).length);
+  const openCount = conversations.filter((c) => c.status === 'active' || c.status === 'waiting').length;
+  const emailTicket = !!selectedConversation && isEmailTicket(selectedConversation.id);
+  const sendBlocked = emailTicket && source?.canSend === false;
+
+  // Live mode: the escalation queue is the escalated tickets themselves, nothing invented.
+  const escalationQueue: EscalationTicket[] = live
+    ? conversations
+        .filter((c) => c.status === 'escalated')
+        .map((c) => ({
+          id: c.id,
+          ticketNumber: c.ticketNumber,
+          customer: c.userName,
+          plan: c.plan,
+          issue: c.subject || c.lastMessage,
+          reason: '',
+          waitingTime: c.timestamp,
+          solutionsTried: [],
+          severity: c.priority === 'critical' ? 'critical' : c.priority === 'high' ? 'high' : 'medium',
+          assignedTeam: 'Support',
+        }))
+    : escalations;
 
   return (
     <div className="flex flex-col h-[calc(100dvh-56px)] md:h-screen overflow-hidden" style={{ backgroundColor: '#0E1322' }}>
@@ -468,9 +601,19 @@ export default function SupportConsole() {
       >
         <div>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]" style={{ color: '#CDD4E1' }}>
-            <span className="font-semibold" style={{ color: '#34BAC4' }}>{onlineAgents}</span> agents online
+            {live ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Mail size={13} style={{ color: '#34BAC4' }} />
+                <span className="font-semibold" style={{ color: '#34BAC4' }}>Gmail</span>
+                <span className="truncate max-w-[200px]">{source?.account}</span>
+              </span>
+            ) : (
+              <>
+                <span className="font-semibold" style={{ color: '#34BAC4' }}>{onlineAgents}</span> agents online
+              </>
+            )}
             <span style={{ color: '#FFC857' }}>·</span>
-            <span className="font-semibold" style={{ color: '#34BAC4' }}>{conversations.length}</span> active conversations
+            <span className="font-semibold" style={{ color: '#34BAC4' }}>{openCount}</span> open conversations
             <span style={{ color: '#FFC857' }}>·</span>
             <span className="font-semibold" style={{ color: '#FC814A' }}>{escalatedCount}</span> escalations
             <RuntimeBadge className="ml-2" />
@@ -521,6 +664,20 @@ export default function SupportConsole() {
       {backendChecked && (sampleData || !backendOnline) && (
         <SampleDataNotice what="conversations" offline={!backendOnline} />
       )}
+      {backendOnline && source?.configured && source.lastError && (
+        <div role="alert" className="flex items-center gap-2 px-4 md:px-6 py-2 text-xs font-medium shrink-0 border-b border-red-400/20 bg-red-500/10 text-red-200">
+          <AlertTriangle size={13} className="shrink-0 text-red-400" />
+          <span className="min-w-0 truncate">
+            Gmail sync failed{live ? ` (showing tickets from ${syncedAgo(source.lastSyncAt)})` : ''}: {source.lastError}
+          </span>
+        </div>
+      )}
+      {live && source?.canSend === false && (
+        <div role="status" className="flex items-center gap-2 px-4 md:px-6 py-2 text-xs font-medium shrink-0 border-b border-amber-400/20 bg-amber-400/10 text-amber-200">
+          <Mail size={13} className="shrink-0 text-amber-400" />
+          Gmail is connected read-only, so replies can't be emailed. Re-authorize the Gmail token with the gmail.send scope.
+        </div>
+      )}
       <div className="flex flex-1 overflow-hidden">
         {/* -- Column 1: Chat Queue -- */}
         <div className={cn('w-full md:w-[280px] flex-col shrink-0', mobilePane === 'chat' ? 'hidden md:flex' : 'flex')} style={{ backgroundColor: '#171D2E', borderRight: '1px solid #252D42' }}>
@@ -539,7 +696,7 @@ export default function SupportConsole() {
                   )}
                 >
                   {tab.label}{' '}
-                  <span className="text-slate-400">({tab.count})</span>
+                  <span className="text-slate-400">({tabCount(tab.key)})</span>
                 </button>
               ))}
             </div>
@@ -561,7 +718,7 @@ export default function SupportConsole() {
           </div>
 
           {/* Conversation List */}
-          <ScrollArea className="flex-1">
+          <ScrollArea className="flex-1 min-h-0">
             <div className="py-1">
               {filteredConversations.map((conv, i) => (
                 <motion.button
@@ -623,16 +780,46 @@ export default function SupportConsole() {
                 </motion.button>
               ))}
             </div>
-            <div className="p-3">
-              <button className="w-full py-2 text-xs font-medium rounded-lg transition-colors flex items-center justify-center gap-1.5" style={{ color: '#CDD4E1' }}>
-                <Clock size={12} />
-                Load more conversations
+            {filteredConversations.length === 0 && (
+              <div className="px-4 py-10 text-center text-xs" style={{ color: '#7C88A0' }}>
+                {conversations.length === 0
+                  ? live
+                    ? 'No support emails match the inbox filter yet.'
+                    : 'No conversations.'
+                  : 'Nothing in this view.'}
+              </div>
+            )}
+          </ScrollArea>
+          {live && (
+            <div className="p-2 shrink-0" style={{ borderTop: '1px solid #252D42' }}>
+              <button
+                onClick={handleSyncNow}
+                disabled={syncing}
+                className="w-full py-2 text-xs font-medium rounded-lg transition-colors flex flex-col items-center justify-center gap-0.5 hover:bg-white/5 disabled:opacity-60"
+                style={{ color: '#CDD4E1' }}
+              >
+                <span className="flex items-center gap-1.5">
+                  <RefreshCw size={12} className={syncing ? 'animate-spin' : ''} />
+                  {syncing ? 'Checking Gmail…' : 'Check Gmail now'}
+                </span>
+                <span className="text-[10px] text-slate-500">Synced {syncedAgo(source?.lastSyncAt ?? null)}</span>
               </button>
             </div>
-          </ScrollArea>
+          )}
         </div>
 
         {/* -- Column 2: Conversation Viewer -- */}
+        {!selectedConversation ? (
+          <div className={cn('flex-1 flex-col items-center justify-center gap-2 min-w-0 text-center px-6', mobilePane === 'list' ? 'hidden md:flex' : 'flex')} style={{ backgroundColor: '#0E1322' }}>
+            <Inbox size={32} className="text-slate-500" />
+            <p className="text-sm font-medium text-slate-300">No conversations yet</p>
+            <p className="text-xs text-slate-500 max-w-sm">
+              {live
+                ? `Emails to ${source?.account ?? 'the support inbox'} that match "${source?.query ?? ''}" show up here.`
+                : 'Conversations appear here once a ticket source is connected.'}
+            </p>
+          </div>
+        ) : (
         <div className={cn('flex-1 flex-col min-w-0', mobilePane === 'list' ? 'hidden md:flex' : 'flex')} style={{ backgroundColor: '#0E1322' }}>
           {/* Conversation Header */}
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 md:px-6 py-3 shrink-0" style={{ backgroundColor: '#171D2E', borderBottom: '1px solid #252D42' }}>
@@ -658,15 +845,14 @@ export default function SupportConsole() {
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span className="text-base font-semibold text-white">{selectedConversation.userName}</span>
-                  <span className={cn('text-[11px] px-2 py-0.5 rounded font-semibold', planColors[selectedConversation.plan] || 'bg-slate-800/50 text-slate-400')}>
-                    {selectedConversation.plan}
-                  </span>
+                  {selectedConversation.plan !== 'Unknown' && (
+                    <span className={cn('text-[11px] px-2 py-0.5 rounded font-semibold', planColors[selectedConversation.plan] || 'bg-slate-800/50 text-slate-400')}>
+                      {selectedConversation.plan}
+                    </span>
+                  )}
                   <span className={cn('text-xs', statusConfig[selectedConversation.status].color)}>
                     {statusConfig[selectedConversation.status].label}
                   </span>
-                  {selectedConversation.status === 'waiting' && (
-                    <span className="text-xs text-amber-500">Waiting 5m</span>
-                  )}
                 </div>
                 <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5 min-w-0">
                   <span className="truncate">{selectedConversation.email}</span>
@@ -711,7 +897,7 @@ export default function SupportConsole() {
           </div>
 
           {/* Message History */}
-          <ScrollArea className="flex-1 px-6 py-4">
+          <ScrollArea className="flex-1 min-h-0 px-6 py-4">
             <div className="flex flex-col gap-4">
               {messages.map((msg, i) => {
                 if (msg.type === 'system') {
@@ -770,7 +956,7 @@ export default function SupportConsole() {
                     <img src={selectedConversation.avatar} alt="" className="w-7 h-7 rounded-full object-cover self-end mb-5" />
                     <div className="max-w-[85%] md:max-w-[70%]">
                       <div className="bg-slate-900/40 border border-slate-800 px-4 py-2.5 rounded-2xl rounded-tl-sm">
-                        <p className="text-sm text-slate-100 leading-relaxed">{msg.content}</p>
+                        <p className="text-sm text-slate-100 leading-relaxed whitespace-pre-line break-words">{msg.content}</p>
                       </div>
                       <span className="text-[11px] text-slate-400 mt-1 block">{msg.timestamp}</span>
                     </div>
@@ -809,9 +995,11 @@ export default function SupportConsole() {
                   setMessageText(e.target.value);
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
+                  // Email tickets need Ctrl/⌘+Enter, so a stray Enter can't email a customer half a sentence.
+                  const send = emailTicket ? e.key === 'Enter' && (e.metaKey || e.ctrlKey) : e.key === 'Enter' && !e.shiftKey;
+                  if (send) {
                     e.preventDefault();
-                    handleSendMessage();
+                    void handleSendMessage();
                   }
                 }}
                 placeholder="Type a reply — or type guidance and hit ✨ to have the agent draft it"
@@ -869,16 +1057,17 @@ export default function SupportConsole() {
                 </button>
                 <motion.button
                   whileTap={{ scale: 0.95 }}
-                  onClick={handleSendMessage}
-                  disabled={!messageText.trim()}
+                  onClick={() => void handleSendMessage()}
+                  disabled={!messageText.trim() || sending || sendBlocked}
+                  title={emailTicket ? 'Send as email' : 'Send'}
                   className={cn(
                     'h-8 px-3 flex items-center justify-center gap-1 rounded-lg text-sm font-medium transition-all',
-                    messageText.trim()
+                    messageText.trim() && !sending && !sendBlocked
                       ? 'bg-brand-600 text-white hover:bg-[#15656F]'
                       : 'bg-slate-800/50 text-slate-400 cursor-not-allowed'
                   )}
                 >
-                  <Send size={14} />
+                  {sending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
                 </motion.button>
               </div>
             </div>
@@ -895,12 +1084,71 @@ export default function SupportConsole() {
                 {draftResult && <span className="opacity-70">Review, edit, then send.</span>}
               </div>
             )}
+            {draftResult && ((draftResult.unconfirmedTopics?.length ?? 0) > 0 || (draftResult.knowledgeGaps?.length ?? 0) > 0) && (
+              <div className="mt-2 rounded-lg px-3 py-2 text-[11px] space-y-1" style={{ background: 'rgba(255,200,87,0.07)', border: '1px solid rgba(255,200,87,0.2)', color: '#FFE3A3' }}>
+                {(draftResult.unconfirmedTopics?.length ?? 0) > 0 && (
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-semibold">Not used, unconfirmed in the vault:</span>
+                    {draftResult.unconfirmedTopics!.map((t) => (
+                      <a key={t.id} href={`/admin/agents/vault?article=${encodeURIComponent(t.id)}`} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-white">
+                        {t.title} → answer it
+                      </a>
+                    ))}
+                  </div>
+                )}
+                {(draftResult.knowledgeGaps ?? []).map((gap) => (
+                  <div key={gap} className="flex flex-wrap items-center gap-x-2">
+                    <span><span className="font-semibold">Missing from the vault:</span> {gap}</span>
+                    {gapsAdded[gap] === 'added' ? (
+                      <span className="text-emerald-300">Added as a question</span>
+                    ) : (
+                      <button onClick={() => void handleAddGap(gap)} disabled={gapsAdded[gap] === 'saving'} className="underline underline-offset-2 hover:text-white disabled:opacity-60">
+                        {gapsAdded[gap] === 'error' ? 'Retry adding' : 'Add as a question'}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            {emailTicket && (
+              <div className="mt-1.5 flex items-center gap-1.5 text-[11px]" style={{ color: '#7C88A0' }}>
+                <Mail size={11} />
+                {sendBlocked
+                  ? 'Read-only Gmail token: this reply cannot be emailed.'
+                  : `Sends a real email to ${selectedConversation.email}. Ctrl/⌘ + Enter to send.`}
+              </div>
+            )}
           </motion.div>
         </div>
+        )}
 
         {/* -- Column 3: Right Panel -- */}
         <div className="hidden xl:flex w-[320px] flex-col gap-4 p-4 overflow-y-auto shrink-0" style={{ backgroundColor: '#171D2E', borderLeft: '1px solid #252D42' }}>
-          {/* Agent Status Panel */}
+          {/* Live: where tickets come from. Samples: the example agent roster. */}
+          {live && source && (
+            <div className="rounded-xl shadow-sm overflow-hidden" style={{ backgroundColor: '#171D2E', border: '1px solid #252D42' }}>
+              <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: '1px solid #252D42' }}>
+                <span className="text-sm font-semibold text-white flex items-center gap-2"><Mail size={14} /> Ticket source</span>
+                <Badge className="bg-emerald-500/15 text-emerald-400 text-[11px]">Gmail · live</Badge>
+              </div>
+              <dl className="p-4 space-y-2 text-xs" style={{ color: '#CDD4E1' }}>
+                <div className="flex justify-between gap-3"><dt className="text-slate-500">Inbox</dt><dd className="truncate">{source.account}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-slate-500">Threads</dt><dd>{source.threadCount}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-slate-500">Last sync</dt><dd>{syncedAgo(source.lastSyncAt)}</dd></div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-500">Replies</dt>
+                  <dd className={source.canSend === false ? 'text-amber-300' : ''}>
+                    {source.canSend === false ? 'read-only token' : source.canSend ? 'sent from Gmail' : 'unknown'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500 mb-1">Filter</dt>
+                  <dd className="font-mono text-[11px] break-words rounded p-2" style={{ backgroundColor: '#0E1322' }}>{source.query}</dd>
+                </div>
+              </dl>
+            </div>
+          )}
+          {!live && (
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -974,6 +1222,8 @@ export default function SupportConsole() {
             </div>
           </motion.div>
 
+          )}
+
           {/* Escalation Queue */}
           <motion.div
             initial={{ opacity: 0, y: 12 }}
@@ -986,7 +1236,7 @@ export default function SupportConsole() {
               <div className="flex items-center gap-2">
                 <span className="text-sm font-semibold text-white">Escalation Queue</span>
                 <Badge className="bg-amber-500/15 text-amber-400 hover:bg-amber-100 text-[11px]">
-                  {escalations.length} pending
+                  {escalationQueue.length} pending
                 </Badge>
               </div>
               <DropdownMenu>
@@ -1006,7 +1256,7 @@ export default function SupportConsole() {
             </div>
             <div className="p-3 space-y-2.5">
               <AnimatePresence mode="popLayout">
-                {escalations.map((ticket, i) => (
+                {escalationQueue.map((ticket, i) => (
                   <motion.div
                     key={ticket.id}
                     custom={i}
@@ -1033,9 +1283,11 @@ export default function SupportConsole() {
                     <div className="flex items-center gap-2 mb-1">
                       <span className="text-[13px] font-semibold text-white">{ticket.ticketNumber}</span>
                       <span className="text-xs text-white/70">{ticket.customer}</span>
+{ticket.plan !== 'Unknown' && (
                       <span className={cn('text-[10px] px-1.5 py-0.5 rounded font-medium', planColors[ticket.plan] || 'bg-slate-800/50 text-slate-400')}>
                         {ticket.plan}
                       </span>
+                      )}
                     </div>
 
                     {/* Issue */}
@@ -1053,6 +1305,7 @@ export default function SupportConsole() {
                     </div>
 
                     {/* Solutions tried */}
+                    {ticket.solutionsTried.length > 0 && (
                     <div className="mb-2.5">
                       <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider">Solutions tried:</span>
                       <div className="mt-0.5 space-y-0.5">
@@ -1064,6 +1317,7 @@ export default function SupportConsole() {
                         ))}
                       </div>
                     </div>
+                    )}
 
                     {/* Actions */}
                     <div className="flex items-center gap-1.5">
@@ -1073,7 +1327,7 @@ export default function SupportConsole() {
                         onClick={() => handleClaimEscalation(ticket.id)}
                       >
                         <ArrowUpCircle size={12} />
-                        Claim
+                        {live ? 'Open' : 'Claim'}
                       </Button>
                       <Button variant="outline" size="sm" className="h-7 text-[11px]">
                         Assign
@@ -1086,7 +1340,7 @@ export default function SupportConsole() {
                 ))}
               </AnimatePresence>
 
-              {escalations.length === 0 && (
+              {escalationQueue.length === 0 && (
                 <motion.div
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}

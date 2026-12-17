@@ -9,12 +9,13 @@ is declared BEFORE the catch-all /{agent_type} and /{agent_id}/... routes.
 from typing import Any, Dict, List, Optional
 
 import datetime as dt
+import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from pydantic import ValidationError
 
-from app.agents import orchestrator, runtime, social_ops, store
+from app.agents import gmail_tickets, orchestrator, runtime, social_ops, store, vault_state
 from app.agents.publisher import get_publisher
 from app.auth import require_admin
 from app.agents.config import AGENT_KINDS, EFFORTS, MODELS
@@ -43,6 +44,10 @@ class SupportReplyRequest(BaseModel):
 class SendMessageRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=10000)
     agentName: Optional[str] = None
+
+
+class StatusRequest(BaseModel):
+    status: str = Field(..., pattern="^(active|waiting|resolved|escalated)$")
 
 
 class LeadContext(BaseModel):
@@ -109,8 +114,23 @@ async def get_activity(limit: int = 50, agent_type: Optional[str] = None):
 # SUPPORT
 # ════════════════════════════════════════════════════════════
 
+@router.get("/support/source")
+async def get_support_source():
+    """Where conversations come from: live Gmail, or the seeded samples (and why)."""
+    await gmail_tickets.sync()
+    return gmail_tickets.source_status()
+
+
+@router.post("/support/sync")
+async def sync_support_inbox():
+    """Pull from Gmail now instead of waiting for the next automatic sync."""
+    await gmail_tickets.sync(force=True)
+    return gmail_tickets.source_status()
+
+
 @router.get("/support/conversations")
 async def get_support_conversations():
+    await gmail_tickets.sync()
     convs = sorted(store.CONVERSATIONS.values(), key=lambda c: c["updatedAt"], reverse=True)
     return [store.serialize_conversation(c) for c in convs]
 
@@ -126,25 +146,52 @@ async def get_conversation(conv_id: str):
 @router.post("/support/conversations/{conv_id}/reply")
 async def agent_reply(conv_id: str, payload: SupportReplyRequest):
     """Have the support agent draft (or send) the next reply, grounded in the vault."""
+    if payload.send and gmail_tickets.is_gmail(conv_id):
+        # Real customers get email only after a person has read the draft.
+        raise HTTPException(status_code=409, detail="Email tickets are draft-only: review the draft, then send it.")
+    gmail = gmail_tickets.is_gmail(conv_id)
     try:
-        return await runtime.support_reply(
-            conv_id, instructions=payload.instructions, messages_override=payload.messages, send=payload.send
+        result = await runtime.support_reply(
+            conv_id, instructions=payload.instructions, send=payload.send,
+            # For email tickets Gmail is the transcript of record; ignore the client's copy.
+            messages_override=None if gmail else payload.messages,
         )
     except KeyError:
         raise HTTPException(status_code=404, detail="Conversation not found")
     except AgentRuntimeError as exc:
         _raise(exc)
+    if gmail and result.get("autoEscalated"):
+        gmail_tickets.set_status(store.CONVERSATIONS[conv_id], "escalated")  # survive redeploys
+    return result
 
 
 @router.post("/support/conversations/{conv_id}/messages")
 async def post_message(conv_id: str, payload: SendMessageRequest):
-    """A human (or approved draft) reply sent from the console."""
+    """A human (or approved draft) reply sent from the console. Email tickets go out through Gmail."""
     conv = store.CONVERSATIONS.get(conv_id)
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    msg = store.append_message(conv, "agent", payload.content, payload.agentName or "Operator")
+    agent_name = payload.agentName or "Operator"
+    if gmail_tickets.is_gmail(conv_id):
+        try:
+            msg = await gmail_tickets.send_reply(conv, payload.content, agent_name)
+        except gmail_tickets.GmailSendError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc))
+        store.log_activity(store.ROUTING["support_reply"], f"Emailed {conv['ticketNumber']}",
+                           f"{conv['userName']}: {payload.content[:60]}")
+        return msg
+    msg = store.append_message(conv, "agent", payload.content, agent_name)
     conv["unread"] = 0
     return msg
+
+
+@router.post("/support/conversations/{conv_id}/status")
+async def set_conversation_status(conv_id: str, payload: StatusRequest):
+    conv = store.CONVERSATIONS.get(conv_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    gmail_tickets.set_status(conv, payload.status)
+    return store.serialize_conversation(conv)
 
 
 @router.post("/support/escalate")
@@ -152,7 +199,7 @@ async def escalate_conversation(payload: schemas.EscalationRequest):
     conv = store.CONVERSATIONS.get(payload.conversation_id)
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    conv["status"] = "escalated"
+    gmail_tickets.set_status(conv, "escalated")
     store.append_message(conv, "system", f"Escalated to a human: {payload.reason or 'no reason given'}")
     store.log_activity(store.ROUTING["support_reply"], f"Escalated {conv['ticketNumber']}",
                        payload.reason or conv["lastMessage"][:60], "Escalated", "amber")
@@ -446,14 +493,101 @@ async def dismiss_orchestrator_action(plan_id: str, action_id: str):
 
 @router.get("/vault")
 async def get_knowledge_vault():
-    return store.VAULT
+    """Articles, unconfirmed questions first: only verified ones are used to answer customers."""
+    order = {"needs_review": 0, "verified": 1}
+    return sorted(store.VAULT, key=lambda a: order.get(a.get("status", "verified"), 1))
+
+
+class VaultArticleIn(BaseModel):
+    category: str = Field("support", pattern="^(support|social|leadgen|general)$")
+    title: str = Field(..., min_length=1, max_length=200)
+    content: str = Field("", max_length=20000)
+    tags: List[str] = []
+    question: Optional[str] = Field(None, max_length=1000)
+    status: Optional[str] = Field(None, pattern="^(verified|needs_review)$")
+
+
+class VaultArticlePatch(BaseModel):
+    category: Optional[str] = Field(None, pattern="^(support|social|leadgen|general)$")
+    title: Optional[str] = Field(None, min_length=1, max_length=200)
+    content: Optional[str] = Field(None, max_length=20000)
+    tags: Optional[List[str]] = None
+    question: Optional[str] = Field(None, max_length=1000)
+    status: Optional[str] = Field(None, pattern="^(verified|needs_review)$")
+
+
+def _vault_article(article_id: str) -> Dict[str, Any]:
+    art = next((a for a in store.VAULT if a["id"] == article_id), None)
+    if art is None:
+        raise HTTPException(status_code=404, detail="Article not found")
+    return art
+
+
+def _apply_vault_status(art: Dict[str, Any], status: Optional[str]) -> None:
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    if status == "verified":
+        content = (art.get("content") or "").strip()
+        if not content:
+            raise HTTPException(status_code=422, detail="Write the answer before confirming it.")
+        if content.upper().startswith("DRAFT, UNCONFIRMED"):
+            raise HTTPException(status_code=422, detail="Remove the 'DRAFT, unconfirmed' text and check every fact before confirming.")
+        if "[DECIDE" in content.upper():
+            raise HTTPException(status_code=422, detail="Replace every [DECIDE: ...] placeholder with your answer before confirming.")
+        if art.get("status") != "verified":
+            art["verifiedAt"] = now
+    elif status == "needs_review":
+        art["verifiedAt"] = None
+    if status:
+        art["status"] = status
+    art["updatedAt"] = now
 
 
 @router.post("/vault")
-async def add_vault_article(payload: schemas.KnowledgeArticleCreate):
-    article = {"id": store.new_id("kv"), **payload.model_dump(), "tags": payload.tags or []}
-    store.VAULT.append(article)
-    return article
+async def add_vault_article(payload: VaultArticleIn):
+    """A person wrote this, so it is confirmed unless it is only a question (no answer yet)."""
+    art = {
+        "id": f"kv-{uuid.uuid4().hex[:8]}",
+        "category": payload.category,
+        "title": payload.title.strip(),
+        "content": payload.content.strip(),
+        "tags": [t.strip().lower() for t in payload.tags if t.strip()],
+        "question": payload.question,
+        "status": "needs_review",
+        "updatedAt": None,
+        "verifiedAt": None,
+    }
+    _apply_vault_status(art, payload.status or ("verified" if art["content"] else "needs_review"))
+    store.VAULT.append(art)
+    vault_state.save()
+    return art
+
+
+@router.put("/vault/{article_id}")
+async def update_vault_article(article_id: str, payload: VaultArticlePatch):
+    art = _vault_article(article_id)
+    changes = payload.model_dump(exclude_unset=True)
+    status = changes.pop("status", None)
+    if "tags" in changes:
+        changes["tags"] = [t.strip().lower() for t in changes["tags"] or [] if t.strip()]
+    for key in ("title", "content"):
+        if key in changes and changes[key] is not None:
+            changes[key] = changes[key].strip()
+    candidate = {**art, **changes}
+    _apply_vault_status(candidate, status)  # validates before anything is written
+    art.update(candidate)
+    art.pop("seedRev", None)  # a person touched it: later seed drafts must not overwrite it
+    vault_state.save()
+    return art
+
+
+@router.delete("/vault/{article_id}")
+async def delete_vault_article(article_id: str):
+    art = _vault_article(article_id)
+    store.VAULT.remove(art)
+    if article_id not in vault_state.DELETED:
+        vault_state.DELETED.append(article_id)
+    vault_state.save()
+    return {"deleted": article_id}
 
 
 @router.post("/training/example")
