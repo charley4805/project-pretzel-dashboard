@@ -71,16 +71,16 @@ export default function AnalyticsDashboard() {
     <div className="min-h-screen text-white p-4 md:p-6 font-sans">
 
       {/* HEADER */}
-      <div className="flex justify-between items-start mb-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-start mb-6">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-white">Ecosystem Analytics</h1>
           <p className="text-slate-500 text-sm mt-0.5">Pretzel.io + PretzelKnot — unified operational overview</p>
         </div>
-        <div className="flex gap-2.5 items-center">
+        <div className="flex flex-wrap gap-2.5 items-center">
           <select
             value={range}
             onChange={e => setRange(e.target.value)}
-            className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-300"
+            className="bg-slate-900 border border-slate-700 rounded-lg px-3 h-10 text-sm text-slate-300"
           >
             <option value="today">Today</option>
             <option value="7d">Last 7 Days</option>
@@ -89,7 +89,7 @@ export default function AnalyticsDashboard() {
           <select
             value={source}
             onChange={e => setSource(e.target.value)}
-            className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-300"
+            className="bg-slate-900 border border-slate-700 rounded-lg px-3 h-10 text-sm text-slate-300"
           >
             <option value="all">All Ecosystem</option>
             <option value="pretzel">Pretzel.io</option>
@@ -97,7 +97,7 @@ export default function AnalyticsDashboard() {
           </select>
           <button
             onClick={fetchData}
-            className="flex items-center gap-2 bg-amber-600 hover:bg-amber-500 text-white rounded-lg px-4 py-1.5 text-sm font-medium"
+            className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg px-4 h-10 text-sm font-medium self-start"
           >
             <RefreshCw size={13} /> Refresh
           </button>
@@ -105,7 +105,7 @@ export default function AnalyticsDashboard() {
       </div>
 
       {/* SOURCE BADGES */}
-      <div className="flex gap-3 mb-8">
+      <div className="flex flex-wrap gap-3 mb-8">
         <div className="flex items-center gap-2 bg-slate-900/60 border border-slate-800 rounded-lg px-3 py-1.5">
           <div className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
           <span className="text-xs text-slate-400">Pretzel.io — FastAPI + Supabase</span>

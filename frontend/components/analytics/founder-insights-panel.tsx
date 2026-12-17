@@ -21,7 +21,7 @@ export function FounderInsightsPanel() {
   usePolling(load, 120_000);
 
   return (
-    <div className="bg-gradient-to-br from-indigo-900/40 to-[#111] border border-indigo-500/20 rounded-xl p-5 shadow-lg relative overflow-hidden">
+    <div className="bg-gradient-to-br from-iris-500/10 to-ink-900 border border-iris-400/20 rounded-xl p-5 shadow-lg relative overflow-hidden">
       <div className="absolute top-0 right-0 p-4 opacity-10">
         <Sparkles size={120} />
       </div>

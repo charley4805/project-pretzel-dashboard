@@ -11,8 +11,8 @@ import { apiFetch } from '@/lib/backend';
 
 
 const SOURCE_COLORS: Record<string, string> = {
-  organic: '#f59e0b', direct: '#6366f1', social: '#ec4899',
-  referral: '#10b981', email: '#3b82f6',
+  organic: '#F5A524', direct: '#6F72E8', social: '#FB7185',
+  referral: '#10b981', email: '#6F72E8',
 };
 
 function Disconnected({ label = 'Disconnected — data unavailable' }: { label?: string }) {
@@ -179,30 +179,30 @@ export default function TrafficPage() {
             <AreaChart data={trend} margin={{ top: 4, right: 16, left: -16, bottom: 0 }}>
               <defs>
                 <linearGradient id="pvGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.25} />
-                  <stop offset="95%" stopColor="#f59e0b" stopOpacity={0} />
+                  <stop offset="5%" stopColor="#F5A524" stopOpacity={0.25} />
+                  <stop offset="95%" stopColor="#F5A524" stopOpacity={0} />
                 </linearGradient>
                 <linearGradient id="uvGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#6366f1" stopOpacity={0.2} />
-                  <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
+                  <stop offset="5%" stopColor="#6F72E8" stopOpacity={0.2} />
+                  <stop offset="95%" stopColor="#6F72E8" stopOpacity={0} />
                 </linearGradient>
                 <linearGradient id="knotPvGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.25} />
-                  <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
+                  <stop offset="5%" stopColor="#6F72E8" stopOpacity={0.25} />
+                  <stop offset="95%" stopColor="#6F72E8" stopOpacity={0} />
                 </linearGradient>
                 <linearGradient id="knotUvGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#14b8a6" stopOpacity={0.2} />
-                  <stop offset="95%" stopColor="#14b8a6" stopOpacity={0} />
+                  <stop offset="5%" stopColor="#34BAC4" stopOpacity={0.2} />
+                  <stop offset="95%" stopColor="#34BAC4" stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-              <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#64748b' }} tickFormatter={d => d.slice(5)} />
-              <YAxis tick={{ fontSize: 11, fill: '#64748b' }} />
-              <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 8, fontSize: 12 }} />
-              {showPretzelTrend && <Area type="monotone" dataKey="page_views" stroke="#f59e0b" strokeWidth={2} fill="url(#pvGrad)" name="Page Views" />}
-              {showPretzelTrend && <Area type="monotone" dataKey="unique_visitors" stroke="#6366f1" strokeWidth={2} fill="url(#uvGrad)" name="Unique Visitors" />}
-              {showKnotTrend && <Area type="monotone" dataKey="knot_page_views" stroke="#3b82f6" strokeWidth={2} fill="url(#knotPvGrad)" name="Knot Page Views" strokeDasharray={source === 'all' ? '4 2' : undefined} />}
-              {showKnotTrend && <Area type="monotone" dataKey="knot_unique_visitors" stroke="#14b8a6" strokeWidth={2} fill="url(#knotUvGrad)" name="Knot Unique Visitors" strokeDasharray={source === 'all' ? '4 2' : undefined} />}
+              <CartesianGrid strokeDasharray="3 3" stroke="#252D42" />
+              <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#7C88A0' }} tickFormatter={d => d.slice(5)} />
+              <YAxis tick={{ fontSize: 11, fill: '#7C88A0' }} />
+              <Tooltip contentStyle={{ background: '#171D2E', border: '1px solid #252D42', borderRadius: 8, fontSize: 12 }} />
+              {showPretzelTrend && <Area type="monotone" dataKey="page_views" stroke="#F5A524" strokeWidth={2} fill="url(#pvGrad)" name="Page Views" />}
+              {showPretzelTrend && <Area type="monotone" dataKey="unique_visitors" stroke="#6F72E8" strokeWidth={2} fill="url(#uvGrad)" name="Unique Visitors" />}
+              {showKnotTrend && <Area type="monotone" dataKey="knot_page_views" stroke="#6F72E8" strokeWidth={2} fill="url(#knotPvGrad)" name="Knot Page Views" strokeDasharray={source === 'all' ? '4 2' : undefined} />}
+              {showKnotTrend && <Area type="monotone" dataKey="knot_unique_visitors" stroke="#34BAC4" strokeWidth={2} fill="url(#knotUvGrad)" name="Knot Unique Visitors" strokeDasharray={source === 'all' ? '4 2' : undefined} />}
             </AreaChart>
           </ResponsiveContainer>
         )}
@@ -272,15 +272,15 @@ export default function TrafficPage() {
           <>
             <ResponsiveContainer width="100%" height={180}>
               <BarChart data={sources} layout="vertical" margin={{ left: 16, right: 24 }}>
-                <XAxis type="number" tick={{ fontSize: 11, fill: '#64748b' }} />
-                <YAxis dataKey="source" type="category" tick={{ fontSize: 12, fill: '#94a3b8' }} width={64} />
+                <XAxis type="number" tick={{ fontSize: 11, fill: '#7C88A0' }} />
+                <YAxis dataKey="source" type="category" tick={{ fontSize: 12, fill: '#9AA4B8' }} width={64} />
                 <Tooltip
-                  contentStyle={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 8, fontSize: 12 }}
+                  contentStyle={{ background: '#171D2E', border: '1px solid #252D42', borderRadius: 8, fontSize: 12 }}
                   formatter={(v: number) => [`${v} visitors`]}
                 />
                 <Bar dataKey="visitors" radius={[0, 4, 4, 0]}>
                   {sources.map((s, i) => (
-                    <Cell key={i} fill={SOURCE_COLORS[s.source] ?? '#64748b'} />
+                    <Cell key={i} fill={SOURCE_COLORS[s.source] ?? '#7C88A0'} />
                   ))}
                 </Bar>
               </BarChart>
@@ -289,7 +289,7 @@ export default function TrafficPage() {
               {sources.map((s, i) => (
                 <div key={i} className="flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full" style={{ background: SOURCE_COLORS[s.source] ?? '#64748b' }} />
+                    <span className="h-2 w-2 rounded-full" style={{ background: SOURCE_COLORS[s.source] ?? '#7C88A0' }} />
                     <span className="text-slate-400 capitalize">{s.source}</span>
                   </div>
                   <span className="text-slate-500">{s.pct}%</span>

@@ -101,7 +101,7 @@ function PaceCard({ pace, measureError, onEdit, onClear }: {
             <span>{pct.toFixed(0)}% done</span>
             <span>│ today's pace mark: {fmt(pace.expected, pace.unit)}</span>
           </div>
-          <div className="mt-5 grid grid-cols-3 gap-3">
+          <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Stat label="Projected month end" value={pace.status === 'early' ? 'too early' : fmt(pace.projected, pace.unit)} />
             <Stat label="Needed per day" value={pace.neededPerDay ? fmt(pace.neededPerDay, pace.unit) : '—'} />
             <Stat label="Days left" value={pace.daysLeft.toFixed(0)} />
@@ -408,9 +408,9 @@ export default function OrchestratorPage() {
                 ))}
               </div>
               {plan.topics.length > 0 && (
-                <div className="mt-5">
+                <div className="mt-5 overflow-x-auto">
                   <h4 className="text-xs uppercase tracking-wider text-slate-500 mb-2">Topic performance (30 days)</h4>
-                  <table className="w-full text-sm">
+                  <table className="w-full min-w-[420px] text-sm">
                     <thead><tr className="text-left text-[11px] text-slate-500"><th className="font-normal pb-1">Topic</th><th className="font-normal pb-1 text-right">Posts</th><th className="font-normal pb-1 text-right">Visits</th><th className="font-normal pb-1 text-right">Signups</th></tr></thead>
                     <tbody>
                       {plan.topics.map((t) => (

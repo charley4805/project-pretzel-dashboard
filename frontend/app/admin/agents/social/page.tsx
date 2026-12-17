@@ -86,33 +86,33 @@ const PLATFORM_CONFIG: Record<Platform, { label: string; color: string; bg: stri
   twitter: { label: 'Twitter/X', color: 'text-sky-500', bg: 'bg-sky-500/10', icon: Twitter },
   linkedin: { label: 'LinkedIn', color: 'text-blue-400', bg: 'bg-blue-500/10', icon: Linkedin },
   instagram: { label: 'Instagram', color: 'text-pink-500', bg: 'bg-pink-500/10', icon: Instagram },
-  facebook: { label: 'Facebook', color: 'text-indigo-600', bg: 'bg-indigo-500/10', icon: Facebook },
+  facebook: { label: 'Facebook', color: 'text-indigo-400', bg: 'bg-indigo-500/10', icon: Facebook },
 };
 
 const TYPE_CONFIG: Record<PostType, { label: string; color: string; bg: string }> = {
-  educational: { label: 'Educational', color: 'text-blue-400', bg: 'bg-blue-100' },
-  promotional: { label: 'Promotional', color: 'text-purple-400', bg: 'bg-purple-100' },
-  engagement: { label: 'Engagement', color: 'text-emerald-400', bg: 'bg-emerald-100' },
+  educational: { label: 'Educational', color: 'text-blue-400', bg: 'bg-blue-500/15' },
+  promotional: { label: 'Promotional', color: 'text-purple-400', bg: 'bg-purple-500/15' },
+  engagement: { label: 'Engagement', color: 'text-emerald-400', bg: 'bg-emerald-500/15' },
 };
 
 const STATUS_CONFIG: Record<PostStatus, { label: string; color: string; bg: string }> = {
-  scheduled: { label: 'Scheduled', color: 'text-sky-400', bg: 'bg-sky-100' },
-  published: { label: 'Published', color: 'text-emerald-400', bg: 'bg-emerald-100' },
-  draft: { label: 'Draft', color: 'text-amber-400', bg: 'bg-amber-100' },
-  publishing: { label: 'Publishing', color: 'text-violet-400', bg: 'bg-violet-100' },
+  scheduled: { label: 'Scheduled', color: 'text-sky-400', bg: 'bg-sky-500/15' },
+  published: { label: 'Published', color: 'text-emerald-400', bg: 'bg-emerald-500/15' },
+  draft: { label: 'Draft', color: 'text-amber-400', bg: 'bg-amber-500/15' },
+  publishing: { label: 'Publishing', color: 'text-violet-400', bg: 'bg-violet-500/15' },
 };
 
 const ENGAGEMENT_TYPE_CONFIG: Record<EngagementType, { label: string; color: string; bg: string }> = {
-  comment: { label: 'Comment', color: 'text-blue-400', bg: 'bg-blue-100' },
-  share: { label: 'Share', color: 'text-violet-400', bg: 'bg-violet-100' },
-  like: { label: 'Like', color: 'text-pink-400', bg: 'bg-pink-100' },
-  dm: { label: 'DM', color: 'text-emerald-400', bg: 'bg-emerald-100' },
+  comment: { label: 'Comment', color: 'text-blue-400', bg: 'bg-blue-500/15' },
+  share: { label: 'Share', color: 'text-violet-400', bg: 'bg-violet-500/15' },
+  like: { label: 'Like', color: 'text-pink-400', bg: 'bg-pink-500/15' },
+  dm: { label: 'DM', color: 'text-emerald-400', bg: 'bg-emerald-500/15' },
 };
 
 const SENTIMENT_CONFIG: Record<EngagementSentiment, { color: string; bg: string }> = {
-  positive: { color: 'text-emerald-400', bg: 'bg-emerald-100' },
+  positive: { color: 'text-emerald-400', bg: 'bg-emerald-500/15' },
   neutral: { color: 'text-slate-400', bg: 'bg-slate-800/50' },
-  negative: { color: 'text-red-400', bg: 'bg-red-100' },
+  negative: { color: 'text-red-400', bg: 'bg-red-500/15' },
 };
 
 // --- Mock Data -------------------------------------------
@@ -326,10 +326,10 @@ const postsPerformanceData = [
 ];
 
 const platformBreakdownData = [
-  { name: 'Twitter', value: 42, color: '#38bdf8' },
-  { name: 'LinkedIn', value: 31, color: '#1d4ed8' },
-  { name: 'Instagram', value: 19, color: '#ec4899' },
-  { name: 'Facebook', value: 8, color: '#4f46e5' },
+  { name: 'Twitter', value: 42, color: '#34BAC4' },
+  { name: 'LinkedIn', value: 31, color: '#4A46BF' },
+  { name: 'Instagram', value: 19, color: '#FB7185' },
+  { name: 'Facebook', value: 8, color: '#5A57DB' },
 ];
 
 const topPostsData = [
@@ -463,7 +463,7 @@ function PostComposerModal({
                       selected ? 'ring-2 ring-offset-1' : 'opacity-50 hover:opacity-80'
                     )}
                     style={{
-                      backgroundColor: selected ? { twitter: '#0ea5e9', linkedin: '#1d4ed8', instagram: '#ec4899', facebook: '#4f46e5' }[key] : '#1c2658',
+                      backgroundColor: selected ? { twitter: '#1E9DA8', linkedin: '#4A46BF', instagram: '#FB7185', facebook: '#5A57DB' }[key] : '#171D2E',
                     }}
                   >
                     <config.icon size={18} className={selected ? 'text-white' : 'text-slate-500'} />
@@ -518,7 +518,7 @@ function PostComposerModal({
                     key={p}
                     type="button"
                     onClick={() => showVariant(p)}
-                    className={cn('px-2 py-0.5 rounded text-[11px] capitalize', activeVariant === p ? 'bg-violet-600 text-white' : 'bg-slate-800/50 text-slate-400')}
+                    className={cn('px-2 py-0.5 rounded text-[11px] capitalize', activeVariant === p ? 'bg-brand-600 text-white' : 'bg-slate-800/50 text-slate-400')}
                   >
                     {p}
                   </button>
@@ -619,7 +619,7 @@ function PostComposerModal({
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={onClose}>Save Draft</Button>
           <Button variant="outline" size="sm">Schedule</Button>
-          <Button size="sm" className="bg-violet-600 hover:bg-violet-700 text-white">
+          <Button size="sm" className="bg-brand-600 hover:bg-brand-700 text-white">
             <Send size={14} className="mr-1" /> Post Now
           </Button>
         </DialogFooter>
@@ -646,9 +646,9 @@ function ContentCalendarTab() {
         variants={staggerContainer}
         initial="initial"
         animate="animate"
-        className="bg-slate-900/40 rounded-xl border shadow-card overflow-hidden"
+        className="bg-slate-900/40 rounded-xl border shadow-card overflow-x-auto"
       >
-        <div className="grid grid-cols-7 divide-x divide-slate-200">
+        <div className="grid grid-cols-7 divide-x divide-slate-800 min-w-[640px]">
           {weekDays.map((day, idx) => {
             const isToday = isSameDay(day, today);
             const dayPosts = CALENDAR_POSTS.filter(p => isSameDay(p.scheduledDate, day));
@@ -675,7 +675,7 @@ function ContentCalendarTab() {
                       {dayPosts.length}
                     </span>
                   </div>
-                  <p className={cn('text-base font-bold mt-0.5', isToday ? 'text-violet-600' : 'text-slate-100')}>
+                  <p className={cn('text-base font-bold mt-0.5', isToday ? 'text-violet-400' : 'text-slate-100')}>
                     {format(day, 'd')}
                   </p>
                 </div>
@@ -725,17 +725,17 @@ function ContentCalendarTab() {
       </motion.div>
 
       {/* Bottom Row: Upcoming + Quick Compose */}
-      <div className="grid grid-cols-5 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
         {/* Upcoming Posts */}
         <motion.div
           variants={staggerContainer}
           initial="initial"
           animate="animate"
-          className="col-span-3 bg-slate-900/40 rounded-xl border shadow-card p-5"
+          className="lg:col-span-3 min-w-0 bg-slate-900/40 rounded-xl border shadow-card p-5"
         >
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-base font-semibold text-slate-100">Upcoming Posts</h3>
-            <button className="text-xs text-violet-600 hover:text-violet-400 font-medium flex items-center gap-0.5">
+            <button className="text-xs text-violet-400 hover:text-violet-400 font-medium flex items-center gap-0.5">
               View All <ChevronRight size={14} />
             </button>
           </div>
@@ -778,7 +778,7 @@ function ContentCalendarTab() {
           initial={{ opacity: 0, x: 12 }}
           animate={{ opacity: 1, x: 0 }}
           transition={{ duration: 0.3, delay: 0.15 }}
-          className="col-span-2 bg-slate-900/40 rounded-xl border shadow-card p-5 sticky top-4"
+          className="lg:col-span-2 min-w-0 bg-slate-900/40 rounded-xl border shadow-card p-5 sticky top-4"
         >
           <h3 className="text-base font-semibold text-slate-100 mb-4">Quick Compose</h3>
           <Textarea
@@ -800,7 +800,7 @@ function ContentCalendarTab() {
             <Button
               size="sm"
               onClick={() => { setEditPost(null); setComposerOpen(true); }}
-              className="bg-violet-600 hover:bg-violet-700 text-white"
+              className="bg-brand-600 hover:bg-brand-700 text-white"
             >
               <PenSquare size={14} className="mr-1" /> Compose
             </Button>
@@ -841,7 +841,7 @@ function PostsListTab() {
               onClick={() => setFilterStatus(s)}
               className={cn(
                 'px-3 py-1.5 rounded-md text-xs font-medium transition-all capitalize',
-                filterStatus === s ? 'bg-violet-100 text-violet-400' : 'text-slate-500 hover:bg-slate-800/50'
+                filterStatus === s ? 'bg-violet-500/15 text-violet-400' : 'text-slate-500 hover:bg-slate-800/50'
               )}
             >
               {s}
@@ -865,7 +865,7 @@ function PostsListTab() {
                 <th className="text-left px-4 py-3 text-[11px] font-semibold text-slate-500 uppercase tracking-wider w-24">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-800">
               {filtered.map((post, idx) => (
                 <motion.tr
                   key={post.id}
@@ -898,13 +898,13 @@ function PostsListTab() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-1">
-                      <button onClick={() => handleEdit(post)} className="p-1.5 rounded-md text-slate-400 hover:text-violet-600 hover:bg-violet-500/10 transition-colors">
+                      <button onClick={() => handleEdit(post)} className="p-1.5 rounded-md text-slate-400 hover:text-violet-300 hover:bg-violet-500/10 transition-colors">
                         <Edit3 size={14} />
                       </button>
-                      <button className="p-1.5 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-500/10 transition-colors">
+                      <button className="p-1.5 rounded-md text-slate-400 hover:text-blue-300 hover:bg-blue-500/10 transition-colors">
                         <Copy size={14} />
                       </button>
-                      <button className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-500/10 transition-colors">
+                      <button className="p-1.5 rounded-md text-slate-400 hover:text-red-300 hover:bg-red-500/10 transition-colors">
                         <Trash2 size={14} />
                       </button>
                     </div>
@@ -931,9 +931,9 @@ function EngagementFeedTab() {
   const filtered = filterType === 'all' ? ENGAGEMENT_FEED : ENGAGEMENT_FEED.filter(e => e.actionType === filterType);
 
   return (
-    <motion.div {...tabTransition} className="grid grid-cols-5 gap-6">
+    <motion.div {...tabTransition} className="grid grid-cols-1 lg:grid-cols-5 gap-6">
       {/* Left: Feed */}
-      <div className="col-span-3 space-y-4">
+      <div className="lg:col-span-3 min-w-0 space-y-4">
         {/* Filters */}
         <div className="flex gap-1 bg-slate-900/40 border rounded-lg p-1 w-fit">
           {(['all', 'comment', 'share', 'like', 'dm'] as const).map(t => (
@@ -942,7 +942,7 @@ function EngagementFeedTab() {
               onClick={() => setFilterType(t)}
               className={cn(
                 'px-3 py-1.5 rounded-md text-xs font-medium transition-all capitalize',
-                filterType === t ? 'bg-violet-100 text-violet-400' : 'text-slate-500 hover:bg-slate-800/50'
+                filterType === t ? 'bg-violet-500/15 text-violet-400' : 'text-slate-500 hover:bg-slate-800/50'
               )}
             >
               {t === 'dm' ? 'DMs' : t + 's'}
@@ -1027,7 +1027,7 @@ function EngagementFeedTab() {
       </div>
 
       {/* Right: Sentiment & Topics */}
-      <div className="col-span-2 space-y-4">
+      <div className="lg:col-span-2 min-w-0 space-y-4">
         {/* Sentiment Donut */}
         <motion.div
           initial={{ opacity: 0, x: 12 }}
@@ -1042,8 +1042,8 @@ function EngagementFeedTab() {
                 <Pie
                   data={[
                     { name: 'Positive', value: 62, color: '#34d399' },
-                    { name: 'Neutral', value: 28, color: '#94a3b8' },
-                    { name: 'Negative', value: 10, color: '#fb923c' },
+                    { name: 'Neutral', value: 28, color: '#9AA4B8' },
+                    { name: 'Negative', value: 10, color: '#FC814A' },
                   ]}
                   cx="50%"
                   cy="50%"
@@ -1053,14 +1053,14 @@ function EngagementFeedTab() {
                   strokeWidth={2}
                 >
                   {platformBreakdownData.map((_, index) => (
-                    <Cell key={`cell-${index}`} fill={['#177E89', '#94a3b8', '#FC814A'][index]} />
+                    <Cell key={`cell-${index}`} fill={['#34BAC4', '#9AA4B8', '#FC814A'][index]} />
                   ))}
                 </Pie>
                 <Tooltip />
               </PieChart>
             </ResponsiveContainer>
             <div className="absolute text-center">
-              <p className="text-xl font-bold text-emerald-600">94%</p>
+              <p className="text-xl font-bold text-emerald-400">94%</p>
               <p className="text-xs text-slate-500">Positive</p>
             </div>
           </div>
@@ -1089,10 +1089,10 @@ function EngagementFeedTab() {
           <h3 className="text-base font-semibold text-slate-100 mb-4">Trending Topics</h3>
           <div className="space-y-3">
             {[
-              { tag: '#AIagents', count: 47, color: 'bg-emerald-100 text-emerald-400' },
-              { tag: '#customersupport', count: 38, color: 'bg-sky-100 text-sky-400' },
-              { tag: '#SaaSgrowth', count: 31, color: 'bg-violet-100 text-violet-400' },
-              { tag: '#automation', count: 24, color: 'bg-amber-100 text-amber-400' },
+              { tag: '#AIagents', count: 47, color: 'bg-emerald-500/15 text-emerald-400' },
+              { tag: '#customersupport', count: 38, color: 'bg-sky-500/15 text-sky-400' },
+              { tag: '#SaaSgrowth', count: 31, color: 'bg-violet-500/15 text-violet-400' },
+              { tag: '#automation', count: 24, color: 'bg-amber-500/15 text-amber-400' },
               { tag: '#startup', count: 19, color: 'bg-slate-800/50 text-slate-400' },
             ].map(topic => (
               <div key={topic.tag} className="flex items-center justify-between">
@@ -1112,13 +1112,13 @@ function EngagementFeedTab() {
         >
           <h3 className="text-sm font-semibold text-slate-100 mb-2">Avg Response Time</h3>
           <p className="text-2xl font-bold text-slate-100">4m 32s</p>
-          <p className="text-xs text-emerald-600 flex items-center gap-1 mt-0.5">
+          <p className="text-xs text-emerald-400 flex items-center gap-1 mt-0.5">
             <TrendingUp size={12} /> -12% vs yesterday
           </p>
           <div className="mt-3 h-16">
             <ResponsiveContainer width="100%" height={64}>
               <BarChart data={[{ h: '8a', v: 3.2 }, { h: '9a', v: 4.1 }, { h: '10a', v: 5.8 }, { h: '11a', v: 4.5 }, { h: '12p', v: 3.9 }, { h: '1p', v: 4.8 }, { h: '2p', v: 3.5 }, { h: '3p', v: 4.2 }]}>
-                <Bar dataKey="v" fill="#177E89" radius={[2, 2, 0, 0]} />
+                <Bar dataKey="v" fill="#34BAC4" radius={[2, 2, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -1161,9 +1161,9 @@ function CampaignsTab({ campaigns }: { campaigns: any[] }) {
 
   const getStatusBadge = (status: CampaignStatus) => {
     switch (status) {
-      case 'active': return { bg: 'bg-emerald-100', color: 'text-emerald-400', label: 'Active' };
-      case 'draft': return { bg: 'bg-amber-100', color: 'text-amber-400', label: 'Draft' };
-      case 'paused': return { bg: 'bg-amber-100', color: 'text-amber-400', label: 'Paused' };
+      case 'active': return { bg: 'bg-emerald-500/15', color: 'text-emerald-400', label: 'Active' };
+      case 'draft': return { bg: 'bg-amber-500/15', color: 'text-amber-400', label: 'Draft' };
+      case 'paused': return { bg: 'bg-amber-500/15', color: 'text-amber-400', label: 'Paused' };
       case 'completed': return { bg: 'bg-slate-800/50', color: 'text-slate-400', label: 'Completed' };
     }
   };
@@ -1249,7 +1249,7 @@ function CampaignsTab({ campaigns }: { campaigns: any[] }) {
 
               {/* Footer Actions */}
               <div className="flex items-center justify-between pt-3 border-t border-slate-800">
-                <button className="text-xs text-violet-600 hover:text-violet-400 font-medium flex items-center gap-0.5">
+                <button className="text-xs text-violet-400 hover:text-violet-400 font-medium flex items-center gap-0.5">
                   View Details <ChevronRight size={12} />
                 </button>
                 <div className="flex gap-1">
@@ -1308,7 +1308,7 @@ function AnalyticsTab() {
                 <p className="text-xs text-slate-500">{metric.label}</p>
                 <p className="text-sm font-bold text-slate-100">{metric.value}</p>
               </div>
-              <span className="text-[10px] font-medium text-emerald-600 bg-emerald-500/10 px-1.5 py-0.5 rounded">{metric.trend}</span>
+              <span className="text-[10px] font-medium text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">{metric.trend}</span>
             </div>
           ))}
         </div>
@@ -1321,17 +1321,17 @@ function AnalyticsTab() {
           <h3 className="text-base font-semibold text-slate-100 mb-4">Engagement Rate Over Time</h3>
           <ResponsiveContainer width="100%" height={280}>
             <LineChart data={engagementData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1c2658" />
-              <XAxis dataKey="day" tick={{ fontSize: 12, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 12, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#171D2E" />
+              <XAxis dataKey="day" tick={{ fontSize: 12, fill: '#9AA4B8' }} axisLine={false} tickLine={false} />
+              <YAxis tick={{ fontSize: 12, fill: '#9AA4B8' }} axisLine={false} tickLine={false} />
               <Tooltip
-                contentStyle={{ borderRadius: 8, border: '1px solid #334155', boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
-                labelStyle={{ fontSize: 12, color: '#94a3b8' }}
+                contentStyle={{ borderRadius: 8, border: '1px solid #374159', boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
+                labelStyle={{ fontSize: 12, color: '#9AA4B8' }}
               />
               <Legend iconSize={8} iconType="circle" wrapperStyle={{ fontSize: 12 }} />
-              <Line type="monotone" dataKey="likes" stroke="#177E89" strokeWidth={2} dot={{ r: 3 }} name="Likes" />
-              <Line type="monotone" dataKey="comments" stroke="#0ea5e9" strokeWidth={2} dot={{ r: 3 }} name="Comments" />
-              <Line type="monotone" dataKey="shares" stroke="#177E89" strokeWidth={2} dot={{ r: 3 }} name="Shares" />
+              <Line type="monotone" dataKey="likes" stroke="#34BAC4" strokeWidth={2} dot={{ r: 3 }} name="Likes" />
+              <Line type="monotone" dataKey="comments" stroke="#1E9DA8" strokeWidth={2} dot={{ r: 3 }} name="Comments" />
+              <Line type="monotone" dataKey="shares" stroke="#34BAC4" strokeWidth={2} dot={{ r: 3 }} name="Shares" />
               <Line type="monotone" dataKey="clicks" stroke="#FFC857" strokeWidth={2} dot={{ r: 3 }} name="Clicks" />
             </LineChart>
           </ResponsiveContainer>
@@ -1342,34 +1342,34 @@ function AnalyticsTab() {
           <h3 className="text-base font-semibold text-slate-100 mb-4">Follower Growth</h3>
           <ResponsiveContainer width="100%" height={280}>
             <AreaChart data={followerGrowthData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1c2658" />
-              <XAxis dataKey="day" tick={{ fontSize: 12, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 12, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#171D2E" />
+              <XAxis dataKey="day" tick={{ fontSize: 12, fill: '#9AA4B8' }} axisLine={false} tickLine={false} />
+              <YAxis tick={{ fontSize: 12, fill: '#9AA4B8' }} axisLine={false} tickLine={false} />
               <Tooltip
-                contentStyle={{ borderRadius: 8, border: '1px solid #334155', boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
+                contentStyle={{ borderRadius: 8, border: '1px solid #374159', boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
               />
               <Legend iconSize={8} iconType="circle" wrapperStyle={{ fontSize: 12 }} />
-              <Area type="monotone" dataKey="followers" stroke="#177E89" fill="rgba(23,126,137,0.12)" strokeWidth={2} name="Total Followers" />
-              <Area type="monotone" dataKey="gain" stroke="#177E89" fill="#d1fae5" strokeWidth={2} name="New Followers" />
+              <Area type="monotone" dataKey="followers" stroke="#34BAC4" fill="rgba(23,126,137,0.12)" strokeWidth={2} name="Total Followers" />
+              <Area type="monotone" dataKey="gain" stroke="#34BAC4" fill="rgba(52,211,153,0.12)" strokeWidth={2} name="New Followers" />
             </AreaChart>
           </ResponsiveContainer>
         </div>
       </div>
 
       {/* Row 2: Breakdown Charts */}
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Posts Performance */}
         <div className="bg-slate-900/40 rounded-xl border shadow-card p-5">
           <h3 className="text-base font-semibold text-slate-100 mb-4">Post Performance</h3>
           <ResponsiveContainer width="100%" height={200}>
             <BarChart data={postsPerformanceData} layout="vertical">
-              <CartesianGrid strokeDasharray="3 3" stroke="#1c2658" horizontal={false} />
-              <XAxis type="number" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-              <YAxis dataKey="post" type="category" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} width={80} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#171D2E" horizontal={false} />
+              <XAxis type="number" tick={{ fontSize: 11, fill: '#9AA4B8' }} axisLine={false} tickLine={false} />
+              <YAxis dataKey="post" type="category" tick={{ fontSize: 10, fill: '#7C88A0' }} axisLine={false} tickLine={false} width={80} />
               <Tooltip
-                contentStyle={{ borderRadius: 8, border: '1px solid #334155', fontSize: 12 }}
+                contentStyle={{ borderRadius: 8, border: '1px solid #374159', fontSize: 12 }}
               />
-              <Bar dataKey="reach" fill="#177E89" radius={[0, 4, 4, 0]} name="Reach" />
+              <Bar dataKey="reach" fill="#34BAC4" radius={[0, 4, 4, 0]} name="Reach" />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -1392,7 +1392,7 @@ function AnalyticsTab() {
                   <Cell key={`cell-${index}`} fill={entry.color} />
                 ))}
               </Pie>
-              <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid #334155', fontSize: 12 }} />
+              <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid #374159', fontSize: 12 }} />
             </PieChart>
           </ResponsiveContainer>
           <div className="flex flex-wrap justify-center gap-2 mt-2">
@@ -1410,13 +1410,13 @@ function AnalyticsTab() {
         <div className="bg-slate-900/40 rounded-xl border shadow-card p-5">
           <h3 className="text-base font-semibold text-slate-100 mb-2">Audience Growth</h3>
           <p className="text-2xl font-bold text-slate-100">12,847</p>
-          <p className="text-xs text-emerald-600 flex items-center gap-1 mt-0.5">
+          <p className="text-xs text-emerald-400 flex items-center gap-1 mt-0.5">
             <Users size={12} /> +1,247 this week
           </p>
           <div className="mt-4">
             <ResponsiveContainer width="100%" height={140}>
               <AreaChart data={followerGrowthData}>
-                <Area type="monotone" dataKey="followers" stroke="#177E89" fill="#d1fae5" strokeWidth={2} />
+                <Area type="monotone" dataKey="followers" stroke="#34BAC4" fill="rgba(52,211,153,0.12)" strokeWidth={2} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -1427,7 +1427,7 @@ function AnalyticsTab() {
       <div className="bg-slate-900/40 rounded-xl border shadow-card p-5">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-base font-semibold text-slate-100">Top Performing Posts</h3>
-          <button className="text-xs text-violet-600 hover:text-violet-400 font-medium flex items-center gap-0.5">
+          <button className="text-xs text-violet-400 hover:text-violet-400 font-medium flex items-center gap-0.5">
             View All <ChevronRight size={12} />
           </button>
         </div>
@@ -1441,7 +1441,7 @@ function AnalyticsTab() {
                 <th className="text-left px-4 py-3 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Trend</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-800">
               {topPostsData.map((post, idx) => (
                 <motion.tr
                   key={post.id}
@@ -1461,7 +1461,7 @@ function AnalyticsTab() {
                   <td className="px-4 py-3 text-sm font-medium text-slate-100">{(post.reach / 1000).toFixed(1)}K</td>
                   <td className="px-4 py-3 text-sm text-slate-300">{post.engagement}%</td>
                   <td className="px-4 py-3">
-                    <span className="flex items-center gap-1 text-xs text-emerald-600">
+                    <span className="flex items-center gap-1 text-xs text-emerald-400">
                       <TrendingUp size={12} /> +{(Math.random() * 5 + 1).toFixed(1)}%
                     </span>
                   </td>
@@ -1509,29 +1509,29 @@ export default function SocialHub() {
   };
 
   return (
-    <div className="p-8 space-y-6">
+    <div className="p-4 md:p-8 space-y-6">
       {/* Page Header */}
       <motion.div
         initial={{ opacity: 0, y: -8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.2 }}
-        className="flex items-start justify-between"
+        className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between"
       >
         <div>
           <h1 className="text-2xl font-bold text-slate-100 tracking-tight">Social Media Hub</h1>
-          <p className="mt-1.5 text-[13px] text-slate-500 flex items-center gap-2">
+          <p className="mt-1.5 text-[13px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>4 agents</span>
             <span className="text-slate-300">-</span>
-            <span className="text-violet-600 font-medium">95 posts today</span>
+            <span className="text-violet-400 font-medium">95 posts today</span>
             <span className="text-slate-300">-</span>
-            <span className="text-sky-600 font-medium">12.4K reach</span>
+            <span className="text-sky-400 font-medium">12.4K reach</span>
             <span className="text-slate-300">-</span>
-            <span className="text-emerald-600 font-medium">6.8% engagement</span>
+            <span className="text-emerald-400 font-medium">6.8% engagement</span>
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <Select value={platformFilter} onValueChange={setPlatformFilter}>
-            <SelectTrigger className="w-36 h-9 text-xs">
+            <SelectTrigger className="w-full sm:w-36 h-10 sm:h-9 text-xs">
               <SelectValue placeholder="All Platforms" />
             </SelectTrigger>
             <SelectContent>
@@ -1544,13 +1544,13 @@ export default function SocialHub() {
           </Select>
           <Button
             onClick={() => setComposerOpen(true)}
-            className="bg-violet-600 hover:bg-violet-700 text-white h-9 text-sm"
+            className="flex-1 sm:flex-none bg-brand-600 hover:bg-brand-700 text-white h-10 sm:h-9 text-sm"
           >
             <PenSquare size={16} className="mr-1.5" /> New Post
           </Button>
           <Button
             variant="outline"
-            className="h-9 text-sm border-slate-800 text-slate-300"
+            className="flex-1 sm:flex-none h-10 sm:h-9 text-sm border-slate-800 text-slate-300"
           >
             <Megaphone size={16} className="mr-1.5" /> New Campaign
           </Button>
@@ -1558,16 +1558,16 @@ export default function SocialHub() {
       </motion.div>
 
       {/* Tab Bar */}
-      <div className="border-b border-slate-800 sticky top-16 z-30 bg-slate-900">
+      <div className="border-b border-slate-800 sticky top-14 md:top-0 z-20 bg-slate-950 overflow-x-auto -mx-4 px-4 md:mx-0 md:px-0">
         <div className="flex gap-1">
           {TABS.map(tab => (
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
               className={cn(
-                'relative flex items-center gap-2 px-5 py-3 text-sm font-medium transition-all border-b-2',
+                'relative flex shrink-0 items-center gap-2 px-4 md:px-5 py-3 text-sm font-medium whitespace-nowrap transition-all border-b-2',
                 activeTab === tab.key
-                  ? 'text-violet-600 border-violet-600 bg-violet-500/10/50'
+                  ? 'text-violet-400 border-violet-600 bg-violet-500/10'
                   : 'text-slate-500 border-transparent hover:text-slate-300 hover:bg-slate-800/50'
               )}
             >
@@ -1576,7 +1576,7 @@ export default function SocialHub() {
               {tab.badge && (
                 <span className={cn(
                   'text-[10px] font-semibold px-1.5 py-0.5 rounded-full',
-                  tab.key === 'engagement' ? 'bg-red-100 text-red-400' : 'bg-violet-100 text-violet-400'
+                  tab.key === 'engagement' ? 'bg-red-500/15 text-red-400' : 'bg-violet-500/15 text-violet-400'
                 )}>
                   {tab.badge}
                 </span>

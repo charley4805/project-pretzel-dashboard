@@ -138,7 +138,7 @@ function DraftCard({ post, onChanged }: { post: SocialPostRecord; onChanged: () 
 
       <div className="flex items-center gap-2 flex-wrap pt-1">
         <Button size="sm" disabled={!!busy || over.length > 0} onClick={() => act('slot')}
-          className="bg-violet-600 hover:bg-violet-700 text-white h-8 text-xs">
+          className="bg-brand-600 hover:bg-brand-700 text-white h-8 text-xs">
           {busy === 'slot' ? <Loader2 size={13} className="animate-spin mr-1" /> : <CalendarClock size={13} className="mr-1" />}
           Approve · next slot
         </Button>
@@ -220,7 +220,7 @@ function AutopilotSettings({ cfg, onSaved }: { cfg: SocialConfig; onSaved: () =>
         <Textarea value={topics} onChange={(e) => setTopics(e.target.value)} className="text-[12px] min-h-[120px]" />
       </label>
       <div className="flex items-center gap-3">
-        <Button size="sm" onClick={save} disabled={state.saving} className="h-8 text-xs bg-violet-600 hover:bg-violet-700 text-white">
+        <Button size="sm" onClick={save} disabled={state.saving} className="h-8 text-xs bg-brand-600 hover:bg-brand-700 text-white">
           {state.saving && <Loader2 size={13} className="animate-spin mr-1" />} Save plan
         </Button>
         {state.msg && <span className="text-[12px] text-emerald-400">{state.msg}</span>}
@@ -351,7 +351,7 @@ export function PublishingPanel() {
             {(['approval', 'auto'] as const).map((m) => (
               <button key={m} onClick={() => toggle({ publishMode: m })}
                 className={cn('px-3 py-1 rounded-md text-[11px] font-medium capitalize',
-                  cfg.publishMode === m ? 'bg-violet-100 text-violet-500' : 'text-slate-500')}>
+                  cfg.publishMode === m ? 'bg-violet-500/15 text-violet-500' : 'text-slate-500')}>
                 {m === 'approval' ? 'Human approves' : 'Auto-schedule'}
               </button>
             ))}
