@@ -400,3 +400,118 @@ export const fetchAutopilotStatus = () => request<AutopilotStatus>('/social/auto
 export const runAutopilot = () => post<AutopilotStatus['lastResult']>('/social/autopilot/run?force=true', {});
 export const fetchSocialAttribution = (days = 30) =>
   request<{ connected: boolean; reason?: string; rows: AttributionRow[] }>(`/social/attribution?days=${days}`);
+
+// ── Orchestrator (monthly goal) ─────────────────────────────
+
+export type GoalMetric =
+  | 'signups' | 'social_signups' | 'social_visits' | 'paid_subscriptions'
+  | 'mrr' | 'knot_contractors' | 'knot_active_listings';
+
+export type PaceStatus = 'early' | 'ahead' | 'on_track' | 'behind' | 'at_risk' | 'achieved' | 'missed' | 'unknown';
+
+export interface GoalInput {
+  metric: GoalMetric;
+  target: number;
+  month?: string | null;
+  autoApply: boolean;
+  repeat: boolean;
+  minPostsPerWeek: number;
+  maxPostsPerWeek: number;
+  runHourUtc: number;
+  notes: string;
+}
+
+export interface OrchestratorGoal extends GoalInput {
+  month: string;
+  baseline?: number | null;
+  baselineReason?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GoalPace {
+  metric: GoalMetric;
+  label: string;
+  unit: 'count' | 'usd';
+  kind: 'flow' | 'level';
+  month: string;
+  target: number;
+  value: number | null;
+  baseline?: number;
+  progress: number | null;
+  goalAmount: number | null;
+  expected: number | null;
+  projected: number | null;
+  neededPerDay: number | null;
+  percentComplete: number | null;
+  elapsedFraction: number;
+  daysLeft: number;
+  daysInMonth: number;
+  status: PaceStatus;
+}
+
+export type OrchestratorActionType = 'set_cadence' | 'reorder_topics' | 'add_topics' | 'enable_autopilot' | 'operator_task';
+
+export interface OrchestratorAction {
+  id: string;
+  type: OrchestratorActionType;
+  description: string;
+  change: Record<string, unknown>;
+  autoApplicable: boolean;
+  status: 'proposed' | 'applied' | 'dismissed' | 'failed' | 'todo' | 'done';
+  appliedAt?: string;
+  appliedBy?: string;
+  error?: string | null;
+}
+
+export interface OrchestratorPlan {
+  id: string;
+  createdAt: string;
+  month: string;
+  pace: GoalPace;
+  measureError: string | null;
+  topics: { topic: string; visits: number; signups: number; posts: number }[];
+  topicsError: string | null;
+  brief: { summary: string; risks: string[]; topicIdeas: string[]; operatorActions: string[] };
+  source: 'claude' | 'template';
+  llmError: string | null;
+  actions: OrchestratorAction[];
+  forced: boolean;
+}
+
+export interface GoalMetricOption {
+  key: GoalMetric;
+  label: string;
+  unit: 'count' | 'usd';
+  kind: 'flow' | 'level';
+  source: string;
+  socialLever: boolean;
+}
+
+export interface OrchestratorStatus {
+  goal: OrchestratorGoal | null;
+  pace: GoalPace | null;
+  measureError: string | null;
+  latestPlan: OrchestratorPlan | null;
+  plans: { id: string; createdAt: string; status: PaceStatus; summary: string; actions: number; applied: number }[];
+  history: { month: string; metric: GoalMetric; target: number; value: number | null; progress: number | null;
+    goalAmount: number | null; status: 'achieved' | 'missed' | 'unknown'; reason: string | null }[];
+  metrics: GoalMetricOption[];
+  levers: { autopilotEnabled: boolean; postsPerWeek: number; publishMode: 'approval' | 'auto'; topics: number;
+    lastCadenceChangeAt: string | null };
+  lastRunAt: string | null;
+  loop: boolean;
+  persistent: boolean;
+  runtime: RuntimeStatus;
+}
+
+export const fetchOrchestrator = () => request<OrchestratorStatus>('/orchestrator');
+export const saveGoal = (goal: GoalInput) =>
+  request<OrchestratorStatus>('/orchestrator/goal', { method: 'PUT', body: JSON.stringify(goal) });
+export const clearGoal = () => request<OrchestratorStatus>('/orchestrator/goal', { method: 'DELETE' });
+export const runOrchestrator = () =>
+  post<{ action: string; reason?: string; planId?: string; status?: PaceStatus; actions?: number }>('/orchestrator/run?force=true', {});
+export const applyOrchestratorAction = (planId: string, actionId: string) =>
+  post<OrchestratorAction>(`/orchestrator/plans/${planId}/actions/${actionId}/apply`, {});
+export const dismissOrchestratorAction = (planId: string, actionId: string) =>
+  post<OrchestratorAction>(`/orchestrator/plans/${planId}/actions/${actionId}/dismiss`, {});
