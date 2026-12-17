@@ -469,6 +469,8 @@ def _apply_vault_status(art: Dict[str, Any], status: Optional[str]) -> None:
             raise HTTPException(status_code=422, detail="Write the answer before confirming it.")
         if content.upper().startswith("DRAFT, UNCONFIRMED"):
             raise HTTPException(status_code=422, detail="Remove the 'DRAFT, unconfirmed' text and check every fact before confirming.")
+        if "[DECIDE" in content.upper():
+            raise HTTPException(status_code=422, detail="Replace every [DECIDE: ...] placeholder with your answer before confirming.")
         if art.get("status") != "verified":
             art["verifiedAt"] = now
     elif status == "needs_review":
@@ -511,6 +513,7 @@ async def update_vault_article(article_id: str, payload: VaultArticlePatch):
     candidate = {**art, **changes}
     _apply_vault_status(candidate, status)  # validates before anything is written
     art.update(candidate)
+    art.pop("seedRev", None)  # a person touched it: later seed drafts must not overwrite it
     vault_state.save()
     return art
 

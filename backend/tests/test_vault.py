@@ -54,10 +54,30 @@ def test_confirmed_answer_grounds_the_draft():
 
 
 def test_cannot_confirm_an_empty_or_draft_answer():
-    assert client.put(f"{BASE}/vault/kv-8", json={"status": "verified"}).status_code == 422
-    r = client.put(f"{BASE}/vault/kv-1", json={"status": "verified"})  # still the DRAFT text
+    q = client.post(f"{BASE}/vault", json={"title": "Empty", "question": "?"}).json()
+    assert client.put(f"{BASE}/vault/{q['id']}", json={"status": "verified"}).status_code == 422
+    r = client.put(f"{BASE}/vault/kv-1", json={"content": "DRAFT, unconfirmed: 30 days.", "status": "verified"})
     assert r.status_code == 422 and "DRAFT" in r.json()["detail"]
     assert client.get(f"{BASE}/vault").json()[0]["status"] == "needs_review"  # nothing half-written
+
+
+def test_open_decisions_block_confirmation():
+    r = client.put(f"{BASE}/vault/kv-1", json={"status": "verified"})  # the seed draft still has [DECIDE: ...]
+    assert r.status_code == 422 and "DECIDE" in r.json()["detail"]
+    fixed = "Annual plans: refundable within 30 days. Monthly plans and passes are not refunded."
+    assert client.put(f"{BASE}/vault/kv-1", json={"content": fixed, "status": "verified"}).status_code == 200
+
+
+def test_seed_drafts_come_from_the_code_not_invention():
+    for a in store.VAULT:
+        assert a["sources"] or a["id"] == "kv-14", a["id"]  # kv-14: nothing exists to cite
+        assert not a["content"].upper().startswith("DRAFT"), a["id"]
+    text = " ".join(a["content"] for a in store.VAULT)
+    for invented in ("status.projectpretzel.org", "Okta, Azure AD, Google", "no-reply@projectpretzel.org",
+                     "Project → Settings → Export"):
+        assert invented not in text
+    # Review notes are for the owner only: they never appear in what the agent can quote.
+    assert all("[DECIDE" not in a["reviewNotes"] for a in store.VAULT)
 
 
 def test_unconfirming_takes_an_article_out_of_grounding():
@@ -103,3 +123,25 @@ def test_vault_survives_a_restart(tmp_path, monkeypatch):
     assert by_id["kv-1"]["status"] == "verified" and by_id["kv-1"]["content"] == "Refunds within 14 days."
     assert "kv-15" not in by_id          # deleted stays deleted
     assert "kv-99" in by_id              # a seed added in a later release appears
+
+
+def test_untouched_seeds_pick_up_newer_drafts(tmp_path, monkeypatch):
+    """A vault.json written by an older release must not pin the old invented drafts forever."""
+    path = tmp_path / "vault.json"
+    monkeypatch.setenv("VAULT_PATH", str(path))
+    old_untouched = {"id": "kv-3", "status": "needs_review", "updatedAt": None, "title": "Password reset",
+                     "category": "support", "tags": [], "content": "DRAFT, unconfirmed: no-reply@ in 5 minutes."}
+    old_rev = {**copy.deepcopy(next(a for a in store.VAULT if a["id"] == "kv-4")), "seedRev": 1, "content": "old"}
+    edited = {"id": "kv-5", "status": "needs_review", "updatedAt": "2026-12-01T00:00:00+00:00", "title": "Outages",
+              "category": "support", "tags": [], "content": "Our own words."}
+    path.write_text(json.dumps({"version": 1, "articles": [old_untouched, old_rev, edited], "deleted": []}))
+    vault_state.load()
+    by_id = {a["id"]: a for a in store.VAULT}
+    assert "60 minutes" in by_id["kv-3"]["content"] and by_id["kv-3"]["seedRev"] == store.SEED_REV
+    assert "CSV" in by_id["kv-4"]["content"]
+    assert by_id["kv-5"]["content"] == "Our own words."
+
+
+def test_editing_a_seed_takes_ownership_of_it():
+    r = client.put(f"{BASE}/vault/kv-13", json={"content": "Owner, Co-Owner, Team Member."})
+    assert r.status_code == 200 and "seedRev" not in r.json()

@@ -10,7 +10,8 @@ With neither set (tests, local dev) the vault stays in memory only.
 
 The file holds every article plus the ids of deleted seed questions, so a seed
 someone removed doesn't come back. Seeds added in a later release (new ids)
-are appended on load.
+are appended on load, and seed articles nobody has edited are refreshed when a
+release ships newer drafts (store.SEED_REV).
 """
 from __future__ import annotations
 
@@ -55,6 +56,22 @@ def save() -> None:
             logger.error(f"Could not persist the knowledge vault to {path}: {exc}")
 
 
+def _untouched(article: Dict[str, Any]) -> bool:
+    """Nobody has edited this seed article: it still carries seedRev, or (files saved
+    before seedRev existed) it has never been updated."""
+    return "seedRev" in article or article.get("updatedAt") is None
+
+
+def _refresh_seed(article: Dict[str, Any]) -> Dict[str, Any]:
+    """Swap an untouched seed article for a newer seed draft. Edited articles are kept as they are."""
+    seed = next((s for s in store.VAULT if s["id"] == article["id"]), None)
+    if seed is None or not _untouched(article):
+        return article
+    if int(article.get("seedRev") or 0) >= int(seed.get("seedRev") or 0):
+        return article
+    return dict(seed)
+
+
 def load() -> int:
     """Replace the seeded vault with the saved one. Returns the number of articles loaded."""
     path = _path()
@@ -67,6 +84,7 @@ def load() -> int:
         return 0
     saved: List[Dict[str, Any]] = [a for a in raw.get("articles", []) if isinstance(a, dict) and a.get("id")]
     DELETED[:] = [str(i) for i in raw.get("deleted", [])]
+    saved = [_refresh_seed(a) for a in saved]
     known = {a["id"] for a in saved}
     new_seeds = [a for a in store.VAULT if a["id"] not in known and a["id"] not in DELETED]
     store.VAULT[:] = saved + new_seeds

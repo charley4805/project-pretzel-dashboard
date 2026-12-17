@@ -200,8 +200,12 @@ export interface VaultArticle {
   question?: string | null;
   updatedAt?: string | null;
   verifiedAt?: string | null;
+  /** For the owner only: what to check or decide before confirming. Never shown to the agent. */
+  reviewNotes?: string;
+  /** Files the draft was written from. */
+  sources?: string[];
 }
-export type VaultArticleInput = Partial<Omit<VaultArticle, 'id' | 'updatedAt' | 'verifiedAt'>>;
+export type VaultArticleInput = Partial<Omit<VaultArticle, 'id' | 'updatedAt' | 'verifiedAt' | 'reviewNotes' | 'sources'>>;
 
 export const fetchKnowledgeVault = () => request<VaultArticle[]>('/vault');
 export const createVaultArticle = (body: VaultArticleInput & { title: string }) => post<VaultArticle>('/vault', body);

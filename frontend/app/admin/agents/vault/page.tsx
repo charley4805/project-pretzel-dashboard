@@ -32,6 +32,8 @@ type Draft = Omit<VaultArticle, 'id'> & { id?: string };
 
 const EMPTY: Draft = { category: 'support', title: '', content: '', tags: [], status: 'verified', question: '' };
 const isDraftText = (s: string) => s.trim().toUpperCase().startsWith('DRAFT, UNCONFIRMED');
+// Decisions only the owner can make; the server refuses to confirm while any remain.
+const openDecisions = (s: string) => s.match(/\[DECIDE:[^\]]*\]/gi) ?? [];
 
 function when(iso?: string | null) {
   if (!iso) return '';
@@ -132,7 +134,9 @@ export default function KnowledgeVault() {
     }
   }
 
-  const canConfirm = !!editing && editing.content.trim().length > 0 && !isDraftText(editing.content) && editing.title.trim().length > 0;
+  const decisions = editing ? openDecisions(editing.content) : [];
+  const canConfirm = !!editing && editing.content.trim().length > 0 && !isDraftText(editing.content)
+    && decisions.length === 0 && editing.title.trim().length > 0;
 
   return (
     <div className="p-4 md:p-8 space-y-4">
@@ -244,6 +248,14 @@ export default function KnowledgeVault() {
                   </div>
                   <h4 className="text-sm font-semibold text-white">{a.title}</h4>
                   {needs && a.question && <p className="text-xs leading-relaxed" style={{ color: '#FFE3A3' }}>{a.question}</p>}
+                  {needs && openDecisions(a.content).length > 0 && (
+                    <p className="text-[10px] font-semibold text-amber-300/90">
+                      {openDecisions(a.content).length} decision{openDecisions(a.content).length === 1 ? '' : 's'} for you
+                    </p>
+                  )}
+                  {needs && a.content && openDecisions(a.content).length === 0 && (a.sources?.length ?? 0) > 0 && (
+                    <p className="text-[10px] font-semibold text-sky-300/90">Drafted from the code: check and confirm</p>
+                  )}
                   {a.content && (
                     <p className="text-xs leading-relaxed line-clamp-3" style={{ color: '#9AA4B8' }}>
                       {needs && isDraftText(a.content) ? <span className="text-amber-400/80">Unverified draft: </span> : null}
@@ -303,6 +315,22 @@ export default function KnowledgeVault() {
                     This text was invented as a placeholder. Check every fact, rewrite it, and remove the “DRAFT, unconfirmed” prefix before confirming.
                   </div>
                 )}
+                {editing.reviewNotes && (
+                  <div className="rounded-lg p-3 text-xs leading-relaxed whitespace-pre-line" style={{ background: 'rgba(56,189,248,0.07)', color: '#BAE6FD', border: '1px solid rgba(56,189,248,0.2)' }}>
+                    <span className="font-semibold">Before you confirm (only you see this): </span>{editing.reviewNotes}
+                  </div>
+                )}
+                {decisions.length > 0 && (
+                  <div className="flex gap-2 rounded-lg p-3 text-xs" style={{ background: 'rgba(252,129,74,0.08)', color: '#FDBA9A', border: '1px solid rgba(252,129,74,0.25)' }}>
+                    <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-semibold mb-1">Replace {decisions.length === 1 ? 'this placeholder' : `these ${decisions.length} placeholders`} with your answer:</p>
+                      <ul className="list-disc pl-4 space-y-0.5">
+                        {decisions.map((d, i) => <li key={i}>{d.replace(/^\[DECIDE:\s*/i, '').replace(/\]$/, '')}</li>)}
+                      </ul>
+                    </div>
+                  </div>
+                )}
                 <div>
                   <label className="text-[10px] font-bold uppercase tracking-wider mb-1 block" style={{ color: '#9AA4B8' }}>Answer (what the agent may tell customers)</label>
                   <textarea
@@ -330,6 +358,14 @@ export default function KnowledgeVault() {
                     />
                   </div>
                 </div>
+                {(editing.sources?.length ?? 0) > 0 && (
+                  <details className="text-[11px]" style={{ color: '#7B8599' }}>
+                    <summary className="cursor-pointer select-none">Where this draft came from ({editing.sources!.length})</summary>
+                    <ul className="mt-1 space-y-0.5 font-mono break-all">
+                      {editing.sources!.map((src) => <li key={src}>{src}</li>)}
+                    </ul>
+                  </details>
+                )}
                 {editError && <p className="text-xs text-red-300">{editError}</p>}
               </div>
 
@@ -353,7 +389,7 @@ export default function KnowledgeVault() {
                     onClick={() => save('verified')}
                     disabled={saving || !canConfirm}
                     className="btn-primary text-xs disabled:opacity-50"
-                    title={canConfirm ? 'The support agent will use this answer' : 'Write a real answer first'}
+                    title={canConfirm ? 'The support agent will use this answer' : decisions.length ? 'Replace every [DECIDE: …] first' : 'Write a real answer first'}
                   >
                     {saving ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle2 size={12} />}
                     {editing.status === 'verified' && editing.id ? 'Save' : 'Save & confirm'}
