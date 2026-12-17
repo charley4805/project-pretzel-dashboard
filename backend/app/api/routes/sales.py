@@ -5,6 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, Query
 from sqlalchemy import func, select, case, text
 
+from app import pricing  # plan prices and the "is this row revenue?" rule
 from app.knot import knot_get
 from app.metrics import pct_delta
 from app.models.database import AsyncSessionLocal
@@ -17,37 +18,6 @@ from app.models.pretzel import (
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
-
-# ── Tier display mapping ───────────────────────────────────────────────────────
-# Maps user_subscriptions.tier → dashboard display label
-TIER_DISPLAY: dict[str, str] = {
-    "base":              "Solo",
-    "diy_monthly":       "Solo",
-    "base_pass":         "Solo",
-    "pro":               "Pro",
-    "power":             "Team",
-    "power_unlimited":   "Team",
-    "power_pass":        "Team",
-    "group_base":        "Group",
-    "group":             "Group",
-    "group_power":       "Group",
-}
-
-# Monthly price per tier (USD). Used for MRR calculation.
-TIER_MONTHLY_PRICE: dict[str, float] = {
-    "base":              0,
-    "diy_monthly":       0,
-    "base_pass":         0,
-    "pro":               19,
-    "power":             49,
-    "power_unlimited":   89,
-    "power_pass":        49,
-    "group_base":        89,
-    "group":             199,
-    "group_power":       199,
-}
-
-ACTIVE_STATUSES = ("active", "trialing")
 
 # ── Contract pipeline stage mapping ───────────────────────────────────────────
 # Maps contracts.status → ordered pipeline stage
@@ -70,77 +40,109 @@ def _prev_month_start() -> datetime.datetime:
     return (ms - datetime.timedelta(days=1)).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
 
+async def _current_subscription_rows(db):
+    """Active and trialing subscriptions, grouped by plan code, status and provider."""
+    rows = await db.execute(
+        select(
+            PretzelUserSubscription.tier,
+            PretzelUserSubscription.status,
+            PretzelUserSubscription.provider,
+            func.count().label("n"),
+        )
+        .where(PretzelUserSubscription.status.in_(pricing.CURRENT_STATUSES))
+        .group_by(
+            PretzelUserSubscription.tier,
+            PretzelUserSubscription.status,
+            PretzelUserSubscription.provider,
+        )
+    )
+    return rows.fetchall()
+
+
+def _classify(status, provider) -> str:
+    if pricing.is_paying(status, provider):
+        return "paying"
+    if status == "trialing":
+        return "trialing"
+    if (provider or "").lower() == "free":
+        return "free"
+    return "comped"  # beta access, manual grants, legacy rows without a provider
+
+
+_PAYING = (
+    PretzelUserSubscription.status == pricing.PAID_STATUS,
+    func.lower(PretzelUserSubscription.provider) == pricing.PAID_PROVIDER,
+)
+
+
 @router.get("/overview")
 async def get_sales_overview():
     try:
         async with AsyncSessionLocal() as db:
             month_start = _month_start()
-            prev_month = _prev_month_start()
 
-            # Active subscriptions
-            active_q = await db.execute(
-                select(
-                    PretzelUserSubscription.tier,
-                    func.count().label("cnt"),
-                )
-                .where(PretzelUserSubscription.status.in_(ACTIVE_STATUSES))
-                .group_by(PretzelUserSubscription.tier)
-            )
-            tier_counts = {row.tier: row.cnt for row in active_q.fetchall()}
-
-            active_subscriptions = sum(tier_counts.values())
-            mrr = sum(
-                cnt * TIER_MONTHLY_PRICE.get(tier, 0)
-                for tier, cnt in tier_counts.items()
-            )
+            buckets = {"paying": 0, "trialing": 0, "free": 0, "comped": 0}
+            mrr = 0.0
+            unpriced: set[str] = set()
+            for row in await _current_subscription_rows(db):
+                kind = _classify(row.status, row.provider)
+                buckets[kind] += row.n
+                if kind == "paying":
+                    if pricing.plan(row.tier) is None:
+                        unpriced.add(row.tier)
+                    mrr += row.n * pricing.monthly_price(row.tier)
+            mrr = round(mrr, 2)
             arr = round(mrr * 12)
+            paying = buckets["paying"]
 
-            # Active subscriptions last month (for delta)
+            # Paying subscriptions that existed before this month (for delta)
             active_prev_q = await db.execute(
                 select(func.count()).select_from(PretzelUserSubscription)
-                .where(
-                    PretzelUserSubscription.status.in_(ACTIVE_STATUSES),
-                    PretzelUserSubscription.created_at < month_start,
-                )
+                .where(*_PAYING, PretzelUserSubscription.created_at < month_start)
             )
             active_prev = active_prev_q.scalar() or 0
-            active_subs_delta = pct_delta(active_subscriptions, active_prev)
+            active_subs_delta = pct_delta(paying, active_prev)
 
-            # MRR last month estimate (tier counts at prev month start are hard to
-            # reconstruct without a snapshot table, so we skip the delta for now)
+            # MRR last month needs a snapshot table to reconstruct; no delta yet
             mrr_delta = None
 
-            # Trial starts that converted to active this month
+            # Trials that converted to paid this month
             trial_conv_q = await db.execute(
                 select(func.count()).select_from(PretzelUserSubscription)
                 .where(
-                    PretzelUserSubscription.status == "active",
-                    PretzelUserSubscription.trial_used == True,
+                    *_PAYING,
+                    PretzelUserSubscription.trial_used == True,  # noqa: E712
                     PretzelUserSubscription.subscription_started_at >= month_start,
                 )
             )
             trial_conversions_this_month = trial_conv_q.scalar() or 0
 
-            # Churn rate: cancellations this month / active at month start
+            # Churn: paid subscriptions canceled this month / paying at month start
             churn_q = await db.execute(
                 select(func.count()).select_from(PretzelUserSubscription)
                 .where(
                     PretzelUserSubscription.status == "canceled",
+                    func.lower(PretzelUserSubscription.provider) == pricing.PAID_PROVIDER,
                     PretzelUserSubscription.updated_at >= month_start,
                 )
             )
             churned = churn_q.scalar() or 0
             churn_rate = round(churned / max(active_prev, 1) * 100, 2)
 
-            arpu = round(mrr / active_subscriptions, 2) if active_subscriptions else 0.0
+            arpu = round(mrr / paying, 2) if paying else 0.0
 
         return {
             "mrr": mrr,
             "mrr_delta": mrr_delta,
             "arr": arr,
             "arr_delta": mrr_delta,
-            "active_subscriptions": active_subscriptions,
+            # Paying = active Stripe subscriptions; the rest are broken out below
+            "active_subscriptions": paying,
             "active_subs_delta": active_subs_delta,
+            "trialing": buckets["trialing"],
+            "free_accounts": buckets["free"],
+            "comped_accounts": buckets["comped"],
+            "unpriced_tiers": sorted(unpriced),
             "trial_conversions_this_month": trial_conversions_this_month,
             "trial_conv_delta": None,  # no prior-month baseline yet
             "churn_rate": churn_rate,
@@ -188,30 +190,24 @@ async def get_revenue_chart():
 async def get_subscription_tiers():
     try:
         async with AsyncSessionLocal() as db:
-            rows = await db.execute(
-                select(
-                    PretzelUserSubscription.tier,
-                    func.count().label("count"),
-                )
-                .where(PretzelUserSubscription.status.in_(ACTIVE_STATUSES))
-                .group_by(PretzelUserSubscription.tier)
-                .order_by(func.count().desc())
-            )
-            raw = rows.fetchall()
+            raw = await _current_subscription_rows(db)
 
-            # Aggregate by display label
-            aggregated: dict[str, dict] = {}
-            for row in raw:
-                label = TIER_DISPLAY.get(row.tier, row.tier.capitalize())
-                price = TIER_MONTHLY_PRICE.get(row.tier, 0)
-                if label not in aggregated:
-                    aggregated[label] = {"tier": label, "count": 0, "mrr": 0}
-                aggregated[label]["count"] += row.count
-                aggregated[label]["mrr"] += row.count * price
+        aggregated: dict[str, dict] = {}
+        unpriced: set[str] = set()
+        for row in raw:
+            if pricing.plan(row.tier) is None:
+                unpriced.add(row.tier)
+            label = pricing.family(row.tier)
+            entry = aggregated.setdefault(label, {"tier": label, "count": 0, "paying": 0, "mrr": 0.0})
+            entry["count"] += row.n
+            if pricing.is_paying(row.status, row.provider):
+                entry["paying"] += row.n
+                entry["mrr"] += row.n * pricing.monthly_price(row.tier)
 
-            tiers = list(aggregated.values())
-
-        return {"tiers": tiers}
+        tiers = sorted(aggregated.values(), key=lambda t: (-t["mrr"], -t["count"]))
+        for t in tiers:
+            t["mrr"] = round(t["mrr"], 2)
+        return {"tiers": tiers, "unpriced_tiers": sorted(unpriced)}
     except Exception:
         logger.exception("subscriptions query failed")
         return {"tiers": []}

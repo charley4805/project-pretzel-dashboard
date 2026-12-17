@@ -130,35 +130,34 @@ async def _social_visits(start: dt.datetime, end: dt.datetime) -> Reading:
         "AND created_at >= :s AND created_at < :e", {"s": start, "e": end})
 
 
-def _paid_tiers() -> List[str]:
-    from app.api.routes.sales import TIER_MONTHLY_PRICE
-    return [t for t, price in TIER_MONTHLY_PRICE.items() if price > 0]
-
-
 async def _paid_subscriptions(start: dt.datetime, end: dt.datetime) -> Reading:
-    tiers = _paid_tiers()
-    placeholders = ", ".join(f":t{i}" for i in range(len(tiers)))
+    # New paying Stripe subscriptions on a recurring plan (same rule as Sales).
+    from app import pricing
+
+    codes = pricing.recurring_codes()
+    placeholders = ", ".join(f":t{i}" for i in range(len(codes)))
     return await _db_scalar(
-        "SELECT COUNT(*) FROM user_subscriptions WHERE status IN ('active', 'trialing') "
+        "SELECT COUNT(*) FROM user_subscriptions WHERE status = :st AND LOWER(provider) = :prov "
         f"AND tier IN ({placeholders}) "
         "AND COALESCE(subscription_started_at, created_at) >= :s AND COALESCE(subscription_started_at, created_at) < :e",
-        {"s": start, "e": end, **{f"t{i}": t for i, t in enumerate(tiers)}})
+        {"s": start, "e": end, "st": pricing.PAID_STATUS, "prov": pricing.PAID_PROVIDER,
+         **{f"t{i}": t for i, t in enumerate(codes)}})
 
 
 async def _mrr(start: dt.datetime, end: dt.datetime) -> Reading:
     try:
         from sqlalchemy import text as sa_text
 
-        from app.api.routes.sales import ACTIVE_STATUSES, TIER_MONTHLY_PRICE
+        from app import pricing
         from app.models.database import AsyncSessionLocal
 
-        # Same definition as the Sales page's MRR card: active/trialing count × tier price.
-        placeholders = ", ".join(f":st{i}" for i in range(len(ACTIVE_STATUSES)))
+        # Same definition as the Sales page's MRR card: paying Stripe subscriptions × plan price.
         async with AsyncSessionLocal() as db:
             rows = (await db.execute(sa_text(
-                f"SELECT tier, COUNT(*) AS n FROM user_subscriptions WHERE status IN ({placeholders}) GROUP BY tier"
-            ), {f"st{i}": s for i, s in enumerate(ACTIVE_STATUSES)})).fetchall()
-        return float(sum(r.n * TIER_MONTHLY_PRICE.get(r.tier, 0) for r in rows)), ""
+                "SELECT tier, COUNT(*) AS n FROM user_subscriptions "
+                "WHERE status = :st AND LOWER(provider) = :prov GROUP BY tier"
+            ), {"st": pricing.PAID_STATUS, "prov": pricing.PAID_PROVIDER})).fetchall()
+        return round(float(sum(r.n * pricing.monthly_price(r.tier) for r in rows)), 2), ""
     except Exception as exc:
         logger.warning("orchestrator MRR query failed: %s", exc)
         return None, f"Pretzel.io database unavailable ({type(exc).__name__})"
