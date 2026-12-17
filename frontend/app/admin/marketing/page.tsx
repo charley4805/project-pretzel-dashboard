@@ -22,6 +22,13 @@ function Disconnected({ label = 'Disconnected — data unavailable' }: { label?:
   );
 }
 
+/** Knot sends "+25%", "-10%", "0%" or "new"; only real movement gets a colour. */
+const deltaTone = (delta?: string | null) =>
+  delta?.startsWith('+') ? 'text-emerald-400'
+    : delta?.startsWith('-') ? 'text-rose-400'
+      : delta === 'new' ? 'text-sky-400'
+        : 'text-slate-500';
+
 export default function MarketingCommandCenter() {
   const [data, setData] = useState<any>(null);
   const [agentsOverview, setAgentsOverview] = useState<any>(null);
@@ -252,8 +259,7 @@ export default function MarketingCommandCenter() {
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
                     <span className="text-slate-500 text-xs font-mono">{t.count.toLocaleString()}</span>
-                    <span className={`text-xs font-semibold w-10 text-right ${t.delta?.startsWith('+') ? 'text-emerald-400' : 'text-rose-400'
-                      }`}>{t.delta}</span>
+                    <span className={`text-xs font-semibold w-10 text-right ${deltaTone(t.delta)}`}>{t.delta}</span>
                   </div>
                 </div>
               ))}
