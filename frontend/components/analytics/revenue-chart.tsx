@@ -11,7 +11,11 @@ import {
   ResponsiveContainer,
 } from 'recharts';
 
+/** True when the series has at least one non-zero point (Knot is hardcoded to 0 until it's wired). */
+export const hasSeries = (data: any[], key: string) => data.some(d => Number(d?.[key]) > 0);
+
 export function RevenueChart({ data }: { data: any[] }) {
+  const showKnot = hasSeries(data, 'knot');
   return (
     <ResponsiveContainer width="100%" height="100%">
       <AreaChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
@@ -59,13 +63,15 @@ export function RevenueChart({ data }: { data: any[] }) {
           strokeWidth={2}
           fill="url(#colorPretzel)"
         />
-        <Area
-          type="monotone"
-          dataKey="knot"
-          stroke="#60a5fa"
-          strokeWidth={2}
-          fill="url(#colorKnot)"
-        />
+        {showKnot && (
+          <Area
+            type="monotone"
+            dataKey="knot"
+            stroke="#60a5fa"
+            strokeWidth={2}
+            fill="url(#colorKnot)"
+          />
+        )}
       </AreaChart>
     </ResponsiveContainer>
   );

@@ -62,6 +62,7 @@ import {
   type OutreachDraft,
 } from '@/lib/api';
 import { RuntimeBadge, SourceTag } from '@/components/agents/runtime-badge';
+import { SampleDataNotice, hasSampleRecords } from '@/components/agents/sample-data-notice';
 
 // -------------------------------------------
 // TYPES
@@ -338,7 +339,7 @@ function KanbanBoard({
                             {...provided.draggableProps}
                             {...provided.dragHandleProps}
                             onClick={() => onCardClick(lead)}
-                            className="bg-slate-900/40 rounded-lg border border-slate-800 p-3.5 cursor-grab active:cursor-grabbing hover:shadow-md hover:bg-slate-800/50 transition-all duration-200 group"
+                            className="bg-[#0f1420] rounded-lg border border-slate-800 p-3.5 cursor-grab active:cursor-grabbing hover:shadow-md hover:bg-slate-900 transition-all duration-200 group"
                             style={{
                               ...provided.draggableProps.style,
                               transform: snapshot.isDragging
@@ -359,7 +360,7 @@ function KanbanBoard({
                                 <span className="text-[13px] font-semibold text-slate-200 truncate">{lead.name}</span>
                               </div>
                               <div
-                                className="flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold border-2 bg-slate-900/40"
+                                className="flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold border-2 bg-slate-950"
                                 style={{ borderColor: getScoreColor(lead.score), color: getScoreColor(lead.score) }}
                               >
                                 {lead.score}
@@ -1125,10 +1126,15 @@ export default function LeadGen() {
   const [activeTab, setActiveTab] = useState('pipeline');
   const [selectedLead, setSelectedLead] = useState<LeadCard | null>(null);
   const [leads, setLeads] = useState<LeadCard[]>(defaultLeads);
+  // The page starts from built-in sample leads; say so until real ones arrive.
+  const [sampleState, setSampleState] = useState<'checking' | 'sample' | 'offline' | 'live'>('checking');
   useEffect(() => {
     fetchLeadsPipeline()
-      .then(data => setLeads(prev => mergeById(prev, data, normalizeLead)))
-      .catch(() => { /* backend offline: keep sample pipeline */ });
+      .then(data => {
+        setLeads(prev => mergeById(prev, data, normalizeLead));
+        setSampleState(hasSampleRecords(data) ? 'sample' : 'live');
+      })
+      .catch(() => setSampleState('offline')); // backend offline: keep sample pipeline
   }, []);
 
   const handleStageChange = useCallback((leadId: string, stage: PipelineStage) => {
@@ -1151,6 +1157,12 @@ export default function LeadGen() {
         </div>
         <KpiPills />
       </div>
+
+      {(sampleState === 'sample' || sampleState === 'offline') && (
+        <div className="mb-6 rounded-lg overflow-hidden">
+          <SampleDataNotice what="leads" offline={sampleState === 'offline'} />
+        </div>
+      )}
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">

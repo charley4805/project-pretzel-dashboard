@@ -5,6 +5,8 @@ from typing import Optional
 from fastapi import APIRouter, Query
 from sqlalchemy import func, select
 
+from app.knot import knot_get
+from app.metrics import pct_delta
 from app.models.analytics_events import AnalyticsEvent
 from app.models.database import AsyncSessionLocal
 from app.models.pretzel import PretzelUser, PretzelUserSubscription
@@ -42,10 +44,8 @@ async def get_marketing_overview(
                 select(func.count()).select_from(PretzelUser)
                 .where(PretzelUser.created_at >= yesterday, PretzelUser.created_at < today)
             )
-            new_signups_yesterday = signups_yesterday_q.scalar() or 1
-            new_signups_delta = round(
-                (new_signups_today - new_signups_yesterday) / new_signups_yesterday * 100, 1
-            )
+            new_signups_yesterday = signups_yesterday_q.scalar() or 0
+            new_signups_delta = pct_delta(new_signups_today, new_signups_yesterday)
 
             # Visitors today — distinct sessions
             visitors_q = await db.execute(
@@ -59,10 +59,8 @@ async def get_marketing_overview(
                 select(func.count(func.distinct(AnalyticsEvent.session_id)))
                 .where(AnalyticsEvent.created_at >= yesterday, AnalyticsEvent.created_at < today)
             )
-            visitors_yesterday = visitors_yesterday_q.scalar() or 1
-            visitors_delta = round(
-                (visitors_today - visitors_yesterday) / visitors_yesterday * 100, 1
-            )
+            visitors_yesterday = visitors_yesterday_q.scalar() or 0
+            visitors_delta = pct_delta(visitors_today, visitors_yesterday)
 
             # Trial starts today
             trials_q = await db.execute(
@@ -83,10 +81,8 @@ async def get_marketing_overview(
                     PretzelUserSubscription.created_at < today,
                 )
             )
-            trials_yesterday = trials_yesterday_q.scalar() or 1
-            trial_delta = round(
-                (trial_starts_today - trials_yesterday) / trials_yesterday * 100, 1
-            )
+            trials_yesterday = trials_yesterday_q.scalar() or 0
+            trial_delta = pct_delta(trial_starts_today, trials_yesterday)
 
             # Conversion rate: signups / visitors
             conversion_rate = round(
@@ -96,7 +92,11 @@ async def get_marketing_overview(
             conversion_yesterday = round(
                 new_signups_yesterday / visitors_yesterday * 100, 2
             ) if visitors_yesterday else 0.0
-            conversion_delta = round(conversion_rate - conversion_yesterday, 2)
+            # Percentage points, and only when both days had visitors.
+            conversion_delta = (
+                round(conversion_rate - conversion_yesterday, 2)
+                if visitors_today and visitors_yesterday else None
+            )
 
         return {
             "new_signups_today": new_signups_today,
@@ -110,12 +110,7 @@ async def get_marketing_overview(
         }
     except Exception:
         logger.exception("marketing overview query failed")
-        return {
-            "new_signups_today": 0, "new_signups_delta": 0,
-            "conversion_rate": 0, "conversion_delta": 0,
-            "visitors_today": 0, "visitors_delta": 0,
-            "trial_starts_today": 0, "trial_delta": 0,
-        }
+        return {"available": False, "reason": "Marketing metrics query failed"}
 
 
 @router.get("/funnel")
@@ -236,22 +231,11 @@ async def get_signup_trends():
 
 @router.get("/search-terms")
 async def get_top_search_terms(limit: int = Query(10)):
-    """Top search terms from PretzelKnot directory search log."""
-    import os
-    import httpx
-
-    knot_url = os.getenv("KNOT_API_URL", "")
-    if knot_url:
-        try:
-            async with httpx.AsyncClient(timeout=5) as client:
-                resp = await client.get(
-                    f"{knot_url}/api/admin/search-terms?limit={limit}"
-                )
-                if resp.status_code == 200:
-                    return resp.json()
-        except Exception:
-            logger.exception("knot search terms fetch failed")
-    return {"terms": []}
+    """Top search terms from the PretzelKnot directory search log."""
+    d, reason = await knot_get("/api/admin/search-terms", params={"limit": limit})
+    if d is None:
+        return {"terms": [], "available": False, "reason": reason}
+    return {**d, "available": True}
 
 
 @router.get("/campaigns")
@@ -260,4 +244,8 @@ async def get_campaigns():
     Campaign performance from external ad platforms.
     TODO: integrate Google Ads API + Meta Marketing API.
     """
-    return {"campaigns": []}
+    return {
+        "campaigns": [],
+        "available": False,
+        "reason": "Ad platforms not connected yet (Google Ads, Meta)",
+    }

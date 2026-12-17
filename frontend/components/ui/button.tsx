@@ -36,20 +36,24 @@ const buttonVariants = cva(
     }
 )
 
-function Button({
-    className,
-    variant = "default",
-    size = "default",
-    asChild = false,
-    ...props
-}: React.ComponentProps<"button"> &
-    VariantProps<typeof buttonVariants> & {
-        asChild?: boolean
-    }) {
+// forwardRef: Radix triggers (`<DropdownMenuTrigger asChild><Button/>`) attach a
+// ref to their child to position and toggle the menu. On React 18 a plain
+// function component drops that ref, so menus on a <Button> never opened.
+const Button = React.forwardRef<
+    HTMLButtonElement,
+    React.ComponentProps<"button"> &
+        VariantProps<typeof buttonVariants> & {
+            asChild?: boolean
+        }
+>(function Button(
+    { className, variant = "default", size = "default", asChild = false, ...props },
+    ref,
+) {
     const Comp = asChild ? Slot : "button"
 
     return (
         <Comp
+            ref={ref}
             data-slot="button"
             data-variant={variant}
             data-size={size}
@@ -57,6 +61,6 @@ function Button({
             {...props}
         />
     )
-}
+})
 
 export { Button, buttonVariants }

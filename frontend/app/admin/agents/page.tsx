@@ -121,7 +121,12 @@ export default function Overview() {
   const [overview, setOverview] = useState<AgentsOverview | null>(null);
 
   const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; }, []);
+  // Set true on (re)mount too: React strict mode mounts, unmounts and remounts in
+  // dev, and a cleanup-only effect left this false forever (sample data in dev).
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const loadOverview = useCallback(
     () =>
       fetchAgentsOverview()
