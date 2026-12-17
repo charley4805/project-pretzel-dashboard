@@ -9,12 +9,13 @@ is declared BEFORE the catch-all /{agent_type} and /{agent_id}/... routes.
 from typing import Any, Dict, List, Optional
 
 import datetime as dt
+import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from pydantic import ValidationError
 
-from app.agents import gmail_tickets, runtime, social_ops, store
+from app.agents import gmail_tickets, runtime, social_ops, store, vault_state
 from app.agents.publisher import get_publisher
 from app.auth import require_admin
 from app.agents.config import AGENT_KINDS, EFFORTS, MODELS
@@ -430,14 +431,98 @@ async def get_social_attribution(days: int = 30):
 
 @router.get("/vault")
 async def get_knowledge_vault():
-    return store.VAULT
+    """Articles, unconfirmed questions first: only verified ones are used to answer customers."""
+    order = {"needs_review": 0, "verified": 1}
+    return sorted(store.VAULT, key=lambda a: order.get(a.get("status", "verified"), 1))
+
+
+class VaultArticleIn(BaseModel):
+    category: str = Field("support", pattern="^(support|social|leadgen|general)$")
+    title: str = Field(..., min_length=1, max_length=200)
+    content: str = Field("", max_length=20000)
+    tags: List[str] = []
+    question: Optional[str] = Field(None, max_length=1000)
+    status: Optional[str] = Field(None, pattern="^(verified|needs_review)$")
+
+
+class VaultArticlePatch(BaseModel):
+    category: Optional[str] = Field(None, pattern="^(support|social|leadgen|general)$")
+    title: Optional[str] = Field(None, min_length=1, max_length=200)
+    content: Optional[str] = Field(None, max_length=20000)
+    tags: Optional[List[str]] = None
+    question: Optional[str] = Field(None, max_length=1000)
+    status: Optional[str] = Field(None, pattern="^(verified|needs_review)$")
+
+
+def _vault_article(article_id: str) -> Dict[str, Any]:
+    art = next((a for a in store.VAULT if a["id"] == article_id), None)
+    if art is None:
+        raise HTTPException(status_code=404, detail="Article not found")
+    return art
+
+
+def _apply_vault_status(art: Dict[str, Any], status: Optional[str]) -> None:
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    if status == "verified":
+        content = (art.get("content") or "").strip()
+        if not content:
+            raise HTTPException(status_code=422, detail="Write the answer before confirming it.")
+        if content.upper().startswith("DRAFT, UNCONFIRMED"):
+            raise HTTPException(status_code=422, detail="Remove the 'DRAFT, unconfirmed' text and check every fact before confirming.")
+        if art.get("status") != "verified":
+            art["verifiedAt"] = now
+    elif status == "needs_review":
+        art["verifiedAt"] = None
+    if status:
+        art["status"] = status
+    art["updatedAt"] = now
 
 
 @router.post("/vault")
-async def add_vault_article(payload: schemas.KnowledgeArticleCreate):
-    article = {"id": store.new_id("kv"), **payload.model_dump(), "tags": payload.tags or []}
-    store.VAULT.append(article)
-    return article
+async def add_vault_article(payload: VaultArticleIn):
+    """A person wrote this, so it is confirmed unless it is only a question (no answer yet)."""
+    art = {
+        "id": f"kv-{uuid.uuid4().hex[:8]}",
+        "category": payload.category,
+        "title": payload.title.strip(),
+        "content": payload.content.strip(),
+        "tags": [t.strip().lower() for t in payload.tags if t.strip()],
+        "question": payload.question,
+        "status": "needs_review",
+        "updatedAt": None,
+        "verifiedAt": None,
+    }
+    _apply_vault_status(art, payload.status or ("verified" if art["content"] else "needs_review"))
+    store.VAULT.append(art)
+    vault_state.save()
+    return art
+
+
+@router.put("/vault/{article_id}")
+async def update_vault_article(article_id: str, payload: VaultArticlePatch):
+    art = _vault_article(article_id)
+    changes = payload.model_dump(exclude_unset=True)
+    status = changes.pop("status", None)
+    if "tags" in changes:
+        changes["tags"] = [t.strip().lower() for t in changes["tags"] or [] if t.strip()]
+    for key in ("title", "content"):
+        if key in changes and changes[key] is not None:
+            changes[key] = changes[key].strip()
+    candidate = {**art, **changes}
+    _apply_vault_status(candidate, status)  # validates before anything is written
+    art.update(candidate)
+    vault_state.save()
+    return art
+
+
+@router.delete("/vault/{article_id}")
+async def delete_vault_article(article_id: str):
+    art = _vault_article(article_id)
+    store.VAULT.remove(art)
+    if article_id not in vault_state.DELETED:
+        vault_state.DELETED.append(article_id)
+    vault_state.save()
+    return {"deleted": article_id}
 
 
 @router.post("/training/example")

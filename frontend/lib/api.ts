@@ -130,6 +130,10 @@ export interface SupportReplyResult extends GenerationMeta {
   sentiment: string | null;
   suggestedStatus: string | null;
   sources: string[];
+  /** Vault questions that match this ticket but nobody has confirmed yet (not used in the reply). */
+  unconfirmedTopics?: { id: string; title: string }[];
+  /** Facts the agent needed that the vault doesn't have, phrased as questions for the owner. */
+  knowledgeGaps?: string[];
   sentMessage: Record<string, unknown> | null;
 }
 
@@ -184,7 +188,27 @@ export const fetchSupportSource = () => request<SupportSource>('/support/source'
 export const syncSupportInbox = () => post<SupportSource>('/support/sync', {});
 export const fetchSocialCampaigns = () => request<unknown[]>('/social/campaigns');
 export const fetchLeadsPipeline = () => request<unknown[]>('/leads/pipeline');
-export const fetchKnowledgeVault = () => request<unknown[]>('/vault');
+export type VaultCategory = 'support' | 'social' | 'leadgen' | 'general';
+export type VaultStatus = 'verified' | 'needs_review';
+export interface VaultArticle {
+  id: string;
+  category: VaultCategory;
+  title: string;
+  content: string;
+  tags: string[];
+  status: VaultStatus;
+  question?: string | null;
+  updatedAt?: string | null;
+  verifiedAt?: string | null;
+}
+export type VaultArticleInput = Partial<Omit<VaultArticle, 'id' | 'updatedAt' | 'verifiedAt'>>;
+
+export const fetchKnowledgeVault = () => request<VaultArticle[]>('/vault');
+export const createVaultArticle = (body: VaultArticleInput & { title: string }) => post<VaultArticle>('/vault', body);
+export const updateVaultArticle = (id: string, body: VaultArticleInput) =>
+  request<VaultArticle>(`/vault/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) });
+export const deleteVaultArticle = (id: string) =>
+  request<{ deleted: string }>(`/vault/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 // ── Agent actions ───────────────────────────────────────────
 

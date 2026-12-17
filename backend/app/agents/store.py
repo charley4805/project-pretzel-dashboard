@@ -230,19 +230,82 @@ ENGAGEMENT: List[Dict[str, Any]] = [
 # KNOWLEDGE VAULT (grounding for the support agent)
 # ════════════════════════════════════════════════════════════
 
+# Every seeded article is a QUESTION for the owner, not a fact. The text that
+# shipped here before was invented (refund window, SSO, status page...) and the
+# agent quoted it to customers. Only articles a person has confirmed
+# (status "verified") are used to ground replies; see search_vault.
+#   status: "verified" | "needs_review"
+#   question: what the owner must answer before the article can be confirmed
+# Edits persist via vault_state (vault.json next to the agent settings).
+
+def _q(aid: str, category: str, title: str, question: str, tags: List[str], draft: str = "") -> Dict[str, Any]:
+    return {"id": aid, "category": category, "title": title, "content": draft, "tags": tags,
+            "status": "needs_review", "question": question, "updatedAt": None, "verifiedAt": None}
+
+
 VAULT: List[Dict[str, Any]] = [
-    {"id": "kv-1", "category": "support", "title": "Refund Policy", "content": "Refunds can be requested within 30 days of a charge. Support cannot issue refunds directly; billing reviews every request within 2 business days.", "tags": ["billing", "refund"]},
-    {"id": "kv-2", "category": "support", "title": "Account Access & SSO", "content": "SSO (Okta, Azure AD, Google) is configured by workspace admins under Settings → Security. If an SSO change locks users out, admins can sign in with the break-glass owner account; otherwise escalate to the security team.", "tags": ["sso", "login", "account"]},
-    {"id": "kv-3", "category": "support", "title": "Password Reset", "content": "Reset emails come from no-reply@projectpretzel.org and can take 5 minutes. Ask the user to check spam and allowlist the sender. If still missing after 15 minutes, escalate to account support.", "tags": ["password", "account"]},
-    {"id": "kv-4", "category": "support", "title": "Data Export", "content": "Project data can be exported to CSV from Project → Settings → Export. Documents export as a ZIP.", "tags": ["export", "data"]},
-    {"id": "kv-5", "category": "support", "title": "Incidents & API Errors", "content": "For 5xx API errors, check status.projectpretzel.org first. Collect request IDs and timestamps from the customer and escalate to engineering for anything lasting over 15 minutes.", "tags": ["api", "errors", "incident"]},
-    {"id": "kv-6", "category": "social", "title": "Brand Voice Guidelines", "content": "Practical, confident, a little dry-witted. Written for builders and operators.", "tags": ["brand", "voice"]},
-    {"id": "kv-7", "category": "leadgen", "title": "Ideal Customer Profile", "content": "Construction and trades businesses, 5–500 people, with pain around contractor coordination, project communication and documents.", "tags": ["icp", "targeting"]},
+    _q("kv-1", "support", "Refund policy",
+       "Do you give refunds? Within how many days of a charge, who approves them, and how long until the money is back?",
+       ["billing", "refund"],
+       "DRAFT, unconfirmed: Refunds can be requested within 30 days of a charge. Support cannot issue refunds "
+       "directly; billing reviews every request within 2 business days."),
+    _q("kv-8", "support", "Plans, billing cycle & upgrades",
+       "Which plans exist and what do they cost? When does the billing cycle reset, and how is an upgrade mid-cycle charged?",
+       ["billing", "plan", "pricing", "upgrade", "invoice"]),
+    _q("kv-9", "support", "Cancelling a subscription",
+       "How does a customer cancel (self-serve or via support)? When does access end, and what happens to their project data?",
+       ["cancel", "cancellation", "subscription", "billing"]),
+    _q("kv-2", "support", "Account access & SSO",
+       "Do you offer SSO? With which providers and on which plans? What should a workspace do if users are locked out?",
+       ["sso", "login", "account", "access", "locked"],
+       "DRAFT, unconfirmed: SSO (Okta, Azure AD, Google) is configured by workspace admins under Settings → Security."),
+    _q("kv-3", "support", "Password reset",
+       "Which address sends password-reset emails, how long do they take, and what should support do if one never arrives?",
+       ["password", "reset", "login", "account", "email"],
+       "DRAFT, unconfirmed: Reset emails come from no-reply@projectpretzel.org and can take 5 minutes."),
+    _q("kv-10", "support", "File uploads (documents & drawings)",
+       "What is the maximum upload size, which file types are supported, and what is the workaround for larger files?",
+       ["upload", "file", "pdf", "drawing", "document", "attachment"]),
+    _q("kv-4", "support", "Exporting data",
+       "Can customers export their project data? From where, and in which formats?",
+       ["export", "data", "csv", "download"],
+       "DRAFT, unconfirmed: Project data can be exported to CSV from Project → Settings → Export."),
+    _q("kv-13", "support", "Project roles & permissions",
+       "Which roles exist on a project, and what can each role see and do?",
+       ["role", "permission", "access", "invite", "admin"]),
+    _q("kv-11", "support", "Integrations",
+       "Which integrations exist today (Slack, Zapier, Salesforce, calendar, accounting...)? Which are planned but not promised?",
+       ["integration", "zapier", "slack", "salesforce", "api", "webhook"]),
+    _q("kv-12", "support", "Migrating from another tool",
+       "Do you help customers move from Procore or other tools? What can be imported, and who does the work?",
+       ["migration", "migrate", "import", "procore"]),
+    _q("kv-5", "support", "Outages & errors",
+       "Is there a status page? What should support collect from the customer, and who is contacted during an outage?",
+       ["outage", "error", "down", "incident", "api", "500"],
+       "DRAFT, unconfirmed: check status.projectpretzel.org; collect request IDs and timestamps; escalate to engineering."),
+    _q("kv-14", "support", "Feature requests",
+       "How are feature requests recorded, and what may support say about the roadmap?",
+       ["feature", "request", "roadmap", "suggestion"]),
+    _q("kv-15", "support", "Support hours & response times",
+       "When is support staffed, and what first-response time, if any, do you commit to?",
+       ["hours", "response", "sla", "contact", "phone"]),
+    _q("kv-6", "social", "Brand voice", "How should Project Pretzel sound on social? Words to use and to avoid?",
+       ["brand", "voice"], "DRAFT, unconfirmed: Practical, confident, a little dry-witted. Written for builders and operators."),
+    _q("kv-7", "leadgen", "Ideal customer profile", "Who is the ideal customer: industry, company size, role, pain?",
+       ["icp", "targeting"],
+       "DRAFT, unconfirmed: Construction and trades businesses, 5–500 people, with pain around contractor "
+       "coordination, project communication and documents."),
 ]
+
+VAULT_STATUSES = ("verified", "needs_review")
+VAULT_CATEGORIES = ("support", "social", "leadgen", "general")
 
 
 _STOP = {"this", "that", "with", "have", "been", "from", "your", "what", "when", "they", "there", "about",
-         "would", "could", "please", "thanks", "hello", "very", "just", "into", "after", "before", "need", "help"}
+         "would", "could", "please", "thanks", "thank", "hello", "very", "just", "into", "after", "before",
+         "need", "help", "team", "the", "and", "for", "our", "can", "you", "are", "not", "but", "any", "how",
+         "work", "working", "issue", "problem", "question", "hey", "regard", "best", "fine",
+         "project"}  # Pretzel is project software: "project" alone says nothing about the topic
 
 
 def _tokens(text: str) -> set:
@@ -256,17 +319,24 @@ def _tokens(text: str) -> set:
     return out
 
 
-def search_vault(query: str, category: str = "support", limit: int = 3) -> List[Dict[str, Any]]:
-    """Keyword-overlap relevance — enough to ground replies until a vector index exists."""
+def search_vault(query: str, category: str = "support", limit: int = 3,
+                 status: str = "verified") -> List[Dict[str, Any]]:
+    """Keyword-overlap relevance — enough to ground replies until a vector index exists.
+
+    Only `status` articles are considered: by default the ones a person confirmed,
+    so an unconfirmed draft can never reach a customer. A hit needs a title/tag
+    match or two body matches; one shared common word is not relevance.
+    """
     q = _tokens(query)
     scored = []
     for art in VAULT:
-        if art["category"] not in (category, "general"):
+        if art["category"] not in (category, "general") or art.get("status", "verified") != status:
+            continue
+        if status == "verified" and not (art.get("content") or "").strip():
             continue
         title_tags = _tokens(art["title"] + " " + " ".join(art["tags"]))
-        body = _tokens(art["content"])
+        body = _tokens(art.get("content") or "")
         score = 2 * len(q & title_tags) + len(q & body)  # title/tag hits weigh double
         scored.append((score, art))
     scored.sort(key=lambda x: x[0], reverse=True)
-    hits = [a for s, a in scored[:limit] if s > 0]
-    return hits
+    return [a for s, a in scored[:limit] if s >= 2]

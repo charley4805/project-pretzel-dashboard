@@ -31,6 +31,7 @@ import {
   requestSupportReply,
   sendSupportMessage,
   escalateConversation,
+  createVaultArticle,
   mergeById,
   defined,
   type SupportReplyResult,
@@ -355,6 +356,7 @@ export default function SupportConsole() {
   const [drafting, setDrafting] = useState(false);
   const [draftResult, setDraftResult] = useState<SupportReplyResult | null>(null);
   const [agentError, setAgentError] = useState<string | null>(null);
+  const [gapsAdded, setGapsAdded] = useState<Record<string, 'saving' | 'added' | 'error'>>({});
   const live = source?.source === 'gmail';
 
   const applyServerData = useCallback((src: SupportSource, data: unknown[]) => {
@@ -547,6 +549,17 @@ export default function SupportConsole() {
     setEscalations((prev) => prev.filter((e) => e.id !== id));
   };
 
+  /** Turn a fact the agent was missing into a vault question for the owner to answer. */
+  const handleAddGap = async (gap: string) => {
+    setGapsAdded((prev) => ({ ...prev, [gap]: 'saving' }));
+    try {
+      await createVaultArticle({ title: gap.replace(/\?$/, ''), question: gap, category: 'support', status: 'needs_review' });
+      setGapsAdded((prev) => ({ ...prev, [gap]: 'added' }));
+    } catch {
+      setGapsAdded((prev) => ({ ...prev, [gap]: 'error' }));
+    }
+  };
+
   const handleInsertCanned = (text: string) => {
     setMessageText((prev) => (prev ? prev + ' ' + text : text));
   };
@@ -705,7 +718,7 @@ export default function SupportConsole() {
           </div>
 
           {/* Conversation List */}
-          <ScrollArea className="flex-1">
+          <ScrollArea className="flex-1 min-h-0">
             <div className="py-1">
               {filteredConversations.map((conv, i) => (
                 <motion.button
@@ -884,7 +897,7 @@ export default function SupportConsole() {
           </div>
 
           {/* Message History */}
-          <ScrollArea className="flex-1 px-6 py-4">
+          <ScrollArea className="flex-1 min-h-0 px-6 py-4">
             <div className="flex flex-col gap-4">
               {messages.map((msg, i) => {
                 if (msg.type === 'system') {
@@ -1069,6 +1082,32 @@ export default function SupportConsole() {
                   </button>
                 )}
                 {draftResult && <span className="opacity-70">Review, edit, then send.</span>}
+              </div>
+            )}
+            {draftResult && ((draftResult.unconfirmedTopics?.length ?? 0) > 0 || (draftResult.knowledgeGaps?.length ?? 0) > 0) && (
+              <div className="mt-2 rounded-lg px-3 py-2 text-[11px] space-y-1" style={{ background: 'rgba(255,200,87,0.07)', border: '1px solid rgba(255,200,87,0.2)', color: '#FFE3A3' }}>
+                {(draftResult.unconfirmedTopics?.length ?? 0) > 0 && (
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-semibold">Not used, unconfirmed in the vault:</span>
+                    {draftResult.unconfirmedTopics!.map((t) => (
+                      <a key={t.id} href={`/admin/agents/vault?article=${encodeURIComponent(t.id)}`} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-white">
+                        {t.title} → answer it
+                      </a>
+                    ))}
+                  </div>
+                )}
+                {(draftResult.knowledgeGaps ?? []).map((gap) => (
+                  <div key={gap} className="flex flex-wrap items-center gap-x-2">
+                    <span><span className="font-semibold">Missing from the vault:</span> {gap}</span>
+                    {gapsAdded[gap] === 'added' ? (
+                      <span className="text-emerald-300">Added as a question</span>
+                    ) : (
+                      <button onClick={() => void handleAddGap(gap)} disabled={gapsAdded[gap] === 'saving'} className="underline underline-offset-2 hover:text-white disabled:opacity-60">
+                        {gapsAdded[gap] === 'error' ? 'Retry adding' : 'Add as a question'}
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
             )}
             {emailTicket && (
