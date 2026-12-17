@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from pydantic import ValidationError
 
-from app.agents import runtime, social_ops, store
+from app.agents import gmail_tickets, runtime, social_ops, store
 from app.agents.publisher import get_publisher
 from app.auth import require_admin
 from app.agents.config import AGENT_KINDS, EFFORTS, MODELS
@@ -43,6 +43,10 @@ class SupportReplyRequest(BaseModel):
 class SendMessageRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=10000)
     agentName: Optional[str] = None
+
+
+class StatusRequest(BaseModel):
+    status: str = Field(..., pattern="^(active|waiting|resolved|escalated)$")
 
 
 class LeadContext(BaseModel):
@@ -109,8 +113,23 @@ async def get_activity(limit: int = 50, agent_type: Optional[str] = None):
 # SUPPORT
 # ════════════════════════════════════════════════════════════
 
+@router.get("/support/source")
+async def get_support_source():
+    """Where conversations come from: live Gmail, or the seeded samples (and why)."""
+    await gmail_tickets.sync()
+    return gmail_tickets.source_status()
+
+
+@router.post("/support/sync")
+async def sync_support_inbox():
+    """Pull from Gmail now instead of waiting for the next automatic sync."""
+    await gmail_tickets.sync(force=True)
+    return gmail_tickets.source_status()
+
+
 @router.get("/support/conversations")
 async def get_support_conversations():
+    await gmail_tickets.sync()
     convs = sorted(store.CONVERSATIONS.values(), key=lambda c: c["updatedAt"], reverse=True)
     return [store.serialize_conversation(c) for c in convs]
 
@@ -126,25 +145,52 @@ async def get_conversation(conv_id: str):
 @router.post("/support/conversations/{conv_id}/reply")
 async def agent_reply(conv_id: str, payload: SupportReplyRequest):
     """Have the support agent draft (or send) the next reply, grounded in the vault."""
+    if payload.send and gmail_tickets.is_gmail(conv_id):
+        # Real customers get email only after a person has read the draft.
+        raise HTTPException(status_code=409, detail="Email tickets are draft-only: review the draft, then send it.")
+    gmail = gmail_tickets.is_gmail(conv_id)
     try:
-        return await runtime.support_reply(
-            conv_id, instructions=payload.instructions, messages_override=payload.messages, send=payload.send
+        result = await runtime.support_reply(
+            conv_id, instructions=payload.instructions, send=payload.send,
+            # For email tickets Gmail is the transcript of record; ignore the client's copy.
+            messages_override=None if gmail else payload.messages,
         )
     except KeyError:
         raise HTTPException(status_code=404, detail="Conversation not found")
     except AgentRuntimeError as exc:
         _raise(exc)
+    if gmail and result.get("autoEscalated"):
+        gmail_tickets.set_status(store.CONVERSATIONS[conv_id], "escalated")  # survive redeploys
+    return result
 
 
 @router.post("/support/conversations/{conv_id}/messages")
 async def post_message(conv_id: str, payload: SendMessageRequest):
-    """A human (or approved draft) reply sent from the console."""
+    """A human (or approved draft) reply sent from the console. Email tickets go out through Gmail."""
     conv = store.CONVERSATIONS.get(conv_id)
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    msg = store.append_message(conv, "agent", payload.content, payload.agentName or "Operator")
+    agent_name = payload.agentName or "Operator"
+    if gmail_tickets.is_gmail(conv_id):
+        try:
+            msg = await gmail_tickets.send_reply(conv, payload.content, agent_name)
+        except gmail_tickets.GmailSendError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc))
+        store.log_activity(store.ROUTING["support_reply"], f"Emailed {conv['ticketNumber']}",
+                           f"{conv['userName']}: {payload.content[:60]}")
+        return msg
+    msg = store.append_message(conv, "agent", payload.content, agent_name)
     conv["unread"] = 0
     return msg
+
+
+@router.post("/support/conversations/{conv_id}/status")
+async def set_conversation_status(conv_id: str, payload: StatusRequest):
+    conv = store.CONVERSATIONS.get(conv_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    gmail_tickets.set_status(conv, payload.status)
+    return store.serialize_conversation(conv)
 
 
 @router.post("/support/escalate")
@@ -152,7 +198,7 @@ async def escalate_conversation(payload: schemas.EscalationRequest):
     conv = store.CONVERSATIONS.get(payload.conversation_id)
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    conv["status"] = "escalated"
+    gmail_tickets.set_status(conv, "escalated")
     store.append_message(conv, "system", f"Escalated to a human: {payload.reason or 'no reason given'}")
     store.log_activity(store.ROUTING["support_reply"], f"Escalated {conv['ticketNumber']}",
                        payload.reason or conv["lastMessage"][:60], "Escalated", "amber")

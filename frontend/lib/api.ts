@@ -167,6 +167,21 @@ export const fetchRuntimeStatus = () => request<RuntimeStatus>('/runtime');
 export const fetchAgentsOverview = () => request<AgentsOverview>('/overview');
 export const fetchAgentsByType = (type: string) => request<AgentRecord[]>(`/${type}`);
 export const fetchSupportConversations = () => request<unknown[]>('/support/conversations');
+
+/** Where the support console's tickets come from (live Gmail or seeded samples). */
+export interface SupportSource {
+  source: 'gmail' | 'sample';
+  configured: boolean;
+  connected: boolean;
+  account: string | null;
+  query: string | null;
+  lastSyncAt: string | null;
+  lastError: string | null;
+  canSend: boolean | null; // null = not known until Google reports the token's scopes
+  threadCount: number;
+}
+export const fetchSupportSource = () => request<SupportSource>('/support/source');
+export const syncSupportInbox = () => post<SupportSource>('/support/sync', {});
 export const fetchSocialCampaigns = () => request<unknown[]>('/social/campaigns');
 export const fetchLeadsPipeline = () => request<unknown[]>('/leads/pipeline');
 export const fetchKnowledgeVault = () => request<unknown[]>('/vault');
@@ -193,6 +208,9 @@ export const requestSupportReply = (
 
 export const sendSupportMessage = (conversationId: string, content: string, agentName?: string) =>
   post<TranscriptMessage>(`/support/conversations/${encodeURIComponent(conversationId)}/messages`, { content, agentName });
+
+export const setConversationStatus = (conversationId: string, status: 'active' | 'waiting' | 'resolved' | 'escalated') =>
+  post<Record<string, unknown>>(`/support/conversations/${encodeURIComponent(conversationId)}/status`, { status });
 
 export const escalateConversation = (conversationId: string, reason?: string) =>
   post<{ status: string }>('/support/escalate', { conversation_id: conversationId, reason });
