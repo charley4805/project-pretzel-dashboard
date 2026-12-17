@@ -10,9 +10,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <>
       <Sidebar />
-      <main className="md:pl-56 min-h-screen overflow-y-auto">
-        {/* Spacer for the mobile hamburger button */}
-        <div className="h-14 md:h-0" />
+      {/* On phones the sidebar becomes a sticky top bar (h-14) plus a slide-in drawer. */}
+      <main className="md:pl-60 min-h-screen min-w-0 overflow-x-clip">
         {children}
       </main>
     </>

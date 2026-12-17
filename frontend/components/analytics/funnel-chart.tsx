@@ -22,9 +22,9 @@ export function FunnelChart({ data }: { data: FunnelStage[] }) {
               <span className="text-slate-400">{stage.stage}</span>
               <div className="flex items-center gap-3">
                 {convPct !== null && (
-                  <span className="text-xs text-slate-600 font-mono">{convPct}% conv.</span>
+                  <span className="text-xs text-slate-500 font-mono">{convPct}% conv.</span>
                 )}
-                <span className="font-semibold text-white font-mono">
+                <span className="font-semibold text-slate-50 font-mono">
                   {stage.count.toLocaleString()}
                 </span>
               </div>

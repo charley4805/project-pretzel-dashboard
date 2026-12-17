@@ -16,8 +16,8 @@ import { apiFetch } from '@/lib/backend';
 
 function Disconnected({ label = 'Disconnected' }: { label?: string }) {
   return (
-    <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/40 px-4 py-3 text-sm text-slate-500">
-      <WifiOff size={14} className="text-red-500/60 shrink-0" />
+    <div className="flex items-center gap-2 rounded-lg border border-line bg-surface/60 px-4 py-3 text-sm text-slate-400">
+      <WifiOff size={14} className="text-pretzel-coral/80 shrink-0" />
       {label}
     </div>
   );
@@ -68,19 +68,19 @@ export default function AnalyticsDashboard() {
   }, []);
 
   return (
-    <div className="min-h-screen text-white p-4 md:p-6 font-sans">
+    <div className="min-h-screen text-slate-100 px-4 py-5 md:p-6 font-sans">
 
       {/* HEADER */}
-      <div className="flex justify-between items-start mb-6">
+      <div className="flex flex-col gap-4 lg:flex-row lg:justify-between lg:items-start mb-6">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-white">Ecosystem Analytics</h1>
-          <p className="text-slate-500 text-sm mt-0.5">Pretzel.io + PretzelKnot — unified operational overview</p>
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-50">Ecosystem Analytics</h1>
+          <p className="text-slate-400 text-sm mt-0.5">Pretzel.io + PretzelKnot — unified operational overview</p>
         </div>
-        <div className="flex gap-2.5 items-center">
+        <div className="grid grid-cols-2 sm:flex gap-2.5 sm:items-center">
           <select
             value={range}
             onChange={e => setRange(e.target.value)}
-            className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-300"
+            className="select-dark w-full sm:w-auto"
           >
             <option value="today">Today</option>
             <option value="7d">Last 7 Days</option>
@@ -89,7 +89,7 @@ export default function AnalyticsDashboard() {
           <select
             value={source}
             onChange={e => setSource(e.target.value)}
-            className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-300"
+            className="select-dark w-full sm:w-auto"
           >
             <option value="all">All Ecosystem</option>
             <option value="pretzel">Pretzel.io</option>
@@ -97,7 +97,7 @@ export default function AnalyticsDashboard() {
           </select>
           <button
             onClick={fetchData}
-            className="flex items-center gap-2 bg-amber-600 hover:bg-amber-500 text-white rounded-lg px-4 py-1.5 text-sm font-medium"
+            className="btn-primary col-span-2 h-9 text-sm"
           >
             <RefreshCw size={13} /> Refresh
           </button>
@@ -105,32 +105,32 @@ export default function AnalyticsDashboard() {
       </div>
 
       {/* SOURCE BADGES */}
-      <div className="flex gap-3 mb-8">
-        <div className="flex items-center gap-2 bg-slate-900/60 border border-slate-800 rounded-lg px-3 py-1.5">
-          <div className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
+      <div className="flex flex-wrap gap-2 sm:gap-3 mb-6 sm:mb-8">
+        <div className="flex items-center gap-2 bg-surface border border-line rounded-lg px-3 py-1.5">
+          <div className="h-2 w-2 rounded-full bg-pretzel-pollen animate-pulse" />
           <span className="text-xs text-slate-400">Pretzel.io — FastAPI + Supabase</span>
         </div>
-        <div className="flex items-center gap-2 bg-slate-900/60 border border-slate-800 rounded-lg px-3 py-1.5">
-          <div className="h-2 w-2 rounded-full bg-blue-400 animate-pulse" />
+        <div className="flex items-center gap-2 bg-surface border border-line rounded-lg px-3 py-1.5">
+          <div className="h-2 w-2 rounded-full bg-pretzel-teal-light animate-pulse" />
           <span className="text-xs text-slate-400">PretzelKnot — .NET + PostgreSQL</span>
         </div>
       </div>
 
-      <div className="grid grid-cols-12 gap-6">
-        <div className="col-span-12 xl:col-span-9 space-y-8">
+      <div className="grid grid-cols-12 gap-4 sm:gap-6">
+        <div className="col-span-12 xl:col-span-9 space-y-6 sm:space-y-8">
 
           {/* PRETZEL.IO KPIs */}
           <section>
-            <p className="text-[11px] text-amber-500/80 uppercase tracking-widest font-semibold mb-3 flex items-center gap-1.5">
+            <p className="text-[11px] text-pretzel-pollen uppercase tracking-widest font-semibold mb-3 flex items-center gap-1.5">
               🥨 Pretzel.io — Platform
             </p>
             {!overview || overview.available === false ? (
               <Disconnected label="Pretzel.io data unavailable" />
             ) : (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
                 <AnalyticsKpiCard title="Total Users" value={overview.total_users} delta={overview.total_users_delta} icon={<Users size={17} className="text-amber-400" />} loading={loading} />
                 <AnalyticsKpiCard title="Active Today (DAU)" value={overview.daily_active} delta={overview.daily_active_delta} icon={<Activity size={17} className="text-emerald-400" />} loading={loading} />
-                <AnalyticsKpiCard title="Active Projects" value={overview.active_projects} icon={<Building2 size={17} className="text-blue-400" />} loading={loading} />
+                <AnalyticsKpiCard title="Active Projects" value={overview.active_projects} icon={<Building2 size={17} className="text-pretzel-teal-light" />} loading={loading} />
                 <AnalyticsKpiCard title="Contracts (MTD)" value={overview.contracts_this_month} icon={<CheckCircle size={17} className="text-purple-400" />} loading={loading} />
               </div>
             )}
@@ -138,14 +138,14 @@ export default function AnalyticsDashboard() {
 
           {/* PRETZELKNOT KPIs */}
           <section>
-            <p className="text-[11px] text-blue-400/80 uppercase tracking-widest font-semibold mb-3">
-              🔵 PretzelKnot — Contractor Directory
+            <p className="text-[11px] text-pretzel-teal-light uppercase tracking-widest font-semibold mb-3">
+              🪢 PretzelKnot — Contractor Directory
             </p>
             {!knot || knot.available === false ? (
               <Disconnected label={knot?.reason || 'PretzelKnot data unavailable'} />
             ) : (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <AnalyticsKpiCard title="Total Contractors" value={knot.total_contractors} icon={<Wrench size={17} className="text-blue-400" />} loading={loading} />
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+                <AnalyticsKpiCard title="Total Contractors" value={knot.total_contractors} icon={<Wrench size={17} className="text-pretzel-teal-light" />} loading={loading} />
                 <AnalyticsKpiCard title="Verified Profiles" value={knot.verified_contractors} icon={<CheckCircle size={17} className="text-emerald-400" />} loading={loading} />
                 <AnalyticsKpiCard title="New Today" value={knot.new_contractors_today} icon={<Users size={17} className="text-amber-400" />} loading={loading} />
                 <AnalyticsKpiCard title="Avg Rating" value={knot.avg_rating} icon={<Star size={17} className="text-yellow-400" />} loading={loading} isDecimal />
@@ -159,7 +159,7 @@ export default function AnalyticsDashboard() {
             {!overview || overview.available === false ? (
               <Disconnected label="Platform signals unavailable" />
             ) : (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
                 <AnalyticsKpiCard title="AI Requests" value={overview.ai_requests_today} icon={<Brain size={17} className="text-purple-400" />} loading={loading} />
                 <AnalyticsKpiCard title="Search Volume" value={overview.total_searches_today} icon={<Search size={17} className="text-orange-400" />} loading={loading} />
                 <AnalyticsKpiCard title="API Requests" value={overview.api_requests_today} icon={<Activity size={17} className="text-slate-400" />} loading={loading} />
@@ -169,22 +169,22 @@ export default function AnalyticsDashboard() {
           </section>
 
           <section>
-            <p className="text-[11px] text-amber-500 uppercase tracking-widest font-semibold mb-3">Agent Command Summary</p>
+            <p className="text-[11px] text-pretzel-pollen uppercase tracking-widest font-semibold mb-3">Agent Command Summary</p>
             {agentsLoading ? (
-              <div className="rounded-2xl border border-slate-800 bg-slate-950/80 p-4 text-slate-400">Loading agent summary…</div>
+              <div className="rounded-xl border border-line bg-surface p-4 text-slate-400">Loading agent summary…</div>
             ) : !agentsOverview ? (
               <Disconnected label="Agent data unavailable" />
             ) : (
-              <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
                 {[
                   { title: 'Agents', value: agentsOverview.summary.total, color: 'text-slate-100' },
                   { title: 'Online', value: agentsOverview.summary.online, color: 'text-emerald-300' },
                   { title: 'Warnings', value: agentsOverview.summary.warning, color: 'text-amber-300' },
                   { title: 'Errors', value: agentsOverview.summary.error, color: 'text-rose-300' },
                 ].map((item) => (
-                  <div key={item.title} className="rounded-2xl border border-slate-800 bg-slate-950/80 p-4">
-                    <p className="text-xs uppercase tracking-[0.24em] text-slate-500 mb-2">{item.title}</p>
-                    <p className={`text-3xl font-semibold ${item.color}`}>{item.value}</p>
+                  <div key={item.title} className="rounded-xl border border-line bg-surface p-4 shadow-card">
+                    <p className="text-[11px] uppercase tracking-[0.2em] text-slate-400 mb-2">{item.title}</p>
+                    <p className={`text-2xl sm:text-3xl font-semibold tabular-nums ${item.color}`}>{item.value}</p>
                   </div>
                 ))}
               </div>
@@ -192,8 +192,8 @@ export default function AnalyticsDashboard() {
           </section>
 
           {/* CHARTS */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+            <div className="bg-surface border border-line rounded-xl p-4 sm:p-5 shadow-card">
               <h3 className="text-sm font-medium text-slate-300 mb-4 flex items-center gap-2">
                 <Users size={15} className="text-amber-400" /> User Growth & Activation
               </h3>
@@ -201,7 +201,7 @@ export default function AnalyticsDashboard() {
                 <GrowthChart />
               </div>
             </div>
-            <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5">
+            <div className="bg-surface border border-line rounded-xl p-4 sm:p-5 shadow-card">
               <h3 className="text-sm font-medium text-slate-300 mb-4 flex items-center gap-2">
                 <Brain size={15} className="text-purple-400" /> AI Usage Trends
               </h3>
@@ -211,13 +211,13 @@ export default function AnalyticsDashboard() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
             <HealthStatusGrid />
-            <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5">
+            <div className="bg-surface border border-line rounded-xl p-4 sm:p-5 shadow-card">
               <h3 className="text-sm font-medium text-slate-300 mb-4 flex items-center gap-2">
                 <Clock size={15} /> API Load &amp; Performance
               </h3>
-              <div className="h-64 flex items-center justify-center border border-dashed border-slate-800 rounded-lg">
+              <div className="h-64 flex items-center justify-center border border-dashed border-line-strong rounded-lg">
                 <p className="text-xs text-slate-500 text-center px-6">
                   Not connected yet: needs request counts and latency from the Pretzel.io API.
                 </p>

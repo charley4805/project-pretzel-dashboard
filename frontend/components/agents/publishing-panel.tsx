@@ -90,7 +90,7 @@ function DraftCard({ post, onChanged }: { post: SocialPostRecord; onChanged: () 
   };
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-4 space-y-3">
+    <div className="rounded-xl border border-slate-800 bg-surface p-4 space-y-3">
       <div className="flex items-center gap-2 flex-wrap">
         <Pill className={STATUS_STYLE[post.status]}>{post.status.replace('_', ' ')}</Pill>
         {post.origin === 'autopilot' && <Pill className="bg-violet-500/15 text-violet-400"><Bot size={10} className="inline mr-1" />autopilot</Pill>}
@@ -138,7 +138,7 @@ function DraftCard({ post, onChanged }: { post: SocialPostRecord; onChanged: () 
 
       <div className="flex items-center gap-2 flex-wrap pt-1">
         <Button size="sm" disabled={!!busy || over.length > 0} onClick={() => act('slot')}
-          className="bg-violet-600 hover:bg-violet-700 text-white h-8 text-xs">
+          className="bg-pretzel-pollen hover:bg-[#FFD47A] text-[#1C1406] font-semibold h-8 text-xs">
           {busy === 'slot' ? <Loader2 size={13} className="animate-spin mr-1" /> : <CalendarClock size={13} className="mr-1" />}
           Approve · next slot
         </Button>
@@ -146,7 +146,7 @@ function DraftCard({ post, onChanged }: { post: SocialPostRecord; onChanged: () 
           {busy === 'now' ? <Loader2 size={13} className="animate-spin mr-1" /> : <Send size={13} className="mr-1" />}
           Publish now
         </Button>
-        <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="h-8 w-[200px] text-xs" />
+        <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="h-8 w-full sm:w-[200px] text-xs" />
         <Button size="sm" variant="outline" disabled={!!busy || !when || over.length > 0} onClick={() => act('at')} className="h-8 text-xs">
           Schedule
         </Button>
@@ -190,7 +190,7 @@ function AutopilotSettings({ cfg, onSaved }: { cfg: SocialConfig; onSaved: () =>
   };
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-4 space-y-3">
+    <div className="rounded-xl border border-slate-800 bg-surface p-4 space-y-3">
       <h3 className="text-sm font-semibold text-slate-200">Autopilot plan</h3>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <label className="text-[12px] text-slate-400 space-y-1">
@@ -220,7 +220,7 @@ function AutopilotSettings({ cfg, onSaved }: { cfg: SocialConfig; onSaved: () =>
         <Textarea value={topics} onChange={(e) => setTopics(e.target.value)} className="text-[12px] min-h-[120px]" />
       </label>
       <div className="flex items-center gap-3">
-        <Button size="sm" onClick={save} disabled={state.saving} className="h-8 text-xs bg-violet-600 hover:bg-violet-700 text-white">
+        <Button size="sm" onClick={save} disabled={state.saving} className="h-8 text-xs bg-pretzel-pollen hover:bg-[#FFD47A] text-[#1C1406] font-semibold">
           {state.saving && <Loader2 size={13} className="animate-spin mr-1" />} Save plan
         </Button>
         {state.msg && <span className="text-[12px] text-emerald-400">{state.msg}</span>}
@@ -307,7 +307,7 @@ export function PublishingPanel() {
     <div className="space-y-6">
       {/* Status strip */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-4 space-y-2">
+        <div className="rounded-xl border border-slate-800 bg-surface p-4 space-y-2">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
             <Rocket size={15} /> Publishing rail
             <Pill className={publisher.live && publisher.ok !== false ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'}>
@@ -327,7 +327,7 @@ export function PublishingPanel() {
           </Button>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-4 space-y-2">
+        <div className="rounded-xl border border-slate-800 bg-surface p-4 space-y-2">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
             <Bot size={15} /> Marketing autopilot
             <Switch className="ml-auto" checked={!!cfg.autopilot?.enabled}
@@ -345,13 +345,13 @@ export function PublishingPanel() {
           </Button>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-4 space-y-2">
+        <div className="rounded-xl border border-slate-800 bg-surface p-4 space-y-2">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-200"><Zap size={15} /> Approval mode</div>
-          <div className="flex gap-1 bg-slate-900/60 border border-slate-800 rounded-lg p-1 w-fit">
+          <div className="flex gap-1 bg-surface border border-slate-800 rounded-lg p-1 w-fit">
             {(['approval', 'auto'] as const).map((m) => (
               <button key={m} onClick={() => toggle({ publishMode: m })}
                 className={cn('px-3 py-1 rounded-md text-[11px] font-medium capitalize',
-                  cfg.publishMode === m ? 'bg-violet-100 text-violet-500' : 'text-slate-500')}>
+                  cfg.publishMode === m ? 'bg-violet-500/15 text-violet-500' : 'text-slate-500')}>
                 {m === 'approval' ? 'Human approves' : 'Auto-schedule'}
               </button>
             ))}
@@ -381,7 +381,7 @@ export function PublishingPanel() {
       {/* Scheduled + published */}
       <section className="space-y-3">
         <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-2"><CalendarClock size={15} /> Scheduled &amp; published</h2>
-        <div className="rounded-xl border border-slate-800 bg-slate-900/40 divide-y divide-slate-800">
+        <div className="rounded-xl border border-slate-800 bg-surface divide-y divide-slate-800">
           {pipeline.length === 0 && <p className="text-[12px] text-slate-500 p-4">No posts sent yet.</p>}
           {pipeline.map((p) => (
             <div key={p.id} className="p-3 flex items-start gap-3">
@@ -424,7 +424,8 @@ export function PublishingPanel() {
         ) : attribution.rows.length === 0 ? (
           <p className="text-[12px] text-slate-500">No social visits yet. Links in posts carry utm_medium=social&amp;utm_content=&lt;post id&gt;.</p>
         ) : (
-          <table className="w-full text-[12px]">
+          <div className="table-scroll">
+          <table className="w-full min-w-[600px] text-[12px]">
             <thead><tr className="text-slate-500 text-left"><th className="py-1">Post</th><th>Network</th><th className="text-right">Visits</th><th className="text-right">Signups</th></tr></thead>
             <tbody>
               {attribution.rows.map((r) => (
@@ -437,6 +438,7 @@ export function PublishingPanel() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </section>
 

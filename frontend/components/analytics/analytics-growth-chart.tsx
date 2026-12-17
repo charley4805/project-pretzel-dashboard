@@ -2,6 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { apiFetch } from '@/lib/backend';
 import { usePolling } from '@/lib/use-polling';
+import { chartAxis, chartGrid, chartTooltip, theme } from '@/lib/theme';
 
 type Load<T> = { kind: 'loading' } | { kind: 'error' } | { kind: 'ok'; rows: T[] };
 
@@ -26,11 +27,8 @@ function Empty({ text }: { text: string }) {
 }
 
 const shortDate = (d: string) => d.slice(5); // YYYY-MM-DD → MM-DD
-const axis = { stroke: '#475569', fontSize: 12, tickLine: false, axisLine: false } as const;
-const tooltip = {
-  contentStyle: { backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px' },
-  itemStyle: { color: '#e2e8f0' },
-};
+const axis = chartAxis;
+const tooltip = chartTooltip;
 
 /** Total users and daily signups over 14 days, from /api/admin/analytics/users (was hardcoded). */
 export function GrowthChart() {
@@ -41,23 +39,23 @@ export function GrowthChart() {
 
   return (
     <ResponsiveContainer width="100%" height="100%">
-      <AreaChart data={state.rows} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
+      <AreaChart data={state.rows} margin={{ top: 10, right: 8, left: -16, bottom: 0 }}>
         <defs>
           <linearGradient id="colorUsers" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.8} />
-            <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
+            <stop offset="5%" stopColor={theme.gold} stopOpacity={0.35} />
+            <stop offset="95%" stopColor={theme.gold} stopOpacity={0} />
           </linearGradient>
           <linearGradient id="colorNew" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="5%" stopColor="#10b981" stopOpacity={0.8} />
-            <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+            <stop offset="5%" stopColor={theme.tealLight} stopOpacity={0.35} />
+            <stop offset="95%" stopColor={theme.tealLight} stopOpacity={0} />
           </linearGradient>
         </defs>
         <XAxis dataKey="date" tickFormatter={shortDate} {...axis} />
         <YAxis allowDecimals={false} {...axis} />
-        <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+        <CartesianGrid {...chartGrid} vertical={false} />
         <Tooltip {...tooltip} />
-        <Area type="monotone" dataKey="total" name="Total users" stroke="#3b82f6" fillOpacity={1} fill="url(#colorUsers)" strokeWidth={2} />
-        <Area type="monotone" dataKey="new" name="New signups" stroke="#10b981" fillOpacity={1} fill="url(#colorNew)" strokeWidth={2} />
+        <Area type="monotone" dataKey="total" name="Total users" stroke={theme.gold} fillOpacity={1} fill="url(#colorUsers)" strokeWidth={2} />
+        <Area type="monotone" dataKey="new" name="New signups" stroke={theme.tealLight} fillOpacity={1} fill="url(#colorNew)" strokeWidth={2} />
       </AreaChart>
     </ResponsiveContainer>
   );
@@ -72,13 +70,13 @@ export function AiUsageChart() {
 
   return (
     <ResponsiveContainer width="100%" height="100%">
-      <BarChart data={state.rows} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
+      <BarChart data={state.rows} margin={{ top: 10, right: 8, left: -16, bottom: 0 }}>
         <XAxis dataKey="date" tickFormatter={shortDate} {...axis} />
         <YAxis allowDecimals={false} {...axis} />
-        <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-        <Tooltip {...tooltip} cursor={{ fill: '#1e293b' }} />
-        <Bar dataKey="requests" name="Requests" fill="#a855f7" radius={[4, 4, 0, 0]} />
-        <Bar dataKey="unique_users" name="Unique users" fill="#6366f1" radius={[4, 4, 0, 0]} />
+        <CartesianGrid {...chartGrid} vertical={false} />
+        <Tooltip {...tooltip} />
+        <Bar dataKey="requests" name="Requests" fill={theme.gold} radius={[4, 4, 0, 0]} />
+        <Bar dataKey="unique_users" name="Unique users" fill={theme.tealLight} radius={[4, 4, 0, 0]} />
       </BarChart>
     </ResponsiveContainer>
   );

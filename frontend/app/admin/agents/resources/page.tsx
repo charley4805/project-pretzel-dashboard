@@ -327,7 +327,7 @@ export default function Resources() {
   const filteredMcp = mcpFilter === 'All' ? mcpConnectors : mcpConnectors.filter((c) => c.category === mcpFilter);
 
   return (
-    <div className="min-h-screen bg-slate-800/50 text-slate-200 p-6 md:p-8">
+    <div className="min-h-screen text-slate-200 px-4 py-5 md:p-8">
       {/* Header */}
       <motion.div
         initial={{ opacity: 0, y: -10 }}
@@ -337,7 +337,7 @@ export default function Resources() {
       >
         <div className="flex items-center gap-3 mb-2">
           <BookOpen size={24} className="text-amber-400" />
-          <h1 className="text-2xl font-bold text-white">Resources & Documentation</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-50">Resources & Documentation</h1>
         </div>
         <p className="text-slate-400 text-sm max-w-2xl">
           Everything you need to understand, configure, and extend your AI agent fleet.
@@ -355,9 +355,9 @@ export default function Resources() {
               onClick={() => setTab(t.key)}
               className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all duration-200"
               style={{
-                backgroundColor: active ? '#1c2658' : 'transparent',
-                border: `1px solid ${active ? '#FFC857' : '#1c2658'}`,
-                color: active ? '#FFC857' : '#94a3b8',
+                backgroundColor: active ? '#2F2A25' : 'transparent',
+                border: `1px solid ${active ? '#FFC857' : '#2F2A25'}`,
+                color: active ? '#FFC857' : '#ABA295',
               }}
             >
               <t.icon size={16} />
@@ -386,17 +386,17 @@ export default function Resources() {
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: i * 0.04, duration: 0.3 }}
-                    className="rounded-2xl border border-[#1c2658] overflow-hidden"
-                    style={{ backgroundColor: '#0a0a0a' }}
+                    className="rounded-2xl border border-[#2F2A25] overflow-hidden"
+                    style={{ backgroundColor: '#1A1714' }}
                   >
                     <button
                       onClick={() => setExpandedSection(open ? null : s.id)}
-                      className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-slate-900/40/40 transition-colors"
+                      className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-surface/40 transition-colors"
                     >
                       <div className="flex items-center gap-3">
                         <div
                           className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
-                          style={{ backgroundColor: '#111827' }}
+                          style={{ backgroundColor: '#221E1A' }}
                         >
                           <s.icon size={18} style={{ color: '#fbbf24' }} />
                         </div>
@@ -446,7 +446,7 @@ export default function Resources() {
             transition={{ duration: 0.25 }}
           >
             {/* How agents run — summary */}
-            <div className="rounded-2xl border border-[#1c2658] p-6 mb-6" style={{ backgroundColor: '#0a0a0a' }}>
+            <div className="rounded-2xl border border-[#2F2A25] p-6 mb-6" style={{ backgroundColor: '#1A1714' }}>
               <h2 className="text-lg font-bold text-white mb-3 flex items-center gap-2">
                 <Zap size={18} className="text-amber-400" />
                 How Do These Agents Run?
@@ -464,7 +464,7 @@ export default function Resources() {
                   { label: 'Runtime', value: 'Node.js 20 + Docker' },
                   { label: 'Message Bus', value: 'Redis Pub/Sub or NATS' },
                 ].map((stat) => (
-                  <div key={stat.label} className="rounded-xl border border-[#1c2658] p-3" style={{ backgroundColor: '#1f293b' }}>
+                  <div key={stat.label} className="rounded-xl border border-[#2F2A25] p-3" style={{ backgroundColor: '#221E1A' }}>
                     <p className="text-xs text-slate-400 uppercase tracking-wide">{stat.label}</p>
                     <p className="text-sm text-white font-medium mt-1">{stat.value}</p>
                   </div>
@@ -482,12 +482,12 @@ export default function Resources() {
                     initial={{ opacity: 0, x: -12 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ delay: i * 0.08, duration: 0.3 }}
-                    className="rounded-2xl border border-[#1c2658] overflow-hidden"
-                    style={{ backgroundColor: '#0a0a0a' }}
+                    className="rounded-2xl border border-[#2F2A25] overflow-hidden"
+                    style={{ backgroundColor: '#1A1714' }}
                   >
                     <button
                       onClick={() => setExpandedStep(open ? null : i)}
-                      className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-slate-900/40/40 transition-colors"
+                      className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-surface/40 transition-colors"
                     >
                       <div className="flex items-center gap-3">
                         <div
@@ -531,7 +531,7 @@ export default function Resources() {
             </div>
 
             {/* Diagram hint */}
-            <div className="mt-6 rounded-2xl border border-dashed border-[#1c2658] p-5 text-center" style={{ backgroundColor: '#0a0a0a' }}>
+            <div className="mt-6 rounded-2xl border border-dashed border-[#2F2A25] p-5 text-center" style={{ backgroundColor: '#1A1714' }}>
               <Layers size={24} className="text-emerald-400 mx-auto mb-2" />
               <p className="text-sm text-slate-300 font-medium">Architecture Diagram</p>
               <p className="text-xs text-slate-400 mt-1">
@@ -551,7 +551,7 @@ export default function Resources() {
             transition={{ duration: 0.25 }}
           >
             {/* What models */}
-            <div className="rounded-2xl border border-[#1c2658] p-6 mb-6" style={{ backgroundColor: '#0a0a0a' }}>
+            <div className="rounded-2xl border border-[#2F2A25] p-6 mb-6" style={{ backgroundColor: '#1A1714' }}>
               <h2 className="text-lg font-bold text-white mb-3 flex items-center gap-2">
                 <BrainCircuit size={18} className="text-amber-400" />
                 What Models Are They Using?
@@ -569,8 +569,8 @@ export default function Resources() {
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: i * 0.06 }}
-                    className="rounded-xl border border-[#1c2658] p-4"
-                    style={{ backgroundColor: '#1f293b' }}
+                    className="rounded-xl border border-[#2F2A25] p-4"
+                    style={{ backgroundColor: '#221E1A' }}
                   >
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-2">
                       <span className="text-xs font-bold uppercase tracking-wide text-amber-400">{m.tier}</span>
@@ -587,7 +587,7 @@ export default function Resources() {
             </div>
 
             {/* OpenRouter Setup */}
-            <div className="rounded-2xl border border-[#1c2658] p-6" style={{ backgroundColor: '#0a0a0a' }}>
+            <div className="rounded-2xl border border-[#2F2A25] p-6" style={{ backgroundColor: '#1A1714' }}>
               <h2 className="text-lg font-bold text-white mb-3 flex items-center gap-2">
                 <Key size={18} className="text-emerald-400" />
                 OpenRouter Setup
@@ -598,7 +598,7 @@ export default function Resources() {
               </p>
 
               <div className="space-y-4">
-                <div className="rounded-xl border border-[#1c2658] p-4" style={{ backgroundColor: '#1f293b' }}>
+                <div className="rounded-xl border border-[#2F2A25] p-4" style={{ backgroundColor: '#221E1A' }}>
                   <div className="flex items-center justify-between mb-2">
                     <p className="text-sm text-white font-medium flex items-center gap-2">
                       <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-xs flex items-center justify-center">1</span>
@@ -611,7 +611,7 @@ export default function Resources() {
                   </a>
                 </div>
 
-                <div className="rounded-xl border border-[#1c2658] p-4" style={{ backgroundColor: '#1f293b' }}>
+                <div className="rounded-xl border border-[#2F2A25] p-4" style={{ backgroundColor: '#221E1A' }}>
                   <div className="flex items-center justify-between mb-2">
                     <p className="text-sm text-white font-medium flex items-center gap-2">
                       <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-xs flex items-center justify-center">2</span>
@@ -621,14 +621,14 @@ export default function Resources() {
                   <p className="text-xs text-slate-400 mb-2">Copy the key and store it in your agent environment.</p>
                 </div>
 
-                <div className="rounded-xl border border-[#1c2658] p-4" style={{ backgroundColor: '#1f293b' }}>
+                <div className="rounded-xl border border-[#2F2A25] p-4" style={{ backgroundColor: '#221E1A' }}>
                   <div className="flex items-center justify-between mb-2">
                     <p className="text-sm text-white font-medium flex items-center gap-2">
                       <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-xs flex items-center justify-center">3</span>
                       Configure the environment
                     </p>
                   </div>
-                  <div className="relative rounded-lg border border-[#1c2658] p-3 mt-2" style={{ backgroundColor: '#0a0a0a' }}>
+                  <div className="relative rounded-lg border border-[#2F2A25] p-3 mt-2" style={{ backgroundColor: '#1A1714' }}>
                     <pre className="text-xs text-slate-300 font-mono whitespace-pre-wrap">
 {`OPENROUTER_API_KEY=sk-or-v1-xxxxxxxxxxxxxxxxxxxxxxxx
 OPENROUTER_HTTP_REFERER=https://your-domain.com
@@ -640,14 +640,14 @@ OPENROUTER_X_TITLE=NexusAI Agents`}
                         setCopiedKey(true);
                         setTimeout(() => setCopiedKey(false), 2000);
                       }}
-                      className="absolute top-2 right-2 p-1.5 rounded-md hover:bg-slate-900/40 transition-colors"
+                      className="absolute top-2 right-2 p-1.5 rounded-md hover:bg-surface transition-colors"
                     >
                       {copiedKey ? <CheckCircle size={14} className="text-emerald-400" /> : <Copy size={14} className="text-slate-400" />}
                     </button>
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-[#1c2658] p-4" style={{ backgroundColor: '#1f293b' }}>
+                <div className="rounded-xl border border-[#2F2A25] p-4" style={{ backgroundColor: '#221E1A' }}>
                   <div className="flex items-center justify-between mb-2">
                     <p className="text-sm text-white font-medium flex items-center gap-2">
                       <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-xs flex items-center justify-center">4</span>
@@ -683,7 +683,7 @@ OPENROUTER_X_TITLE=NexusAI Agents`}
             transition={{ duration: 0.25 }}
           >
             {/* Intro */}
-            <div className="rounded-2xl border border-[#1c2658] p-6 mb-6" style={{ backgroundColor: '#0a0a0a' }}>
+            <div className="rounded-2xl border border-[#2F2A25] p-6 mb-6" style={{ backgroundColor: '#1A1714' }}>
               <h2 className="text-lg font-bold text-white mb-2 flex items-center gap-2">
                 <Plug size={18} className="text-amber-400" />
                 MCP Connectors
@@ -703,9 +703,9 @@ OPENROUTER_X_TITLE=NexusAI Agents`}
                   onClick={() => setMcpFilter(cat)}
                   className="px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150"
                   style={{
-                    backgroundColor: mcpFilter === cat ? '#1c2658' : 'transparent',
-                    color: mcpFilter === cat ? '#FFC857' : '#94a3b8',
-                    border: `1px solid ${mcpFilter === cat ? '#FFC857' : '#1c2658'}`,
+                    backgroundColor: mcpFilter === cat ? '#2F2A25' : 'transparent',
+                    color: mcpFilter === cat ? '#FFC857' : '#ABA295',
+                    border: `1px solid ${mcpFilter === cat ? '#FFC857' : '#2F2A25'}`,
                   }}
                 >
                   {cat}
@@ -721,14 +721,14 @@ OPENROUTER_X_TITLE=NexusAI Agents`}
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: i * 0.04, duration: 0.3 }}
-                  className="rounded-2xl border border-[#1c2658] p-5 flex flex-col"
-                  style={{ backgroundColor: '#0a0a0a' }}
+                  className="rounded-2xl border border-[#2F2A25] p-5 flex flex-col"
+                  style={{ backgroundColor: '#1A1714' }}
                 >
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-3">
                       <div
                         className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                        style={{ backgroundColor: '#111827' }}
+                        style={{ backgroundColor: '#221E1A' }}
                       >
                         <conn.icon size={20} className="text-amber-400" />
                       </div>
@@ -748,7 +748,7 @@ OPENROUTER_X_TITLE=NexusAI Agents`}
                     </span>
                   </div>
                   <p className="text-xs text-slate-400 leading-relaxed flex-1">{conn.desc}</p>
-                  <div className="mt-4 pt-3 border-t border-[#1c2658]">
+                  <div className="mt-4 pt-3 border-t border-[#2F2A25]">
                     <p className="text-[10px] uppercase text-slate-500 font-medium mb-1">Setup</p>
                     <p className="text-xs text-slate-300">{conn.setup}</p>
                   </div>
@@ -757,7 +757,7 @@ OPENROUTER_X_TITLE=NexusAI Agents`}
             </div>
 
             {/* Quickstart command */}
-            <div className="mt-6 rounded-2xl border border-[#1c2658] p-5" style={{ backgroundColor: '#0a0a0a' }}>
+            <div className="mt-6 rounded-2xl border border-[#2F2A25] p-5" style={{ backgroundColor: '#1A1714' }}>
               <h3 className="text-sm font-bold text-white mb-2 flex items-center gap-2">
                 <Terminal size={16} className="text-emerald-400" />
                 Quick Start — Add a Connector
@@ -765,7 +765,7 @@ OPENROUTER_X_TITLE=NexusAI Agents`}
               <p className="text-xs text-slate-400 mb-3">
                 MCP servers are installed as npm packages in the agent runtime. Example:
               </p>
-              <div className="relative rounded-lg border border-[#1c2658] p-3" style={{ backgroundColor: '#1f293b' }}>
+              <div className="relative rounded-lg border border-[#2F2A25] p-3" style={{ backgroundColor: '#221E1A' }}>
                 <pre className="text-xs text-slate-300 font-mono whitespace-pre-wrap">
 {`# Install the MCP server
 npm install @modelcontextprotocol/server-brave-search
@@ -775,7 +775,7 @@ BRAVE_API_KEY=your_key_here`}
                 </pre>
                 <button
                   onClick={() => copy(`npm install @modelcontextprotocol/server-brave-search\nBRAVE_API_KEY=your_key_here`)}
-                  className="absolute top-2 right-2 p-1.5 rounded-md hover:bg-slate-900/40 transition-colors"
+                  className="absolute top-2 right-2 p-1.5 rounded-md hover:bg-surface transition-colors"
                 >
                   <Copy size={14} className="text-slate-400" />
                 </button>

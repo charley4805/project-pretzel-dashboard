@@ -2,20 +2,102 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Custom scrollbar */
+/*
+ * Theme tokens (RGB channels so Tailwind opacity modifiers work: bg-primary/90).
+ * Palette: warm charcoal neutrals, pollen gold primary, teal secondary.
+ */
+@layer base {
+  :root {
+    --background: 16 14 12;          /* #100E0C canvas */
+    --foreground: 241 237 231;       /* #F1EDE7 */
+    --card: 26 23 20;                /* #1A1714 surface */
+    --card-foreground: 241 237 231;
+    --popover: 34 30 26;             /* #221E1A raised */
+    --popover-foreground: 241 237 231;
+    --primary: 255 200 87;           /* #FFC857 pollen */
+    --primary-foreground: 28 20 6;
+    --secondary: 47 42 37;           /* #2F2A25 */
+    --secondary-foreground: 241 237 231;
+    --muted: 47 42 37;
+    --muted-foreground: 171 162 149; /* #ABA295 */
+    --accent: 47 42 37;
+    --accent-foreground: 241 237 231;
+    --destructive: 239 68 68;
+    --destructive-foreground: 255 255 255;
+    --border: 47 42 37;              /* #2F2A25 */
+    --input: 70 63 56;               /* #463F38 */
+    --ring: 255 200 87;
+
+    color-scheme: dark;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-canvas text-slate-100 antialiased;
+    min-height: 100dvh;
+  }
+
+  ::selection {
+    background: rgb(255 200 87 / 0.3);
+    color: #fff;
+  }
+
+  /* Native <select> option lists follow the dark theme. */
+  option {
+    background-color: #221E1A;
+    color: #F1EDE7;
+  }
+
+  /* Keyboard focus is visible everywhere, in the brand color. */
+  :focus-visible {
+    outline: 2px solid rgb(255 200 87 / 0.7);
+    outline-offset: 2px;
+  }
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: none;
+  }
+
+  /*
+   * Phones: iOS zooms the page when a focused field's text is under 16px.
+   * Bump form controls to 16px on small screens only.
+   */
+  @media (max-width: 767px) {
+    input:not([type='checkbox']):not([type='radio']):not([type='range']),
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
+}
+
+/* Scrollbars */
 ::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #D2B48C;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #452103;
-  border-radius: 2px;
+  background: #463F38;
+  border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #FFC857;
+  background: #675F55;
+}
+* {
+  scrollbar-color: #463F38 transparent;
+  scrollbar-width: thin;
 }
 
 /* Smooth transitions globally */
@@ -25,64 +107,85 @@
   transition-duration: 100ms;
 }
 
-/* Brand component classes used by Guardrails and Harnesses pages */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@layer utilities {
+  /* Horizontal scrollers (tabs, chip rows) without a visible scrollbar. */
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* Brand component classes used by the agent pages */
 @layer components {
   .card-dark {
-    @apply rounded-xl;
-    background-color: #452103;
-    border: 1px solid #5a2d04;
+    @apply rounded-xl border border-line bg-surface;
   }
 
   .metric-card {
-    @apply rounded-xl p-4;
-    background-color: #452103;
-    border: 1px solid #5a2d04;
+    @apply rounded-xl border border-line bg-surface p-4;
   }
 
   .input-dark {
-    @apply w-full h-9 px-3 rounded-lg text-sm outline-none;
-    background-color: rgba(255,255,255,0.08);
-    color: #E8D5B7;
-    border: 1px solid rgba(255,200,87,0.2);
+    @apply w-full h-9 px-3 rounded-lg text-sm outline-none border border-line-strong bg-slate-950 text-slate-100 placeholder:text-slate-500;
   }
-  .input-dark::placeholder { color: #8B6355; }
-  .input-dark:focus { border-color: #FFC857; box-shadow: 0 0 0 2px rgba(255,200,87,0.15); }
+  .input-dark:focus {
+    border-color: #FFC857;
+    box-shadow: 0 0 0 3px rgb(255 200 87 / 0.15);
+  }
 
   .textarea-dark {
-    @apply w-full px-3 py-2 rounded-lg text-sm outline-none resize-none;
-    background-color: rgba(255,255,255,0.08);
-    color: #E8D5B7;
-    border: 1px solid rgba(255,200,87,0.2);
+    @apply w-full px-3 py-2 rounded-lg text-sm outline-none resize-none border border-line-strong bg-slate-950 text-slate-100 placeholder:text-slate-500;
   }
-  .textarea-dark::placeholder { color: #8B6355; }
-  .textarea-dark:focus { border-color: #FFC857; }
+  .textarea-dark:focus {
+    border-color: #FFC857;
+    box-shadow: 0 0 0 3px rgb(255 200 87 / 0.15);
+  }
 
   .select-dark {
-    @apply h-9 px-3 rounded-lg text-sm outline-none;
-    background-color: #452103;
-    color: #E8D5B7;
-    border: 1px solid rgba(255,200,87,0.2);
+    @apply h-9 px-3 rounded-lg text-sm outline-none border border-line-strong bg-slate-950 text-slate-100;
   }
-  .select-dark:focus { border-color: #FFC857; }
+  .select-dark:focus {
+    border-color: #FFC857;
+  }
 
   .btn-primary {
-    @apply inline-flex items-center gap-1 px-3 py-2 rounded-lg font-semibold transition-all;
-    background-color: #177E89;
-    color: #fff;
-    border: none;
+    @apply inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg font-semibold transition-colors;
+    background-color: #FFC857;
+    color: #1C1406;
   }
-  .btn-primary:hover { background-color: #1a919d; }
+  .btn-primary:hover {
+    background-color: #FFD47A;
+  }
 
   .btn-secondary {
-    @apply inline-flex items-center gap-1 px-3 py-2 rounded-lg font-semibold transition-all;
-    background-color: rgba(255,255,255,0.08);
-    color: #E8D5B7;
-    border: 1px solid rgba(255,200,87,0.15);
+    @apply inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg font-semibold transition-colors border border-line-strong bg-surface-raised text-slate-200;
   }
-  .btn-secondary:hover { background-color: rgba(255,255,255,0.12); }
+  .btn-secondary:hover {
+    @apply bg-slate-800 text-slate-50;
+  }
 
   .section-header {
-    @apply flex items-center gap-1.5 text-sm font-semibold mb-3;
-    color: #FFC857;
+    @apply flex items-center gap-1.5 text-sm font-semibold mb-3 text-slate-100;
+  }
+
+  /* Wrap any wide <table> so it scrolls sideways on phones instead of breaking the page. */
+  .table-scroll {
+    @apply w-full overflow-x-auto;
+    -webkit-overflow-scrolling: touch;
   }
 }

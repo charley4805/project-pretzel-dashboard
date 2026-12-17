@@ -83,9 +83,9 @@ function Card({ icon: Icon, title, subtitle, accent, children, delay = 0, right 
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3, delay }}
-      className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
+      className="bg-surface rounded-xl border border-slate-800 p-6 shadow-sm"
     >
-      <div className="flex items-start justify-between mb-5 gap-4">
+      <div className="flex flex-wrap items-start justify-between mb-5 gap-4">
         <div>
           <div className="flex items-center gap-2">
             <Icon size={18} style={{ color: accent }} />
@@ -111,7 +111,7 @@ function Label({ children, hint }: { children: React.ReactNode; hint?: string })
 
 const textareaCls =
   'w-full p-3 rounded-lg border border-slate-800 bg-slate-950/40 text-[13px] text-slate-200 leading-relaxed ' +
-  'focus:outline-none focus:ring-2 focus:ring-emerald-500/60 resize-y placeholder:text-slate-600';
+  'focus:outline-none focus:ring-2 focus:ring-pretzel-pollen/40 resize-y placeholder:text-slate-500';
 
 /** Chip list with an add box. Enter or comma adds; pasting "a, b, c" adds all three. */
 export function ListEditor({ values, onChange, placeholder, prefix, max = 30, testId }: {
@@ -139,7 +139,7 @@ export function ListEditor({ values, onChange, placeholder, prefix, max = 30, te
   return (
     <div data-testid={testId}>
       <div className="flex flex-wrap gap-1.5 mb-2">
-        {values.length === 0 && <span className="text-[12px] text-slate-600 italic">None yet</span>}
+        {values.length === 0 && <span className="text-[12px] text-slate-500 italic">None yet</span>}
         {values.map((v) => (
           <span
             key={v}
@@ -169,7 +169,7 @@ export function ListEditor({ values, onChange, placeholder, prefix, max = 30, te
           }}
           placeholder={values.length >= max ? `Limit of ${max} reached` : placeholder}
           disabled={values.length >= max}
-          className="flex-1 h-9 px-3 rounded-lg border border-slate-800 bg-slate-950/40 text-[13px] text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/60 placeholder:text-slate-600"
+          className="flex-1 h-9 px-3 rounded-lg border border-slate-800 bg-slate-950/40 text-[13px] text-slate-200 focus:outline-none focus:ring-2 focus:ring-pretzel-pollen/40 placeholder:text-slate-500"
         />
         <button
           type="button"
@@ -290,7 +290,7 @@ function RuntimeCard({ kind, draft, models, efforts, onChange, onReset, resettin
             placeholder="e.g. Always offer a 15-minute onboarding call to new accounts."
             className={textareaCls}
           />
-          <p className="text-[11px] text-slate-600 text-right">{draft.customInstructions.length}/4000</p>
+          <p className="text-[11px] text-slate-500 text-right">{draft.customInstructions.length}/4000</p>
         </div>
       </div>
     </Card>
@@ -309,7 +309,7 @@ function SupportCard({ draft, onChange }: { draft: SupportConfig; onChange: (p: 
       delay={0.05}
     >
       <div className="space-y-5">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-[13px] font-medium text-slate-300">Auto-escalate</p>
             <p className="text-[11px] text-slate-500">
@@ -495,7 +495,7 @@ function TestCard({ kind, test, dirty, savedPrompt, onInput, onRun }: {
             onKeyDown={(e) => e.key === 'Enter' && !test.running && onRun()}
             placeholder={TEST_PLACEHOLDER[kind]}
             maxLength={4000}
-            className="flex-1 h-10 px-3 rounded-lg border border-slate-800 bg-slate-950/40 text-[13px] text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/60 placeholder:text-slate-600"
+            className="flex-1 h-10 px-3 rounded-lg border border-slate-800 bg-slate-950/40 text-[13px] text-slate-200 focus:outline-none focus:ring-2 focus:ring-pretzel-pollen/40 placeholder:text-slate-500"
           />
           <button
             type="button"
