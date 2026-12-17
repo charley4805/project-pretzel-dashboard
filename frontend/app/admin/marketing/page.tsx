@@ -10,6 +10,7 @@ import {
   ResponsiveContainer, PieChart, Pie, Cell,
 } from 'recharts';
 import { apiFetch } from '@/lib/backend';
+import { hasSeries } from '@/components/analytics/revenue-chart';
 
 
 function Disconnected({ label = 'Disconnected — data unavailable' }: { label?: string }) {
@@ -48,6 +49,9 @@ export default function MarketingCommandCenter() {
         weekly_signups: trends.weekly ?? [],
         top_search_terms: search.terms ?? [],
         campaigns: camp.campaigns ?? [],
+        // The API says why a panel is empty instead of sending zeros.
+        search_reason: search.available === false ? search.reason : '',
+        campaigns_reason: camp.available === false ? camp.reason : '',
       });
     } catch {
       setData(null);
@@ -94,8 +98,8 @@ export default function MarketingCommandCenter() {
 
       {/* TOP KPIs */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-        {!data ? (
-          <div className="col-span-full"><Disconnected label="Marketing data unavailable" /></div>
+        {!data || data.available === false ? (
+          <div className="col-span-full"><Disconnected label={data?.reason || 'Marketing data unavailable'} /></div>
         ) : (
           <>
             <AnalyticsKpiCard title="New Signups Today" value={data.new_signups_today} delta={data.new_signups_delta} icon={<UserPlus size={17} className="text-amber-400" />} loading={loading} />
@@ -203,11 +207,13 @@ export default function MarketingCommandCenter() {
             <UserPlus size={15} className="text-amber-400" /> Weekly Signup Trend
             <span className="ml-auto flex items-center gap-4 text-[10px] text-slate-500">
               <span className="flex items-center gap-1.5"><span className="inline-block w-2 h-0.5 rounded bg-amber-500" /> Pretzel.io</span>
-              <span className="flex items-center gap-1.5"><span className="inline-block w-2 h-0.5 rounded bg-blue-400" /> PretzelKnot</span>
+              {data && hasSeries(data.weekly_signups ?? [], 'knot') && (
+                <span className="flex items-center gap-1.5"><span className="inline-block w-2 h-0.5 rounded bg-blue-400" /> PretzelKnot</span>
+              )}
             </span>
           </h3>
           {!data || !data.weekly_signups?.length ? (
-            <div className="h-56 flex items-center justify-center"><Disconnected label="Trend data unavailable" /></div>
+            <div className="h-56 flex items-center justify-center"><Disconnected label={data ? 'No signups in the last 7 days' : 'Trend data unavailable'} /></div>
           ) : (
             <div className="h-56">
               <ResponsiveContainer width="100%" height="100%">
@@ -219,7 +225,10 @@ export default function MarketingCommandCenter() {
                     contentStyle={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', fontSize: '12px' }}
                   />
                   <Line type="monotone" dataKey="signups" stroke="#f59e0b" strokeWidth={2} dot={false} name="Pretzel.io" />
-                  <Line type="monotone" dataKey="knot" stroke="#60a5fa" strokeWidth={2} dot={false} name="PretzelKnot" />
+                  {/* Knot signups are hardcoded to 0 by the API until it's wired; don't draw a fake flat line. */}
+                  {hasSeries(data.weekly_signups, 'knot') && (
+                    <Line type="monotone" dataKey="knot" stroke="#60a5fa" strokeWidth={2} dot={false} name="PretzelKnot" />
+                  )}
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -232,7 +241,7 @@ export default function MarketingCommandCenter() {
             <span className="ml-auto text-[10px] text-slate-600">PretzelKnot directory</span>
           </h3>
           {!data || !data.top_search_terms?.length ? (
-            <Disconnected label="Search term data unavailable" />
+            <Disconnected label={data?.search_reason || (data ? 'No searches recorded yet' : 'Search term data unavailable')} />
           ) : (
             <div className="space-y-2.5">
               {data.top_search_terms.map((t: any, i: number) => (
@@ -260,7 +269,7 @@ export default function MarketingCommandCenter() {
           <span className="ml-auto text-[10px] text-slate-600">Source: Google Ads + Meta Ads APIs</span>
         </h3>
         {!data || !data.campaigns?.length ? (
-          <Disconnected label="Campaign data unavailable" />
+          <Disconnected label={data?.campaigns_reason || (data ? 'No campaigns running' : 'Campaign data unavailable')} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">

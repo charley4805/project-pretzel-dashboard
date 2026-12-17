@@ -3,7 +3,8 @@ import React from 'react';
 interface KpiCardProps {
   title: string;
   value: number;
-  delta?: number;
+  /** Percent change; null/undefined = no baseline, so no badge. */
+  delta?: number | null;
   icon?: React.ReactNode;
   loading?: boolean;
   suffix?: string;
@@ -24,7 +25,15 @@ export function AnalyticsKpiCard({
   isDecimal,
   invertDelta,
 }: KpiCardProps) {
+  const hasDelta = typeof delta === 'number' && Number.isFinite(delta);
+  const isFlat = hasDelta && delta === 0;
   const isPositive = invertDelta ? (delta ?? 0) < 0 : (delta ?? 0) > 0;
+  const deltaClass = isFlat
+    ? 'bg-slate-500/10 text-slate-400'
+    : isPositive
+      ? 'bg-emerald-500/10 text-emerald-400'
+      : 'bg-rose-500/10 text-rose-400';
+  const arrow = isFlat ? '→' : (delta ?? 0) > 0 ? '↑' : '↓';
   const displayValue = isDecimal ? value.toFixed(1) : value.toLocaleString();
 
   return (
@@ -43,15 +52,12 @@ export function AnalyticsKpiCard({
           <span className="text-2xl font-semibold tracking-tight text-white leading-none">
             {prefix}{displayValue}{suffix}
           </span>
-          {delta !== undefined && (
+          {hasDelta && (
             <span
-              className={`text-xs font-medium px-1.5 py-0.5 rounded mb-0.5 flex items-center gap-0.5 ${
-                isPositive
-                  ? 'bg-emerald-500/10 text-emerald-400'
-                  : 'bg-rose-500/10 text-rose-400'
-              }`}
+              className={`text-xs font-medium px-1.5 py-0.5 rounded mb-0.5 flex items-center gap-0.5 ${deltaClass}`}
+              title="vs. previous period"
             >
-              {isPositive ? '↑' : '↓'} {Math.abs(delta)}%
+              {arrow} {Math.abs(delta as number)}%
             </span>
           )}
         </div>

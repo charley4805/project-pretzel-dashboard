@@ -5,7 +5,7 @@ import { AnalyticsKpiCard } from '@/components/analytics/analytics-kpi-card';
 import { FounderInsightsPanel } from '@/components/analytics/founder-insights-panel';
 import { HealthStatusGrid } from '@/components/analytics/health-status-grid';
 import { LiveFeed } from '@/components/analytics/analytics-live-feed';
-import { GrowthChart } from '@/components/analytics/analytics-growth-chart';
+import { AiUsageChart, GrowthChart } from '@/components/analytics/analytics-growth-chart';
 import { fetchAgentsOverview } from '@/lib/api';
 import {
   Activity, Users, Search, Brain, Clock,
@@ -124,7 +124,7 @@ export default function AnalyticsDashboard() {
             <p className="text-[11px] text-amber-500/80 uppercase tracking-widest font-semibold mb-3 flex items-center gap-1.5">
               🥨 Pretzel.io — Platform
             </p>
-            {!overview ? (
+            {!overview || overview.available === false ? (
               <Disconnected label="Pretzel.io data unavailable" />
             ) : (
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -141,8 +141,8 @@ export default function AnalyticsDashboard() {
             <p className="text-[11px] text-blue-400/80 uppercase tracking-widest font-semibold mb-3">
               🔵 PretzelKnot — Contractor Directory
             </p>
-            {!knot ? (
-              <Disconnected label="PretzelKnot data unavailable" />
+            {!knot || knot.available === false ? (
+              <Disconnected label={knot?.reason || 'PretzelKnot data unavailable'} />
             ) : (
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <AnalyticsKpiCard title="Total Contractors" value={knot.total_contractors} icon={<Wrench size={17} className="text-blue-400" />} loading={loading} />
@@ -156,7 +156,7 @@ export default function AnalyticsDashboard() {
           {/* PLATFORM SIGNALS */}
           <section>
             <p className="text-[11px] text-slate-500 uppercase tracking-widest font-semibold mb-3">Platform Signals</p>
-            {!overview ? (
+            {!overview || overview.available === false ? (
               <Disconnected label="Platform signals unavailable" />
             ) : (
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -205,8 +205,8 @@ export default function AnalyticsDashboard() {
               <h3 className="text-sm font-medium text-slate-300 mb-4 flex items-center gap-2">
                 <Brain size={15} className="text-purple-400" /> AI Usage Trends
               </h3>
-              <div className="h-64 flex items-center justify-center border border-dashed border-slate-800 rounded-lg">
-                <p className="text-xs text-slate-600">Wired to <code className="text-slate-500">/api/admin/analytics/ai</code></p>
+              <div className="h-64">
+                <AiUsageChart />
               </div>
             </div>
           </div>
@@ -218,7 +218,9 @@ export default function AnalyticsDashboard() {
                 <Clock size={15} /> API Load &amp; Performance
               </h3>
               <div className="h-64 flex items-center justify-center border border-dashed border-slate-800 rounded-lg">
-                <p className="text-xs text-slate-600">Wired to <code className="text-slate-500">/api/admin/analytics/health</code></p>
+                <p className="text-xs text-slate-500 text-center px-6">
+                  Not connected yet: needs request counts and latency from the Pretzel.io API.
+                </p>
               </div>
             </div>
           </div>

@@ -152,6 +152,9 @@ for cid, name, email, plan, status, prio, tags, first in _CONV_SEED:
         "lastMessage": first[:80],
         "updatedAt": now(),
         "messages": [_msg("customer", first)],
+        # Seeded example, not a real ticket: no ticket source is wired in yet.
+        # The dashboard shows a "sample data" notice while any of these remain.
+        "sample": True,
     }
 
 
@@ -183,6 +186,8 @@ LEADS: Dict[str, Dict[str, Any]] = {
         {"id": "l3", "name": "Marcus Chen", "handle": "@marcuschen", "company": "ScaleUp Co", "role": "Head of Support", "source": "Twitter", "sourcePlatform": "twitter", "painPoint": "Customer churn at 15%, need retention help", "score": 91, "stage": "discovered", "dateDiscovered": "4h ago"},
     ]
 }
+for _lead in LEADS.values():
+    _lead["sample"] = True  # seeded example; see CONVERSATIONS
 
 STAGES = ["discovered", "qualified", "contacted", "responded", "meeting_scheduled", "converted"]
 

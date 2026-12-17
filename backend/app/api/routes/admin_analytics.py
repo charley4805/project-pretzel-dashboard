@@ -1,5 +1,6 @@
 import datetime
 import logging
+import time
 from typing import Optional
 
 from fastapi import APIRouter, Query
@@ -13,6 +14,8 @@ from app.models.pretzel import (
     PretzelProject,
     PretzelUser,
 )
+from app.knot import knot_get
+from app.metrics import pct_delta
 from app.schemas.analytics import KnotMetrics, OverviewMetrics
 
 router = APIRouter()
@@ -55,21 +58,16 @@ async def _get_overview_data() -> dict:
             select(func.count()).select_from(PretzelUser)
             .where(PretzelUser.created_at >= yesterday, PretzelUser.created_at < today)
         )
-        new_users_yesterday = new_yesterday_q.scalar() or 1  # avoid div/0
-
-        new_users_delta = round(
-            (new_users_today - new_users_yesterday) / new_users_yesterday * 100, 1
-        )
+        new_users_yesterday = new_yesterday_q.scalar() or 0
+        new_users_delta = pct_delta(new_users_today, new_users_yesterday)
 
         # Total users delta vs yesterday's total
         total_yesterday_q = await db.execute(
             select(func.count()).select_from(PretzelUser)
             .where(PretzelUser.created_at < today)
         )
-        total_yesterday = total_yesterday_q.scalar() or 1
-        total_users_delta = round(
-            (total_users - total_yesterday) / total_yesterday * 100, 1
-        )
+        total_yesterday = total_yesterday_q.scalar() or 0
+        total_users_delta = pct_delta(total_users, total_yesterday)
 
         # DAU — distinct sessions in last 24 h
         dau_q = await db.execute(
@@ -83,10 +81,8 @@ async def _get_overview_data() -> dict:
             select(func.count(func.distinct(AnalyticsEvent.session_id)))
             .where(AnalyticsEvent.created_at >= yesterday, AnalyticsEvent.created_at < today)
         )
-        dau_yesterday = dau_yesterday_q.scalar() or 1
-        daily_active_delta = round(
-            (daily_active - dau_yesterday) / dau_yesterday * 100, 1
-        )
+        dau_yesterday = dau_yesterday_q.scalar() or 0
+        daily_active_delta = pct_delta(daily_active, dau_yesterday)
 
         # Profiles created — users with full_name set, total
         profiles_q = await db.execute(
@@ -175,8 +171,9 @@ async def get_overview(
     except Exception:
         logger.exception("overview query failed")
         return OverviewMetrics(
-            total_users=0, total_users_delta=0, new_users_today=0, new_users_delta=0,
-            daily_active=0, daily_active_delta=0, profiles_created=0,
+            available=False, reason="Analytics query failed",
+            total_users=0, total_users_delta=None, new_users_today=0, new_users_delta=None,
+            daily_active=0, daily_active_delta=None, profiles_created=0,
             total_searches_today=0, ai_requests_today=0, api_requests_today=0,
             avg_api_latency_ms=0, error_rate=0, health_status="unknown",
             active_projects=0, contracts_this_month=0,
@@ -185,54 +182,26 @@ async def get_overview(
 
 @router.get("/knot-metrics", response_model=KnotMetrics)
 async def get_knot_metrics():
-    """
-    PretzelKnot contractor directory metrics.
-    Fetched from the Knot REST API (KNOT_API_URL env var).
-    Falls back to zeros on error.
-    """
-    import os
-    import httpx
-
-    knot_url = os.getenv("KNOT_API_URL", "")
-    if knot_url:
-        try:
-            async with httpx.AsyncClient(timeout=5) as client:
-                resp = await client.get(f"{knot_url}/api/admin/metrics")
-                if resp.status_code == 200:
-                    d = resp.json()
-                    return KnotMetrics(
-                        total_contractors=d.get("total_contractors", 0),
-                        verified_contractors=d.get("verified_contractors", 0),
-                        active_listings=d.get("active_listings", 0),
-                        avg_rating=d.get("avg_rating", 0.0),
-                        new_contractors_today=d.get("new_contractors_today", 0),
-                        synced_projects=d.get("synced_projects", 0),
-                    )
-        except Exception:
-            logger.exception("knot metrics fetch failed")
-
+    """PretzelKnot contractor directory metrics, from Knot's /api/admin/metrics."""
+    d, reason = await knot_get("/api/admin/metrics")
+    if d is None:
+        return KnotMetrics(available=False, reason=reason)
     return KnotMetrics(
-        total_contractors=0, verified_contractors=0, active_listings=0,
-        avg_rating=0.0, new_contractors_today=0, synced_projects=0,
+        total_contractors=d.get("total_contractors", 0),
+        verified_contractors=d.get("verified_contractors", 0),
+        active_listings=d.get("active_listings", 0),
+        avg_rating=d.get("avg_rating", 0.0),
+        new_contractors_today=d.get("new_contractors_today", 0),
+        synced_projects=d.get("synced_projects", 0),
     )
 
 
 @router.get("/knot-trade-breakdown")
 async def get_knot_trade_breakdown():
-    import os
-    import httpx
-
-    knot_url = os.getenv("KNOT_API_URL", "")
-    if knot_url:
-        try:
-            async with httpx.AsyncClient(timeout=5) as client:
-                resp = await client.get(f"{knot_url}/api/admin/trade-breakdown")
-                if resp.status_code == 200:
-                    return resp.json()
-        except Exception:
-            logger.exception("knot trade breakdown fetch failed")
-
-    return {"trades": []}
+    d, reason = await knot_get("/api/admin/trade-breakdown")
+    if d is None:
+        return {"trades": [], "available": False, "reason": reason}
+    return {**d, "available": True}
 
 
 @router.get("/users")
@@ -318,23 +287,46 @@ async def get_ai_analytics(
                     {"date": str(r.date)[:10], "requests": r.requests, "unique_users": r.unique_users}
                     for r in daily
                 ],
-                "avg_latency_ms": 0,
-                "success_rate": 100,
+                # Not tracked in ai_run_logs; None rather than a made-up number.
+                "avg_latency_ms": None,
+                "success_rate": None,
             }
     except Exception:
         logger.exception("ai analytics query failed")
-        return {"daily_requests": [], "avg_latency_ms": 0, "success_rate": 0}
+        return {"daily_requests": [], "avg_latency_ms": None, "success_rate": None,
+                "available": False, "reason": "AI usage query failed"}
 
 
 @router.get("/health")
 async def get_health_analytics():
-    return {
-        "services": [
-            {"name": "Main API (Pretzel.io)",   "status": "healthy", "latency": 0, "uptime": 99.99},
-            {"name": "PostgreSQL (Pretzel)",     "status": "healthy", "latency": 0, "uptime": 99.98},
-            {"name": "PretzelKnot API (.NET)",   "status": "healthy", "latency": 0, "uptime": 99.95},
-        ]
-    }
+    """Live checks, measured on each call (this used to be a hardcoded "all healthy").
+
+    status: healthy | down | not_configured. latency_ms is this check's round
+    trip from the dashboard API; there's no uptime history to report yet.
+    """
+    services = []
+
+    t0 = time.perf_counter()
+    try:
+        async with AsyncSessionLocal() as db:
+            await db.execute(text("SELECT 1"))
+        services.append({"name": "Pretzel.io database", "status": "healthy",
+                         "latency_ms": round((time.perf_counter() - t0) * 1000)})
+    except Exception as exc:
+        logger.warning("health: database check failed: %s", exc)
+        services.append({"name": "Pretzel.io database", "status": "down", "latency_ms": None,
+                         "detail": type(exc).__name__})
+
+    t0 = time.perf_counter()
+    data, reason = await knot_get("/api/analytics/overview")
+    if data is not None:
+        services.append({"name": "PretzelKnot API", "status": "healthy",
+                         "latency_ms": round((time.perf_counter() - t0) * 1000)})
+    else:
+        services.append({"name": "PretzelKnot API", "latency_ms": None, "detail": reason,
+                         "status": "not_configured" if "KNOT_API_URL" in reason else "down"})
+
+    return {"services": services, "checked_at": datetime.datetime.utcnow().isoformat() + "Z"}
 
 
 @router.get("/live")
@@ -387,7 +379,9 @@ async def get_founder_insights():
 
 # ── Utilities ──────────────────────────────────────────────────────────────────
 
-def _delta_str(delta: float) -> str:
+def _delta_str(delta: Optional[float]) -> str:
+    if delta is None:
+        return "no baseline"
     sign = "+" if delta >= 0 else ""
     return f"{sign}{delta}%"
 

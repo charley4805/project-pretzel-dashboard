@@ -5,6 +5,8 @@ from typing import Optional
 from fastapi import APIRouter, Query
 from sqlalchemy import func, select, case, text
 
+from app.knot import knot_get
+from app.metrics import pct_delta
 from app.models.database import AsyncSessionLocal
 from app.models.pretzel import (
     PretzelContract,
@@ -101,14 +103,12 @@ async def get_sales_overview():
                     PretzelUserSubscription.created_at < month_start,
                 )
             )
-            active_prev = active_prev_q.scalar() or 1
-            active_subs_delta = round(
-                (active_subscriptions - active_prev) / active_prev * 100, 1
-            )
+            active_prev = active_prev_q.scalar() or 0
+            active_subs_delta = pct_delta(active_subscriptions, active_prev)
 
             # MRR last month estimate (tier counts at prev month start are hard to
             # reconstruct without a snapshot table, so we skip the delta for now)
-            mrr_delta = 0.0
+            mrr_delta = None
 
             # Trial starts that converted to active this month
             trial_conv_q = await db.execute(
@@ -142,19 +142,14 @@ async def get_sales_overview():
             "active_subscriptions": active_subscriptions,
             "active_subs_delta": active_subs_delta,
             "trial_conversions_this_month": trial_conversions_this_month,
-            "trial_conv_delta": 0.0,
+            "trial_conv_delta": None,  # no prior-month baseline yet
             "churn_rate": churn_rate,
-            "churn_delta": 0.0,
+            "churn_delta": None,  # no prior-month baseline yet
             "avg_revenue_per_user": arpu,
         }
     except Exception:
         logger.exception("sales overview query failed")
-        return {
-            "mrr": 0, "mrr_delta": 0, "arr": 0, "arr_delta": 0,
-            "active_subscriptions": 0, "active_subs_delta": 0,
-            "trial_conversions_this_month": 0, "trial_conv_delta": 0,
-            "churn_rate": 0, "churn_delta": 0, "avg_revenue_per_user": 0,
-        }
+        return {"available": False, "reason": "Sales metrics query failed"}
 
 
 @router.get("/revenue")
@@ -306,19 +301,10 @@ async def get_contract_pipeline():
 
 @router.get("/knot-billing")
 async def get_knot_billing_events(limit: int = Query(20)):
-    import os
-    import httpx
-
-    knot_url = os.getenv("KNOT_API_URL", "")
-    if knot_url:
-        try:
-            async with httpx.AsyncClient(timeout=5) as client:
-                resp = await client.get(f"{knot_url}/api/admin/billing/recent?limit={limit}")
-                if resp.status_code == 200:
-                    return resp.json()
-        except Exception:
-            logger.exception("knot billing fetch failed")
-    return {"events": []}
+    d, reason = await knot_get("/api/admin/billing/recent", params={"limit": limit})
+    if d is None:
+        return {"events": [], "available": False, "reason": reason}
+    return {**d, "available": True}
 
 
 # ── Utilities ──────────────────────────────────────────────────────────────────

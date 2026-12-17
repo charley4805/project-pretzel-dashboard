@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { AnalyticsKpiCard } from '@/components/analytics/analytics-kpi-card';
-import { RevenueChart } from '@/components/analytics/revenue-chart';
+import { RevenueChart, hasSeries } from '@/components/analytics/revenue-chart';
 import { fetchAgentsOverview } from '@/lib/api';
 import {
   DollarSign, TrendingUp, Users, CreditCard, Zap,
@@ -31,6 +31,10 @@ function Disconnected({ label = 'Disconnected — data unavailable' }: { label?:
     </div>
   );
 }
+
+/** $12.5k / $1.2M / $950: the old "$x.xM" turned every contract under $50k into $0.0M. */
+const formatMoney = (v: number) =>
+  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 }).format(v || 0);
 
 export default function SalesCommandCenter() {
   const [data, setData] = useState<any>(null);
@@ -106,8 +110,8 @@ export default function SalesCommandCenter() {
 
       {/* TOP KPIs */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-8">
-        {!data ? (
-          <div className="col-span-full"><Disconnected label="Sales data unavailable" /></div>
+        {!data || data.available === false ? (
+          <div className="col-span-full"><Disconnected label={data?.reason || 'Sales data unavailable'} /></div>
         ) : (
           <>
             <AnalyticsKpiCard title="MRR" value={data.mrr} delta={data.mrr_delta} icon={<DollarSign size={17} className="text-emerald-400" />} loading={loading} prefix="$" />
@@ -151,15 +155,18 @@ export default function SalesCommandCenter() {
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 mb-8">
         <div className="lg:col-span-3 bg-slate-900/60 border border-slate-800 rounded-xl p-5">
           <h3 className="text-sm font-medium text-slate-300 mb-4 flex items-center gap-2">
-            <TrendingUp size={15} className="text-emerald-400" /> Monthly Recurring Revenue
+            {/* Funded contract payments per month, not subscription MRR (that's the MRR card). */}
+            <TrendingUp size={15} className="text-emerald-400" /> Contract Funding by Month
             <span className="ml-auto flex items-center gap-4 text-[10px] text-slate-500">
               <span className="flex items-center gap-1.5"><span className="inline-block w-2 h-0.5 rounded bg-amber-500" /> Pretzel.io</span>
-              <span className="flex items-center gap-1.5"><span className="inline-block w-2 h-0.5 rounded bg-blue-400" /> PretzelKnot</span>
+              {data && hasSeries(data.revenue_chart ?? [], 'knot') && (
+                <span className="flex items-center gap-1.5"><span className="inline-block w-2 h-0.5 rounded bg-blue-400" /> PretzelKnot</span>
+              )}
             </span>
           </h3>
           <div className="h-64">
             {!data || !data.revenue_chart?.length ? (
-              <div className="h-full flex items-center justify-center"><Disconnected label="Revenue data unavailable" /></div>
+              <div className="h-full flex items-center justify-center"><Disconnected label={data ? 'No funded contracts in the last 6 months' : 'Revenue data unavailable'} /></div>
             ) : (
               <RevenueChart data={data.revenue_chart} />
             )}
@@ -231,7 +238,7 @@ export default function SalesCommandCenter() {
                     <p className="text-[11px] text-slate-500 mb-1.5 font-medium">{stage.stage}</p>
                     <p className="text-2xl font-semibold text-white">{stage.count}</p>
                     <p className="text-xs text-amber-400 font-mono mt-1">
-                      ${(stage.value / 1_000_000).toFixed(1)}M
+                      {formatMoney(stage.value)}
                     </p>
                   </div>
                   <div className="w-full h-1 bg-slate-800 rounded-full">

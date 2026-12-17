@@ -1,51 +1,85 @@
-import React, { useEffect, useState } from 'react';
-import { Activity, ServerCrash, CheckCircle2 } from 'lucide-react';
+import React, { useCallback, useState } from 'react';
+import { Activity, ServerCrash, CheckCircle2, CircleSlash } from 'lucide-react';
+import { apiFetch } from '@/lib/backend';
+import { usePolling } from '@/lib/use-polling';
 
+interface ServiceHealth {
+  name: string;
+  status: 'healthy' | 'down' | 'not_configured';
+  latency_ms: number | null;
+  detail?: string;
+}
+
+const STATUS_LABEL: Record<ServiceHealth['status'], string> = {
+  healthy: 'Healthy',
+  down: 'Down',
+  not_configured: 'Not connected',
+};
+
+/** Live checks from /api/admin/analytics/health. Was a hardcoded "all green" list. */
 export function HealthStatusGrid() {
-  const [healthData, setHealthData] = useState<any[]>([]);
+  const [services, setServices] = useState<ServiceHealth[] | null>(null);
+  const [failed, setFailed] = useState(false);
 
-  useEffect(() => {
-    // Mocking API fetch
-    setHealthData([
-      {"name": "Main API", "status": "healthy", "latency": "110ms", "uptime": "99.99%"},
-      {"name": "PostgreSQL DB", "status": "healthy", "latency": "45ms", "uptime": "99.98%"},
-      {"name": "Redis Cache", "status": "healthy", "latency": "5ms", "uptime": "100%"},
-      {"name": "Celery Workers", "status": "warning", "latency": "0ms", "uptime": "99.10%"},
-      {"name": "Knot App", "status": "healthy", "latency": "80ms", "uptime": "99.95%"},
-    ]);
+  const load = useCallback(async () => {
+    try {
+      const res = await apiFetch('/api/admin/analytics/health');
+      const body = await res.json();
+      setServices(Array.isArray(body.services) ? body.services : []);
+      setFailed(!res.ok);
+    } catch {
+      setFailed(true);
+    }
   }, []);
+  usePolling(load, 60_000);
 
   return (
     <div className="bg-pretzel-indigo border border-slate-800 rounded-xl p-5 shadow-sm">
       <h3 className="text-sm font-medium text-slate-300 flex items-center gap-2 mb-4">
         <Activity size={16} className="text-emerald-400" /> Platform Health Pulse
       </h3>
-      
+
       <div className="space-y-3">
-        {healthData.map((service, idx) => (
-          <div key={idx} className="flex items-center justify-between p-3 bg-pretzel-indigo border border-slate-800 rounded-md hover:bg-slate-900 transition">
-            <div className="flex items-center gap-3">
+        {(services ?? []).map((service) => (
+          <div
+            key={service.name}
+            className="flex items-center justify-between p-3 bg-pretzel-indigo border border-slate-800 rounded-md hover:bg-slate-900 transition"
+            title={service.detail}
+          >
+            <div className="flex items-center gap-3 min-w-0">
               {service.status === 'healthy' ? (
-                <CheckCircle2 size={16} className="text-emerald-500" />
+                <CheckCircle2 size={16} className="text-emerald-500 shrink-0" />
+              ) : service.status === 'down' ? (
+                <ServerCrash size={16} className="text-rose-500 animate-pulse shrink-0" />
               ) : (
-                <ServerCrash size={16} className="text-amber-500 animate-pulse" />
+                <CircleSlash size={16} className="text-slate-500 shrink-0" />
               )}
-              <span className="text-slate-200 text-sm font-medium">{service.name}</span>
+              <div className="min-w-0">
+                <p className="text-slate-200 text-sm font-medium">{service.name}</p>
+                {service.detail && <p className="text-[11px] text-slate-500 truncate">{service.detail}</p>}
+              </div>
             </div>
-            
-            <div className="flex items-center gap-4 text-xs font-mono">
-              <span className="text-slate-400 w-16 text-right">{service.latency}</span>
-              <span className={service.status === 'healthy' ? "text-emerald-400" : "text-amber-400"}>
-                {service.uptime}
+
+            <div className="flex items-center gap-4 text-xs font-mono shrink-0">
+              <span className="text-slate-400 w-14 text-right">
+                {service.latency_ms !== null ? `${service.latency_ms}ms` : '—'}
+              </span>
+              <span className={
+                service.status === 'healthy' ? 'text-emerald-400' :
+                service.status === 'down' ? 'text-rose-400' : 'text-slate-500'
+              }>
+                {STATUS_LABEL[service.status] ?? service.status}
               </span>
             </div>
           </div>
         ))}
-        {healthData.length === 0 && (
+        {services === null && !failed && (
           <div className="p-4 text-center text-sm text-slate-500">Checking health signals...</div>
+        )}
+        {failed && (
+          <div className="p-4 text-center text-sm text-rose-300">Health check failed: the dashboard API didn&apos;t answer.</div>
         )}
       </div>
     </div>
   );
 }
-
