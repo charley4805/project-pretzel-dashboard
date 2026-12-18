@@ -14,7 +14,7 @@ import { AlertTriangle, CheckCircle2, Facebook, Instagram, Link2, Linkedin, Load
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import {
-  fetchPublishingChannels, fetchXOAuthStatus, savePublishingChannels, startXOAuth,
+  fetchPublishingChannels, fetchXOAuthStatus, savePublishingChannels, saveXNoLinks, startXOAuth,
   type PublishingChannel, type PublishingChannels,
 } from '@/lib/api';
 
@@ -61,6 +61,19 @@ export function PublishingChannelsCard({ onOpenConnections }: { onOpenConnection
     setBusy(c.id);
     try {
       setData(await savePublishingChannels(next));
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggleNoLinks = async (on: boolean) => {
+    if (!on && !window.confirm('Allow links in X posts?\n\nX bills a post with a link at about $0.20 instead of $0.015.')) return;
+    setBusy('x-links');
+    try {
+      setData(await saveXNoLinks(on));
       setError(null);
     } catch (e) {
       setError((e as Error).message);
@@ -167,6 +180,21 @@ export function PublishingChannelsCard({ onOpenConnections }: { onOpenConnection
               </div>
             );
           })}
+        </div>
+      )}
+
+      {data && (
+        <div className="mt-4 flex items-center justify-between gap-4 rounded-lg border border-slate-800 p-4" data-testid="x-no-links">
+          <div>
+            <p className="text-[13px] font-semibold text-slate-100">No links on X</p>
+            <p className="text-[11px] text-slate-500">
+              X bills a post with a link about 13x a plain one ($0.20 vs $0.015). When on, links are taken out of the X
+              version of every post (LinkedIn keeps them) and replies with links are blocked.
+            </p>
+          </div>
+          {busy === 'x-links'
+            ? <Loader2 size={16} className="animate-spin text-slate-400" />
+            : <Switch checked={data.xNoLinks} disabled={!!busy} onCheckedChange={toggleNoLinks} aria-label="No links on X" />}
         </div>
       )}
 

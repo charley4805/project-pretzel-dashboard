@@ -217,6 +217,12 @@ async def send_reply(item_id: str, text: str, by: str) -> Dict[str, Any]:
     text = text.strip()
     if not text or len(text) > 280:
         raise AgentRuntimeError("A reply must be 1-280 characters", 422)
+    from app.agents.config import store as config_store
+    from app.agents.social_ops import strip_links
+
+    if getattr(config_store.get("social"), "xNoLinks", False) and strip_links(text)[1]:
+        raise AgentRuntimeError("This reply has a link, and 'No links on X' is on (X bills a post with a link "
+                                "about 13x a plain one). Remove the link, or turn the setting off.", 422)
     xp = build_x_publisher()
     if xp is None:
         raise AgentRuntimeError("Posting to X isn't connected: Settings → Connections → Connect X account", 503)

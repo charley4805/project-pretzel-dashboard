@@ -152,6 +152,9 @@ class SocialConfig(BaseAgentConfig):
     # Links to these hosts get utm_* params so signups are attributable per post.
     trackedDomains: List[str] = Field(default_factory=lambda: ["projectpretzel.org", "pretzelknot.com"])
     utmCampaign: str = Field("always-on", max_length=100, pattern=r"^[A-Za-z0-9_\-]*$")
+    # X bills a post that contains a link about 13x a plain one ($0.20 vs $0.015), so
+    # links (and bare domains X would auto-link) are kept out of the X variant.
+    xNoLinks: bool = True
     autopilot: AutopilotConfig = Field(default_factory=AutopilotConfig)
 
     @field_validator("brandedHashtags")

@@ -407,6 +407,8 @@ export interface SocialPostRecord {
   variants: Record<string, string>;
   hashtags?: string[];
   flaggedWords?: string[];
+  /** Links taken out of the X variant by "No links on X". */
+  xLinksRemoved?: string[];
   status: SocialPostStatus;
   origin?: 'operator' | 'autopilot';
   brief?: string;
@@ -665,6 +667,7 @@ export interface PublishingChannel {
 export interface PublishingChannels {
   channels: PublishingChannel[];
   source: 'dashboard' | 'env';
+  xNoLinks: boolean;
   envValue: string | null;
   provider: string;
   ok: boolean;
@@ -675,6 +678,8 @@ export const fetchPublishingChannels = () => request<PublishingChannels>('/socia
 /** enabled: direct channels to publish to ([] = dry run); null hands control back to SOCIAL_PUBLISHER. */
 export const savePublishingChannels = (enabled: string[] | null) =>
   request<PublishingChannels>('/social/publishing-channels', { method: 'PUT', body: JSON.stringify({ enabled }) });
+export const saveXNoLinks = (noLinks: boolean) =>
+  request<PublishingChannels>('/social/publishing-channels/x-links', { method: 'PUT', body: JSON.stringify({ noLinks }) });
 export const fetchXOAuthStatus = () => request<XOAuthStatus>('/x/oauth/status');
 export const startXOAuth = () => post<{ url: string; callbackUrl: string | null }>('/x/oauth/start', {});
 export const disconnectXOAuth = () => post<XOAuthStatus>('/x/oauth/disconnect', {});

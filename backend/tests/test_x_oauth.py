@@ -207,3 +207,56 @@ def test_turning_x_on_from_settings_overrides_env_and_survives_restart(fake, cha
     assert publisher.publisher_choice() == ["dryrun"]
     assert client.put(f"{BASE}/social/publishing-channels", json={"enabled": None}).json()["source"] == "env"
     assert publisher.publisher_choice() == ["linkedin"]
+
+
+# ── No links on X ──────────────────────────────────────────────────────────
+
+def test_strip_links_removes_urls_domains_and_lead_ins():
+    from app.agents.social_ops import strip_links
+
+    assert strip_links("Try it free at https://projectpretzel.org/?a=1.") == ("Try it free.", ["https://projectpretzel.org/?a=1"])
+    assert strip_links("Built for GCs 👉 projectpretzel.org") == ("Built for GCs", ["projectpretzel.org"])
+    assert strip_links("Runs on Node.js; mail hi@projectpretzel.org")[1] == []  # not links X would bill
+
+
+def test_x_variant_loses_links_but_linkedin_keeps_them(monkeypatch):
+    from app.agents import social_ops
+    from app.agents.config import store as cfg_store
+
+    cfg = cfg_store.get("social")
+    assert cfg.xNoLinks is True  # on by default
+    post = {"id": "p1", "variants": {"twitter": "New: change orders. See https://projectpretzel.org",
+                                      "linkedin": "New: change orders. See https://projectpretzel.org"}}
+    social_ops.track_post(post, cfg)
+    assert "http" not in post["variants"]["twitter"] and post["xLinksRemoved"] == ["https://projectpretzel.org"]
+    assert "utm_source=linkedin" in post["variants"]["linkedin"]
+
+    off = cfg.model_copy(update={"xNoLinks": False})
+    post2 = {"id": "p2", "variants": {"twitter": "See https://projectpretzel.org"}}
+    social_ops.track_post(post2, off)
+    assert "utm_source=twitter" in post2["variants"]["twitter"]
+
+
+def test_x_links_toggle_endpoint(channels_file):
+    from app.agents.config import store as cfg_store
+
+    try:
+        body = client.put(f"{BASE}/social/publishing-channels/x-links", json={"noLinks": False}).json()
+        assert body["xNoLinks"] is False and cfg_store.get("social").xNoLinks is False
+        assert client.put(f"{BASE}/social/publishing-channels/x-links", json={"noLinks": True}).json()["xNoLinks"] is True
+    finally:
+        cfg_store.update("social", {"xNoLinks": True})
+
+
+def test_reply_with_a_link_is_refused_when_no_links_is_on(fake):
+    from app.agents import engagement, store
+
+    _connect(fake)
+    item = {"id": "m-link", "externalId": "55", "status": "new", "userHandle": "@a"}
+    store.ENGAGEMENT.append(item)
+    try:
+        with pytest.raises(AgentRuntimeError) as exc:
+            run(engagement.send_reply("m-link", "Here you go: projectpretzel.org/pricing", by="t"))
+        assert exc.value.status_code == 422 and "No links on X" in str(exc.value)
+    finally:
+        store.ENGAGEMENT.remove(item)
