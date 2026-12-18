@@ -18,6 +18,7 @@ import {
   fetchKnowledgeVault, createVaultArticle, updateVaultArticle, deleteVaultArticle,
   type VaultArticle, type VaultCategory, type VaultStatus,
 } from '@/lib/api';
+import { fetchKbStatus } from '@/lib/knowledge';
 
 const CATEGORIES: { key: VaultCategory; label: string; usedBy: string }[] = [
   { key: 'support', label: 'Support', usedBy: 'Support agent drafts' },
@@ -48,6 +49,9 @@ export default function KnowledgeVault() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('needs_review');
   const [category, setCategory] = useState<VaultCategory | 'all'>('all');
   const [search, setSearch] = useState('');
+  // Once the knowledge base exists, the support agent reads it instead of this vault.
+  const [kbLive, setKbLive] = useState(false);
+  useEffect(() => { fetchKbStatus().then((s) => setKbLive(s.ready)).catch(() => setKbLive(false)); }, []);
   const [editing, setEditing] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -140,6 +144,15 @@ export default function KnowledgeVault() {
 
   return (
     <div className="p-4 md:p-8 space-y-4">
+      {kbLive && (
+        <div className="rounded-lg border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+          <p className="font-medium">The support agent now reads the Knowledge base, not this vault.</p>
+          <p className="mt-0.5 text-amber-200/80">
+            Edits here no longer reach customers. Use <a className="underline" href="/admin/agents/knowledge">Knowledge → Import Vault</a> to
+            copy these articles over, then manage them there.
+          </p>
+        </div>
+      )}
       {/* How the vault is used */}
       <div className="card-dark p-4 flex gap-3 items-start">
         <ShieldCheck size={18} className="shrink-0 mt-0.5" style={{ color: '#3FB0BB' }} />

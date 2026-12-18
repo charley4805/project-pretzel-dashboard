@@ -3,7 +3,7 @@ import os
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app import auth
-from app.api.routes import admin_analytics, marketing, sales, traffic, gmail_inbox, crm, social, agents, hooks
+from app.api.routes import admin_analytics, marketing, sales, traffic, gmail_inbox, crm, social, agents, hooks, knowledge
 
 app = FastAPI(
     title="Project Pretzel Analytics API",
@@ -41,6 +41,7 @@ app.include_router(gmail_inbox.router,     prefix="/api/admin/inbox",       tags
 app.include_router(crm.router,             prefix="/api/admin/crm",         tags=["CRM"], dependencies=_admin)
 app.include_router(social.router,          prefix="/api/admin/social",      tags=["Social"], dependencies=_admin)
 app.include_router(agents.router,           prefix="/api/admin/agents",      tags=["Agents"], dependencies=_admin)
+app.include_router(knowledge.router,        prefix="/api/admin/knowledge",   tags=["Knowledge"], dependencies=_admin)
 
 
 # Third-party webhooks: outside /api/admin (no session); each checks its own shared secret.

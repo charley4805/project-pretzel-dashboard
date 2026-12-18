@@ -154,8 +154,8 @@ export interface SupportReplyResult extends GenerationMeta {
   sentiment: string | null;
   suggestedStatus: string | null;
   sources: string[];
-  /** Vault questions that match this ticket but nobody has confirmed yet (not used in the reply). */
-  unconfirmedTopics?: { id: string; title: string }[];
+  /** Unapproved knowledge (drafts or vault questions) that matches this ticket; not used in the reply. */
+  unconfirmedTopics?: { id: string; title: string; source?: 'kb' | 'vault' }[];
   /** Facts the agent needed that the vault doesn't have, phrased as questions for the owner. */
   knowledgeGaps?: string[];
   sentMessage: Record<string, unknown> | null;

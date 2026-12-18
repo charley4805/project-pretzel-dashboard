@@ -109,6 +109,29 @@ def _transcript(messages: List[Dict[str, Any]]) -> str:
     return "\n".join(f"{role.get(m.get('type'), 'Note')}: {m.get('content', '')}" for m in messages[-20:])
 
 
+async def _support_knowledge(topic: str):
+    """Grounding for a support reply: approved public knowledge, plus related drafts (shown, never used).
+
+    Uses the knowledge base (kb schema) when it exists; until then, the legacy vault.
+    """
+    from app.knowledge import store as kb_store
+
+    if await kb_store.ready():
+        try:
+            found = await kb_store.search(topic, audience="public", k=4)
+            articles = [{"title": r["heading"],          # breadcrumb: "Doc title > Section"
+                         "content": r["content"] + (" (Note: this document is past its review date.)" if r["stale"] else ""),
+                         "path": r["path"]}
+                        for r in found["results"]]
+            drafts = await kb_store.matching_drafts(topic)
+            return articles, [{"id": str(d["id"]), "title": d["title"], "source": "kb"} for d in drafts]
+        except Exception as exc:
+            logger.warning("knowledge base search failed, falling back to the vault: %s", exc)
+    articles = store.search_vault(topic, "support")  # confirmed answers only
+    unconfirmed = store.search_vault(topic, "support", status="needs_review")
+    return articles, [{"id": a["id"], "title": a["title"], "source": "vault"} for a in unconfirmed]
+
+
 async def support_reply(
     conv_id: str,
     *,
@@ -138,8 +161,7 @@ async def support_reply(
     history = conv["messages"]
     last_customer = next((m["content"] for m in reversed(history) if m["type"] == "customer"), conv["lastMessage"])
     topic = f"{conv.get('subject', '')} {last_customer}"
-    articles = store.search_vault(topic, "support")  # confirmed answers only
-    unconfirmed = store.search_vault(topic, "support", status="needs_review")
+    articles, unconfirmed = await _support_knowledge(topic)  # approved answers only
     kb = "\n\n".join(f"[{a['title']}]\n{a['content']}" for a in articles) or (
         "(No confirmed article covers this. Do not state any policy, price, limit, timeline or product "
         "behaviour: say you are confirming with the team and will follow up.)"
@@ -207,8 +229,8 @@ async def support_reply(
         "sentiment": data.get("sentiment"),
         "suggestedStatus": data.get("suggested_status"),
         "sources": [a["title"] for a in articles],
-        # Unconfirmed vault questions that match this ticket: confirming them lets the agent use them.
-        "unconfirmedTopics": [{"id": a["id"], "title": a["title"]} for a in unconfirmed],
+        # Unapproved documents that match this ticket: approving them lets the agent use them.
+        "unconfirmedTopics": unconfirmed,
         "knowledgeGaps": [g.strip() for g in (data.get("knowledge_gaps") or []) if isinstance(g, str) and g.strip()][:5],
         "sentMessage": sent_message,
         "systemPrompt": system if dry_run else None,

@@ -33,10 +33,12 @@ import {
   escalateConversation,
   createVaultArticle,
   defined,
+  AgentApiError,
   type SupportReplyResult,
   type SupportSource,
 } from '@/lib/api';
 import { usePolling } from '@/lib/use-polling';
+import { addKbGap } from '@/lib/knowledge';
 import Link from 'next/link';
 import { RuntimeBadge, SourceTag } from '@/components/agents/runtime-badge';
 import { Badge } from '@/components/ui/badge';
@@ -457,11 +459,16 @@ export default function SupportConsole() {
     setMobilePane('chat');
   };
 
-  /** Turn a fact the agent was missing into a vault question for the owner to answer. */
+  /** Turn a fact the agent was missing into a draft question in the knowledge base (the vault until it is set up). */
   const handleAddGap = async (gap: string) => {
     setGapsAdded((prev) => ({ ...prev, [gap]: 'saving' }));
     try {
-      await createVaultArticle({ title: gap.replace(/\?$/, ''), question: gap, category: 'support', status: 'needs_review' });
+      try {
+        await addKbGap(gap, 'support');
+      } catch (e) {
+        if (!(e instanceof AgentApiError) || e.status !== 503) throw e;
+        await createVaultArticle({ title: gap.replace(/\?$/, ''), question: gap, category: 'support', status: 'needs_review' });
+      }
       setGapsAdded((prev) => ({ ...prev, [gap]: 'added' }));
     } catch {
       setGapsAdded((prev) => ({ ...prev, [gap]: 'error' }));
@@ -1003,9 +1010,9 @@ export default function SupportConsole() {
               <div className="mt-2 rounded-lg px-3 py-2 text-[11px] space-y-1" style={{ background: 'rgba(255,200,87,0.07)', border: '1px solid rgba(255,200,87,0.2)', color: '#FFE3A3' }}>
                 {(draftResult.unconfirmedTopics?.length ?? 0) > 0 && (
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="font-semibold">Not used, unconfirmed in the vault:</span>
+                    <span className="font-semibold">Not used, not approved yet:</span>
                     {draftResult.unconfirmedTopics!.map((t) => (
-                      <a key={t.id} href={`/admin/agents/vault?article=${encodeURIComponent(t.id)}`} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-white">
+                      <a key={t.id} href={t.source === 'kb' ? `/admin/agents/knowledge?doc=${encodeURIComponent(t.id)}` : `/admin/agents/vault?article=${encodeURIComponent(t.id)}`} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-white">
                         {t.title} → answer it
                       </a>
                     ))}
@@ -1013,7 +1020,7 @@ export default function SupportConsole() {
                 )}
                 {(draftResult.knowledgeGaps ?? []).map((gap) => (
                   <div key={gap} className="flex flex-wrap items-center gap-x-2">
-                    <span><span className="font-semibold">Missing from the vault:</span> {gap}</span>
+                    <span><span className="font-semibold">Missing from the knowledge base:</span> {gap}</span>
                     {gapsAdded[gap] === 'added' ? (
                       <span className="text-emerald-300">Added as a question</span>
                     ) : (
