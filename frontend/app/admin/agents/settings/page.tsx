@@ -92,11 +92,11 @@ const availableIntegrations: IntegrationItem[] = [
 // -------------------------------------------
 
 const agentTabs: { id: AgentType; label: string; icon: typeof Headphones; color: string; bg: string }[] = [
-  { id: 'support', label: 'Support Agent', icon: Headphones, color: '#34d399', bg: 'rgba(139,144,241,0.12)' },
-  { id: 'social', label: 'Social Media Agent', icon: Share2, color: '#34BAC4', bg: 'rgba(52,186,196,0.12)' },
+  { id: 'support', label: 'Support Agent', icon: Headphones, color: '#34d399', bg: 'rgba(52,211,153,0.12)' },
+  { id: 'social', label: 'Social Media Agent', icon: Share2, color: '#38bdf8', bg: 'rgba(56,189,248,0.12)' },
   { id: 'leadgen', label: 'Lead Gen Agent', icon: Target, color: '#34d399', bg: 'rgba(23,126,137,0.1)' },
-  { id: 'integrations', label: 'Integrations', icon: Plug, color: '#FFC857', bg: 'rgba(255,200,87,0.12)' },
-  { id: 'general', label: 'General', icon: Settings, color: '#9AA4B8', bg: '#171D2E' },
+  { id: 'integrations', label: 'Integrations', icon: Plug, color: '#fbbf24', bg: 'rgba(251,191,36,0.12)' },
+  { id: 'general', label: 'General', icon: Settings, color: '#ABA295', bg: '#1A1714' },
 ];
 
 // -------------------------------------------
@@ -115,21 +115,21 @@ function SupportAgentSettings() {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3, delay: 0.05 }}
-        className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
+        className="bg-surface rounded-xl border border-slate-800 p-6 shadow-sm"
       >
         <div className="flex items-center gap-2 mb-5">
           <Sliders size={18} className="text-emerald-400" />
           <h3 className="text-base font-semibold text-slate-100">Behavior</h3>
         </div>
 
-        <div className="grid grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
           <div>
             <label className="text-[13px] font-medium text-slate-300 mb-2 block">Max Attempts</label>
             <input
               type="number"
               value={maxAttempts}
               onChange={e => setMaxAttempts(Number(e.target.value))}
-              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
+              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-pretzel-pollen/40"
             />
           </div>
           <div>
@@ -138,7 +138,7 @@ function SupportAgentSettings() {
               type="number"
               value={escalationTimeout}
               onChange={e => setEscalationTimeout(Number(e.target.value))}
-              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
+              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-pretzel-pollen/40"
             />
           </div>
           <div>
@@ -156,20 +156,20 @@ function SupportAgentSettings() {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3, delay: 0.2 }}
-        className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
+        className="bg-surface rounded-xl border border-slate-800 p-6 shadow-sm"
       >
         <div className="flex items-center gap-2 mb-5">
           <Plug size={18} className="text-emerald-400" />
           <h3 className="text-base font-semibold text-slate-100">Integration</h3>
         </div>
 
-        <div className="grid grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
           <div>
             <label className="text-[13px] font-medium text-slate-300 mb-2 block">Slack Webhook URL</label>
             <input
               type="text"
               defaultValue="https://hooks.slack.com/services/T000/B000/XXXX"
-              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
+              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-pretzel-pollen/40"
             />
           </div>
           <div>
@@ -177,7 +177,7 @@ function SupportAgentSettings() {
             <input
               type="text"
               defaultValue="https://api.notion.com/v1/databases/xxx"
-              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
+              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-pretzel-pollen/40"
             />
           </div>
         </div>
@@ -215,10 +215,10 @@ function SocialAgentSettings() {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3 }}
-        className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
+        className="bg-surface rounded-xl border border-slate-800 p-6 shadow-sm"
       >
         <h3 className="text-base font-semibold text-slate-100 mb-5">Platform Connections</h3>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {platforms.map(p => (
             <div key={p.id} className="flex items-center justify-between p-4 rounded-lg border border-slate-800">
               <div className="flex items-center gap-3">
@@ -232,7 +232,7 @@ function SocialAgentSettings() {
               </div>
               <div className="flex items-center gap-2">
                 {p.connected && (
-                  <button className="text-[11px] text-red-500 hover:text-red-300 font-medium">Disconnect</button>
+                  <button className="text-[11px] text-red-500 hover:text-red-400 font-medium">Disconnect</button>
                 )}
                 <Switch checked={p.connected} onCheckedChange={() => togglePlatform(p.id)} />
               </div>
@@ -246,7 +246,7 @@ function SocialAgentSettings() {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3, delay: 0.05 }}
-        className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
+        className="bg-surface rounded-xl border border-slate-800 p-6 shadow-sm"
       >
         <h3 className="text-base font-semibold text-slate-100 mb-5">Content Rules</h3>
 
@@ -259,13 +259,13 @@ function SocialAgentSettings() {
             <Slider value={promoPercent} onValueChange={setPromoPercent} min={0} max={100} step={5} />
           </div>
 
-          <div className="grid grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <div>
               <label className="text-[13px] font-medium text-slate-300 mb-2 block">Approval Required</label>
               <select
                 value={approvalRequired}
                 onChange={e => setApprovalRequired(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 bg-slate-900/40"
+                className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 bg-surface"
               >
                 <option value="all">All posts</option>
                 <option value="high">High promotional only</option>
@@ -273,7 +273,7 @@ function SocialAgentSettings() {
                 <option value="none">None</option>
               </select>
             </div>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <label className="text-[13px] font-medium text-slate-300">Auto-schedule</label>
                 <p className="text-[11px] text-slate-400">Automatically queue approved posts</p>
@@ -289,7 +289,7 @@ function SocialAgentSettings() {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3, delay: 0.15 }}
-        className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
+        className="bg-surface rounded-xl border border-slate-800 p-6 shadow-sm"
       >
         <div className="flex items-center gap-2 mb-5">
           <Hash size={18} className="text-sky-400" />
@@ -297,7 +297,7 @@ function SocialAgentSettings() {
         </div>
 
         <div className="space-y-5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <label className="text-[13px] font-medium text-slate-300">Auto-generate hashtags</label>
               <p className="text-[11px] text-slate-400">AI will suggest relevant hashtags per post</p>
@@ -351,21 +351,21 @@ function LeadGenAgentSettings() {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3 }}
-        className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
+        className="bg-surface rounded-xl border border-slate-800 p-6 shadow-sm"
       >
         <div className="flex items-center gap-2 mb-5">
           <Target size={18} className="text-emerald-400" />
           <h3 className="text-base font-semibold text-slate-100">Scan Configuration</h3>
         </div>
 
-        <div className="grid grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
           <div>
             <label className="text-[13px] font-medium text-slate-300 mb-2 block">Max Daily Leads</label>
             <input
               type="number"
               value={maxDailyLeads}
               onChange={e => setMaxDailyLeads(Number(e.target.value))}
-              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-pretzel-pollen/40"
             />
           </div>
           <div>
@@ -374,7 +374,7 @@ function LeadGenAgentSettings() {
               type="number"
               value={duplicateWindow}
               onChange={e => setDuplicateWindow(Number(e.target.value))}
-              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-pretzel-pollen/40"
             />
           </div>
         </div>
@@ -385,7 +385,7 @@ function LeadGenAgentSettings() {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3, delay: 0.05 }}
-        className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
+        className="bg-surface rounded-xl border border-slate-800 p-6 shadow-sm"
       >
         <div className="flex items-center gap-2 mb-5">
           <MessageSquare size={18} className="text-emerald-400" />
@@ -399,7 +399,7 @@ function LeadGenAgentSettings() {
               type="number"
               value={maxFollowUps}
               onChange={e => setMaxFollowUps(Number(e.target.value))}
-              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-pretzel-pollen/40"
             />
           </div>
           <div>
@@ -408,7 +408,7 @@ function LeadGenAgentSettings() {
               type="number"
               value={followUpInterval}
               onChange={e => setFollowUpInterval(Number(e.target.value))}
-              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-pretzel-pollen/40"
             />
           </div>
           <div>
@@ -417,7 +417,7 @@ function LeadGenAgentSettings() {
               type="number"
               value={sequenceDuration}
               onChange={e => setSequenceDuration(Number(e.target.value))}
-              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-pretzel-pollen/40"
             />
           </div>
         </div>
@@ -428,18 +428,18 @@ function LeadGenAgentSettings() {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3, delay: 0.15 }}
-        className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
+        className="bg-surface rounded-xl border border-slate-800 p-6 shadow-sm"
       >
         <h3 className="text-base font-semibold text-slate-100 mb-5">CRM Integration</h3>
 
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <div>
               <label className="text-[13px] font-medium text-slate-300 mb-2 block">Provider</label>
               <select
                 value={crmProvider}
                 onChange={e => setCrmProvider(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-slate-900/40"
+                className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-pretzel-pollen/40 bg-surface"
               >
                 <option value="hubspot">HubSpot</option>
                 <option value="salesforce">Salesforce</option>
@@ -453,7 +453,7 @@ function LeadGenAgentSettings() {
                 type="password"
                 value={crmApiKey}
                 onChange={e => setCrmApiKey(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-pretzel-pollen/40"
               />
             </div>
           </div>
@@ -473,7 +473,7 @@ function LeadGenAgentSettings() {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3, delay: 0.2 }}
-        className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
+        className="bg-surface rounded-xl border border-slate-800 p-6 shadow-sm"
       >
         <div className="flex items-center gap-2 mb-5">
           <Shield size={18} className="text-emerald-400" />
@@ -561,7 +561,7 @@ function IntegrationsSettings() {
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.3, delay: idx * 0.04 }}
-              className={`bg-slate-900/40 rounded-xl border p-5 shadow-sm ${int.issue ? 'border-amber-300' : 'border-slate-800'}`}
+              className={`bg-surface rounded-xl border p-5 shadow-sm ${int.issue ? 'border-amber-500/30' : 'border-slate-800'}`}
             >
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-3">
@@ -586,7 +586,7 @@ function IntegrationsSettings() {
 
               {int.connected && (
                 <div className="mt-3 pt-3 border-t border-slate-800">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <p className="text-[12px] text-slate-400">{int.account}</p>
                       <p className="text-[11px] text-slate-400">Last sync: {int.lastSync}</p>
@@ -618,14 +618,14 @@ function IntegrationsSettings() {
                 {int.connected ? (
                   <button
                     onClick={() => toggleConnection(int.id)}
-                    className="text-[11px] text-red-500 hover:text-red-300 font-medium"
+                    className="text-[11px] text-red-500 hover:text-red-400 font-medium"
                   >
                     Disconnect
                   </button>
                 ) : (
                   <button
                     onClick={() => toggleConnection(int.id)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-[11px] font-medium bg-brand-600 text-white hover:bg-[#15656F] transition-colors"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-[11px] font-medium bg-pretzel-pollen text-[#1C1406] font-semibold hover:bg-[#FFD47A] transition-colors"
                   >
                     <Plug size={10} /> Connect
                   </button>
@@ -650,7 +650,7 @@ function IntegrationsSettings() {
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.3, delay: 0.15 + idx * 0.04 }}
-              className="bg-slate-900/40 rounded-xl border border-slate-800 p-5 shadow-sm"
+              className="bg-surface rounded-xl border border-slate-800 p-5 shadow-sm"
             >
               <div className="flex items-center gap-3 mb-3">
                 <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{ backgroundColor: `${int.color}15` }}>
@@ -659,7 +659,7 @@ function IntegrationsSettings() {
                 <h4 className="text-[14px] font-semibold text-slate-100">{int.name}</h4>
               </div>
               <p className="text-[12px] text-slate-500 mb-4">{int.description}</p>
-              <button className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-brand-600 text-white hover:bg-[#15656F] transition-colors">
+              <button className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-pretzel-pollen text-[#1C1406] font-semibold hover:bg-[#FFD47A] transition-colors">
                 <Plug size={12} /> Connect
               </button>
             </motion.div>
@@ -697,7 +697,7 @@ function AgentHoursSettings() {
   });
 
   const agentLabels: Record<string, { label: string; color: string; icon: typeof Headphones }> = {
-    support: { label: 'Support Agent', color: '#34BAC4', icon: Headphones },
+    support: { label: 'Support Agent', color: '#3FB0BB', icon: Headphones },
     social: { label: 'Social Media Agent', color: '#FC814A', icon: Share2 },
     leadgen: { label: 'Lead Gen Agent', color: '#FFC857', icon: Target },
   };
@@ -719,7 +719,7 @@ function AgentHoursSettings() {
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3 }}
-      className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
+      className="bg-surface rounded-xl border border-slate-800 p-6 shadow-sm"
     >
       <div className="flex items-center gap-2 mb-6">
         <Clock size={18} className="text-pretzel-pollen" style={{ color: '#FFC857' }} />
@@ -775,7 +775,7 @@ function AgentHoursSettings() {
                             className="w-10 h-9 rounded-lg text-xs font-semibold transition-all"
                             style={{
                               backgroundColor: active ? `${meta.color}20` : 'rgba(255,255,255,0.04)',
-                              color: active ? meta.color : '#7C88A0',
+                              color: active ? meta.color : '#8C8478',
                               border: active ? `1px solid ${meta.color}40` : '1px solid rgba(255,255,255,0.06)',
                             }}
                           >
@@ -787,7 +787,7 @@ function AgentHoursSettings() {
                   </div>
 
                   {/* Time range */}
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2 block">
                         Start Time
@@ -798,7 +798,7 @@ function AgentHoursSettings() {
                           ...prev,
                           [agentKey]: { ...prev[agentKey], startHour: Number(e.target.value) },
                         }))}
-                        className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm text-slate-100 bg-slate-900/40 focus:outline-none focus:ring-2"
+                        className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm text-slate-100 bg-surface focus:outline-none focus:ring-2"
                         style={{ '--tw-ring-color': meta.color } as React.CSSProperties}
                       >
                         {HOURS.map(h => (
@@ -816,7 +816,7 @@ function AgentHoursSettings() {
                           ...prev,
                           [agentKey]: { ...prev[agentKey], endHour: Number(e.target.value) },
                         }))}
-                        className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm text-slate-100 bg-slate-900/40 focus:outline-none focus:ring-2"
+                        className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm text-slate-100 bg-surface focus:outline-none focus:ring-2"
                         style={{ '--tw-ring-color': meta.color } as React.CSSProperties}
                       >
                         {HOURS.filter(h => h.value > schedule.startHour).map(h => (
@@ -866,7 +866,7 @@ function GeneralSettings() {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3 }}
-        className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
+        className="bg-surface rounded-xl border border-slate-800 p-6 shadow-sm"
       >
         <h3 className="text-base font-semibold text-slate-100 mb-5">Appearance</h3>
 
@@ -894,17 +894,17 @@ function GeneralSettings() {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3, delay: 0.05 }}
-        className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
+        className="bg-surface rounded-xl border border-slate-800 p-6 shadow-sm"
       >
         <h3 className="text-base font-semibold text-slate-100 mb-5">Localization</h3>
 
-        <div className="grid grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
           <div>
             <label className="text-[13px] font-medium text-slate-300 mb-2 block">Timezone</label>
             <select
               value={timezone}
               onChange={e => setTimezone(e.target.value)}
-              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 bg-slate-900/40"
+              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 bg-surface"
             >
               <option value="America/New_York">Eastern Time (ET)</option>
               <option value="America/Chicago">Central Time (CT)</option>
@@ -921,7 +921,7 @@ function GeneralSettings() {
             <select
               value={dateFormat}
               onChange={e => setDateFormat(e.target.value)}
-              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 bg-slate-900/40"
+              className="w-full h-10 px-3 rounded-lg border border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 bg-surface"
             >
               <option value="MM/DD/YYYY">MM/DD/YYYY</option>
               <option value="DD/MM/YYYY">DD/MM/YYYY</option>
@@ -936,7 +936,7 @@ function GeneralSettings() {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3, delay: 0.1 }}
-        className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
+        className="bg-surface rounded-xl border border-slate-800 p-6 shadow-sm"
       >
         <h3 className="text-base font-semibold text-slate-100 mb-5">Notifications</h3>
 
@@ -964,7 +964,7 @@ function GeneralSettings() {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3, delay: 0.15 }}
-        className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
+        className="bg-surface rounded-xl border border-slate-800 p-6 shadow-sm"
       >
         <h3 className="text-base font-semibold text-slate-100 mb-5">Data Refresh</h3>
 
@@ -1193,17 +1193,17 @@ export default function SettingsPage() {
   const activeKind = isAgentKind(activeAgent) ? activeAgent : null;
 
   return (
-    <div className="p-4 md:p-8">
+    <div className="px-4 py-5 md:p-8">
       {/* Page Header */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between mb-8">
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between mb-6 md:mb-8">
         <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold text-slate-100 tracking-tight">Agent Settings</h1>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-50 tracking-tight">Agent Settings</h1>
             <RuntimeBadge />
           </div>
           <p className="mt-1 text-[13px] text-slate-500">Configure models, behavior and guardrails for your AI agent fleet</p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {notice && !hasChanges && (
             <span className="flex items-center gap-1.5 text-[12px] text-emerald-400 font-medium" data-testid="save-notice">
               <Check size={14} /> {notice}
@@ -1239,7 +1239,7 @@ export default function SettingsPage() {
             data-testid="save-settings"
             onClick={handleSave}
             disabled={!hasChanges || saving}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-medium bg-brand-600 text-white hover:bg-[#15656F] transition-colors disabled:opacity-40 disabled:hover:bg-brand-700"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-medium bg-pretzel-pollen text-[#1C1406] font-semibold hover:bg-[#FFD47A] transition-colors disabled:opacity-40 disabled:hover:bg-pretzel-pollen"
           >
             {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save Changes
           </button>
@@ -1254,9 +1254,9 @@ export default function SettingsPage() {
 
       {/* Layout: Sidebar + Content */}
       <div className="flex flex-col md:flex-row gap-4 md:gap-6">
-        {/* Agent Type Selector */}
-        <div className="md:w-16 shrink-0">
-          <div className="flex md:flex-col gap-2 md:sticky md:top-4 overflow-x-auto">
+        {/* Agent Type Selector: a row of chips on phones, a rail on larger screens */}
+        <div className="md:w-16 shrink-0 -mx-4 px-4 md:mx-0 md:px-0">
+          <div className="flex md:flex-col gap-2 md:sticky md:top-4 overflow-x-auto no-scrollbar py-1 md:py-0">
             {agentTabs.map(tab => {
               const isActive = activeAgent === tab.id;
               const isDirty = isAgentKind(tab.id) && Boolean(patches[tab.id]);
@@ -1270,13 +1270,13 @@ export default function SettingsPage() {
                     isActive ? '' : 'hover:bg-slate-800'
                   }`}
                   style={{
-                    backgroundColor: isActive ? `${tab.color}20` : '#171D2E',
+                    backgroundColor: isActive ? `${tab.color}20` : '#1A1714',
                     borderLeft: isActive ? `3px solid ${tab.color}` : '3px solid transparent',
                   }}
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.95 }}
                 >
-                  <tab.icon size={22} style={{ color: isActive ? tab.color : '#9AA4B8' }} />
+                  <tab.icon size={22} style={{ color: isActive ? tab.color : '#ABA295' }} />
                   {isDirty && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-400" />}
                   {isActive && (
                     <motion.div

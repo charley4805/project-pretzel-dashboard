@@ -142,8 +142,8 @@ export default function KnowledgeVault() {
     <div className="p-4 md:p-8 space-y-4">
       {/* How the vault is used */}
       <div className="card-dark p-4 flex gap-3 items-start">
-        <ShieldCheck size={18} className="shrink-0 mt-0.5" style={{ color: '#34BAC4' }} />
-        <div className="text-xs leading-relaxed" style={{ color: '#CDD4E1' }}>
+        <ShieldCheck size={18} className="shrink-0 mt-0.5" style={{ color: '#3FB0BB' }} />
+        <div className="text-xs leading-relaxed" style={{ color: '#E2DCD3' }}>
           <p className="font-semibold text-white text-sm mb-0.5">The support agent only tells customers what's confirmed here.</p>
           Questions that still need an answer are never used in a reply. When a ticket touches one, the agent says it's
           checking with the team, and the Support console links you back here to answer it.
@@ -155,12 +155,12 @@ export default function KnowledgeVault() {
         {[
           { label: 'Needs your answer', value: counts.needs, color: '#FFC857', icon: CircleHelp },
           { label: 'Confirmed', value: counts.verified, color: '#34d399', icon: CheckCircle2 },
-          { label: 'Support topics confirmed', value: `${counts.supportVerified} / ${counts.supportTotal}`, color: '#34BAC4', icon: BookOpen },
-          { label: 'Total articles', value: articles.length, color: '#9AA4B8', icon: BookOpen },
+          { label: 'Support topics confirmed', value: `${counts.supportVerified} / ${counts.supportTotal}`, color: '#3FB0BB', icon: BookOpen },
+          { label: 'Total articles', value: articles.length, color: '#ABA295', icon: BookOpen },
         ].map((s) => (
           <div key={s.label} className="metric-card">
             <div className="flex items-center justify-between mb-1">
-              <span className="text-[11px] font-medium" style={{ color: '#9AA4B8' }}>{s.label}</span>
+              <span className="text-[11px] font-medium" style={{ color: '#ABA295' }}>{s.label}</span>
               <s.icon size={16} style={{ color: s.color }} />
             </div>
             <div className="text-xl font-bold text-white">{loading ? '–' : s.value}</div>
@@ -182,7 +182,7 @@ export default function KnowledgeVault() {
               className="px-3 py-2 rounded-md text-xs font-semibold transition-all"
               style={{
                 background: statusFilter === key ? 'rgba(255,200,87,0.1)' : 'transparent',
-                color: statusFilter === key ? '#FFC857' : '#7C88A0',
+                color: statusFilter === key ? '#FFC857' : '#8C8478',
                 border: statusFilter === key ? '1px solid rgba(255,200,87,0.25)' : '1px solid transparent',
               }}
             >
@@ -196,7 +196,7 @@ export default function KnowledgeVault() {
         </div>
         <div className="flex items-center gap-2">
           <div className="relative flex-1 md:w-64">
-            <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: '#9AA4B8' }} />
+            <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: '#ABA295' }} />
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search articles…" className="input-dark pl-8" />
           </div>
           <button onClick={() => openEditor()} className="btn-primary text-xs whitespace-nowrap"><Plus size={12} /> New article</button>
@@ -213,7 +213,7 @@ export default function KnowledgeVault() {
       ) : loading ? (
         <div className="card-dark p-6 flex justify-center"><Loader2 size={18} className="animate-spin text-slate-400" /></div>
       ) : filtered.length === 0 ? (
-        <div className="card-dark p-8 text-center text-sm" style={{ color: '#9AA4B8' }}>
+        <div className="card-dark p-8 text-center text-sm" style={{ color: '#ABA295' }}>
           {statusFilter === 'needs_review' && counts.needs === 0
             ? 'Every question is answered. New ones appear when tickets need facts the vault doesn’t have.'
             : 'No articles match.'}
@@ -257,7 +257,7 @@ export default function KnowledgeVault() {
                     <p className="text-[10px] font-semibold text-sky-300/90">Drafted from the code: check and confirm</p>
                   )}
                   {a.content && (
-                    <p className="text-xs leading-relaxed line-clamp-3" style={{ color: '#9AA4B8' }}>
+                    <p className="text-xs leading-relaxed line-clamp-3" style={{ color: '#ABA295' }}>
                       {needs && isDraftText(a.content) ? <span className="text-amber-400/80">Unverified draft: </span> : null}
                       {a.content.replace(/^DRAFT, unconfirmed:\s*/i, '')}
                     </p>
@@ -265,7 +265,7 @@ export default function KnowledgeVault() {
                   {a.tags.length > 0 && (
                     <div className="flex flex-wrap gap-1 mt-auto pt-1">
                       {a.tags.slice(0, 5).map((t) => (
-                        <span key={t} className="text-[10px] px-1 py-0.5 rounded" style={{ background: 'rgba(255,255,255,0.06)', color: '#9AA4B8' }}>{t}</span>
+                        <span key={t} className="text-[10px] px-1 py-0.5 rounded" style={{ background: 'rgba(255,255,255,0.06)', color: '#ABA295' }}>{t}</span>
                       ))}
                     </div>
                   )}
@@ -288,12 +288,12 @@ export default function KnowledgeVault() {
             <motion.div
               initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 20, opacity: 0 }}
               className="card-dark w-full max-w-2xl max-h-[92dvh] flex flex-col rounded-b-none md:rounded-b-xl"
-              style={{ background: '#171D2E' }}
+              style={{ background: '#1A1714' }}
               onClick={(e) => e.stopPropagation()}
               role="dialog"
               aria-label={editing.id ? `Edit ${editing.title}` : 'New article'}
             >
-              <div className="flex items-center justify-between gap-2 p-4" style={{ borderBottom: '1px solid #252D42' }}>
+              <div className="flex items-center justify-between gap-2 p-4" style={{ borderBottom: '1px solid #2F2A25' }}>
                 <input
                   value={editing.title}
                   onChange={(e) => setEditing({ ...editing, title: e.target.value })}
@@ -332,7 +332,7 @@ export default function KnowledgeVault() {
                   </div>
                 )}
                 <div>
-                  <label className="text-[10px] font-bold uppercase tracking-wider mb-1 block" style={{ color: '#9AA4B8' }}>Answer (what the agent may tell customers)</label>
+                  <label className="text-[10px] font-bold uppercase tracking-wider mb-1 block" style={{ color: '#ABA295' }}>Answer (what the agent may tell customers)</label>
                   <textarea
                     value={editing.content}
                     onChange={(e) => setEditing({ ...editing, content: e.target.value })}
@@ -343,13 +343,13 @@ export default function KnowledgeVault() {
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[10px] font-bold uppercase tracking-wider mb-1 block" style={{ color: '#9AA4B8' }}>Category</label>
+                    <label className="text-[10px] font-bold uppercase tracking-wider mb-1 block" style={{ color: '#ABA295' }}>Category</label>
                     <select value={editing.category} onChange={(e) => setEditing({ ...editing, category: e.target.value as VaultCategory })} className="select-dark">
                       {CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label} · {c.usedBy}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className="text-[10px] font-bold uppercase tracking-wider mb-1 block" style={{ color: '#9AA4B8' }}>Keywords (help the agent find it)</label>
+                    <label className="text-[10px] font-bold uppercase tracking-wider mb-1 block" style={{ color: '#ABA295' }}>Keywords (help the agent find it)</label>
                     <input
                       value={editing.tags.join(', ')}
                       onChange={(e) => setEditing({ ...editing, tags: e.target.value.split(',').map((t) => t.trim()).filter(Boolean) })}
@@ -359,7 +359,7 @@ export default function KnowledgeVault() {
                   </div>
                 </div>
                 {(editing.sources?.length ?? 0) > 0 && (
-                  <details className="text-[11px]" style={{ color: '#7B8599' }}>
+                  <details className="text-[11px]" style={{ color: '#8C8478' }}>
                     <summary className="cursor-pointer select-none">Where this draft came from ({editing.sources!.length})</summary>
                     <ul className="mt-1 space-y-0.5 font-mono break-all">
                       {editing.sources!.map((src) => <li key={src}>{src}</li>)}
@@ -369,7 +369,7 @@ export default function KnowledgeVault() {
                 {editError && <p className="text-xs text-red-300">{editError}</p>}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 p-4" style={{ borderTop: '1px solid #252D42' }}>
+              <div className="flex flex-wrap items-center justify-between gap-2 p-4" style={{ borderTop: '1px solid #2F2A25' }}>
                 <div>
                   {editing.id && (
                     <button onClick={remove} disabled={saving} className="btn-secondary text-xs text-red-300"><Trash2 size={12} /> Delete</button>

@@ -72,7 +72,7 @@ function LoginForm() {
         type="submit"
         disabled={busy}
         className="w-full h-10 rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
-        style={{ backgroundColor: '#FFC857', color: '#171D2E' }}
+        style={{ backgroundColor: '#FFC857', color: '#1A1714' }}
       >
         {busy ? <Loader2 size={15} className="animate-spin" /> : <Lock size={14} />}
         Sign in
@@ -83,7 +83,7 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <div className="min-h-screen flex items-center justify-center px-4 bg-[#0E1322]">
+    <div className="min-h-screen flex items-center justify-center px-4 bg-[#100E0C]">
       <div className="w-full max-w-sm">
         <div className="flex items-center gap-3 mb-8 justify-center">
           <svg width="40" height="40" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">

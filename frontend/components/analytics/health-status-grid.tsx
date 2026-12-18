@@ -34,7 +34,7 @@ export function HealthStatusGrid() {
   usePolling(load, 60_000);
 
   return (
-    <div className="bg-pretzel-indigo border border-slate-800 rounded-xl p-5 shadow-sm">
+    <div className="bg-surface border border-line rounded-xl p-4 sm:p-5 shadow-card">
       <h3 className="text-sm font-medium text-slate-300 flex items-center gap-2 mb-4">
         <Activity size={16} className="text-emerald-400" /> Platform Health Pulse
       </h3>
@@ -43,7 +43,7 @@ export function HealthStatusGrid() {
         {(services ?? []).map((service) => (
           <div
             key={service.name}
-            className="flex items-center justify-between p-3 bg-pretzel-indigo border border-slate-800 rounded-md hover:bg-slate-900 transition"
+            className="flex items-center justify-between gap-3 p-3 bg-slate-950/60 border border-line rounded-lg hover:bg-surface-raised transition"
             title={service.detail}
           >
             <div className="flex items-center gap-3 min-w-0">
@@ -60,8 +60,8 @@ export function HealthStatusGrid() {
               </div>
             </div>
 
-            <div className="flex items-center gap-4 text-xs font-mono shrink-0">
-              <span className="text-slate-400 w-14 text-right">
+            <div className="flex items-center gap-3 sm:gap-4 text-xs font-mono shrink-0">
+              <span className="hidden xs:inline text-slate-400 w-14 text-right">
                 {service.latency_ms !== null ? `${service.latency_ms}ms` : '—'}
               </span>
               <span className={

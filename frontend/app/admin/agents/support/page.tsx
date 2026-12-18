@@ -286,10 +286,10 @@ function TypingIndicator() {
 
 function getStatusDotColor(status: ConversationStatus): string {
   switch (status) {
-    case 'active': return '#34BAC4';
+    case 'active': return '#3FB0BB';
     case 'escalated': return '#FC814A';
     case 'waiting': return '#FFC857';
-    case 'resolved': return '#9AA4B8';
+    case 'resolved': return '#ABA295';
   }
 }
 
@@ -590,30 +590,30 @@ export default function SupportConsole() {
     : escalations;
 
   return (
-    <div className="flex flex-col h-[calc(100dvh-56px)] md:h-screen overflow-hidden" style={{ backgroundColor: '#0E1322' }}>
+    <div className="flex flex-col h-[calc(100dvh-56px)] md:h-screen overflow-hidden" style={{ backgroundColor: '#100E0C' }}>
       {/* -- Page Header Bar -- */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.2 }}
         className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between px-4 md:px-6 py-3 shrink-0"
-        style={{ backgroundColor: '#171D2E', borderBottom: '1px solid #252D42' }}
+        style={{ backgroundColor: '#1A1714', borderBottom: '1px solid #2F2A25' }}
       >
         <div>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]" style={{ color: '#CDD4E1' }}>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]" style={{ color: '#E2DCD3' }}>
             {live ? (
               <span className="inline-flex items-center gap-1.5">
-                <Mail size={13} style={{ color: '#34BAC4' }} />
-                <span className="font-semibold" style={{ color: '#34BAC4' }}>Gmail</span>
+                <Mail size={13} style={{ color: '#3FB0BB' }} />
+                <span className="font-semibold" style={{ color: '#3FB0BB' }}>Gmail</span>
                 <span className="truncate max-w-[200px]">{source?.account}</span>
               </span>
             ) : (
               <>
-                <span className="font-semibold" style={{ color: '#34BAC4' }}>{onlineAgents}</span> agents online
+                <span className="font-semibold" style={{ color: '#3FB0BB' }}>{onlineAgents}</span> agents online
               </>
             )}
             <span style={{ color: '#FFC857' }}>·</span>
-            <span className="font-semibold" style={{ color: '#34BAC4' }}>{openCount}</span> open conversations
+            <span className="font-semibold" style={{ color: '#3FB0BB' }}>{openCount}</span> open conversations
             <span style={{ color: '#FFC857' }}>·</span>
             <span className="font-semibold" style={{ color: '#FC814A' }}>{escalatedCount}</span> escalations
             <RuntimeBadge className="ml-2" />
@@ -637,7 +637,7 @@ export default function SupportConsole() {
                 className={cn(
                   'px-3 py-1 rounded-md text-xs font-medium transition-all duration-150',
                   headerFilter === tab.key
-                    ? 'bg-brand-600 text-white'
+                    ? 'bg-pretzel-pollen text-[#1C1406] font-semibold'
                     : 'text-slate-400 hover:text-slate-200 hover:bg-white/20'
                 )}
               >
@@ -654,7 +654,7 @@ export default function SupportConsole() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-56 h-9 pl-8 pr-3 text-sm rounded-lg outline-none transition-all"
-              style={{ backgroundColor: 'rgba(255,255,255,0.12)', color: '#CDD4E1', border: 'none' }}
+              style={{ backgroundColor: 'rgba(255,255,255,0.12)', color: '#E2DCD3', border: 'none' }}
             />
           </div>
         </div>
@@ -680,18 +680,18 @@ export default function SupportConsole() {
       )}
       <div className="flex flex-1 overflow-hidden">
         {/* -- Column 1: Chat Queue -- */}
-        <div className={cn('w-full md:w-[280px] flex-col shrink-0', mobilePane === 'chat' ? 'hidden md:flex' : 'flex')} style={{ backgroundColor: '#171D2E', borderRight: '1px solid #252D42' }}>
+        <div className={cn('w-full md:w-[280px] flex-col shrink-0', mobilePane === 'chat' ? 'hidden md:flex' : 'flex')} style={{ backgroundColor: '#1A1714', borderRight: '1px solid #2F2A25' }}>
           {/* Queue filter tabs */}
-          <div className="sticky top-0 z-10 px-3 pt-2 pb-0" style={{ backgroundColor: '#171D2E', borderBottom: '1px solid #252D42' }}>
-            <div className="flex">
+          <div className="sticky top-0 z-10 px-3 pt-2 pb-0" style={{ backgroundColor: '#1A1714', borderBottom: '1px solid #2F2A25' }}>
+            <div className="flex gap-4 overflow-x-auto no-scrollbar">
               {filterTabs.map((tab) => (
                 <button
                   key={tab.key}
                   onClick={() => setQueueFilter(tab.key)}
                   className={cn(
-                    'flex-1 pb-2 text-xs font-medium border-b-2 transition-colors duration-150 text-center',
+                    'shrink-0 whitespace-nowrap pb-2 text-xs font-medium border-b-2 transition-colors duration-150',
                     queueFilter === tab.key
-                      ? 'text-emerald-400 border-emerald-500'
+                      ? 'text-pretzel-pollen border-pretzel-pollen'
                       : 'text-slate-500 border-transparent hover:text-slate-300'
                   )}
                 >
@@ -703,16 +703,16 @@ export default function SupportConsole() {
           </div>
 
           {/* Search */}
-          <div className="px-3 py-2" style={{ borderBottom: '1px solid #252D42' }}>
+          <div className="px-3 py-2" style={{ borderBottom: '1px solid #2F2A25' }}>
             <div className="relative">
-              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: '#7C88A0' }} />
+              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: '#8C8478' }} />
               <input
                 type="text"
                 placeholder="Search by name, ticket #, or keyword..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full h-8 pl-8 pr-2 text-xs rounded-lg outline-none transition-all"
-                style={{ backgroundColor: '#0E1322', color: '#F4F6FA', border: '1px solid #252D42' }}
+                style={{ backgroundColor: '#100E0C', color: '#F8F6F3', border: '1px solid #2F2A25' }}
               />
             </div>
           </div>
@@ -733,8 +733,8 @@ export default function SupportConsole() {
                   }}
                   className="w-full text-left px-4 py-3 transition-all duration-150 relative"
                   style={{
-                    borderBottom: '1px solid #252D42',
-                    borderLeft: `3px solid ${selectedId === conv.id ? '#34BAC4' : 'transparent'}`,
+                    borderBottom: '1px solid #2F2A25',
+                    borderLeft: `3px solid ${selectedId === conv.id ? '#3FB0BB' : 'transparent'}`,
                     backgroundColor: selectedId === conv.id ? 'rgba(23,126,137,0.08)' : 'transparent',
                   }}
                 >
@@ -753,9 +753,9 @@ export default function SupportConsole() {
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-[13px] font-semibold truncate" style={{ color: '#CDD4E1' }}>{conv.userName}</span>
+                          <span className="text-[13px] font-semibold truncate" style={{ color: '#E2DCD3' }}>{conv.userName}</span>
                           {conv.unread > 0 && (
-                            <span className="shrink-0 w-4 h-4 rounded-full bg-brand-600 text-white text-[10px] font-medium flex items-center justify-center">
+                            <span className="shrink-0 w-4 h-4 rounded-full bg-pretzel-pollen text-[#1C1406] text-[10px] font-semibold flex items-center justify-center">
                               {conv.unread}
                             </span>
                           )}
@@ -765,7 +765,7 @@ export default function SupportConsole() {
                     <span className="text-[11px] text-slate-400 shrink-0">{conv.timestamp}</span>
                   </div>
                   <div className="mt-1 flex items-center gap-1.5 pl-10">
-                    <p className="text-xs truncate flex-1" style={{ color: '#7C88A0' }}>{conv.lastMessage}</p>
+                    <p className="text-xs truncate flex-1" style={{ color: '#8C8478' }}>{conv.lastMessage}</p>
                   </div>
                   <div className="mt-1.5 flex items-center gap-1 pl-10">
                     <span className={cn('text-[10px] px-1.5 py-0.5 rounded font-medium', priorityConfig[conv.priority].bg, priorityConfig[conv.priority].color)}>
@@ -781,7 +781,7 @@ export default function SupportConsole() {
               ))}
             </div>
             {filteredConversations.length === 0 && (
-              <div className="px-4 py-10 text-center text-xs" style={{ color: '#7C88A0' }}>
+              <div className="px-4 py-10 text-center text-xs" style={{ color: '#8C8478' }}>
                 {conversations.length === 0
                   ? live
                     ? 'No support emails match the inbox filter yet.'
@@ -791,12 +791,12 @@ export default function SupportConsole() {
             )}
           </ScrollArea>
           {live && (
-            <div className="p-2 shrink-0" style={{ borderTop: '1px solid #252D42' }}>
+            <div className="p-2 shrink-0" style={{ borderTop: '1px solid #2F2A25' }}>
               <button
                 onClick={handleSyncNow}
                 disabled={syncing}
                 className="w-full py-2 text-xs font-medium rounded-lg transition-colors flex flex-col items-center justify-center gap-0.5 hover:bg-white/5 disabled:opacity-60"
-                style={{ color: '#CDD4E1' }}
+                style={{ color: '#E2DCD3' }}
               >
                 <span className="flex items-center gap-1.5">
                   <RefreshCw size={12} className={syncing ? 'animate-spin' : ''} />
@@ -810,7 +810,7 @@ export default function SupportConsole() {
 
         {/* -- Column 2: Conversation Viewer -- */}
         {!selectedConversation ? (
-          <div className={cn('flex-1 flex-col items-center justify-center gap-2 min-w-0 text-center px-6', mobilePane === 'list' ? 'hidden md:flex' : 'flex')} style={{ backgroundColor: '#0E1322' }}>
+          <div className={cn('flex-1 flex-col items-center justify-center gap-2 min-w-0 text-center px-6', mobilePane === 'list' ? 'hidden md:flex' : 'flex')} style={{ backgroundColor: '#100E0C' }}>
             <Inbox size={32} className="text-slate-500" />
             <p className="text-sm font-medium text-slate-300">No conversations yet</p>
             <p className="text-xs text-slate-500 max-w-sm">
@@ -820,9 +820,9 @@ export default function SupportConsole() {
             </p>
           </div>
         ) : (
-        <div className={cn('flex-1 flex-col min-w-0', mobilePane === 'list' ? 'hidden md:flex' : 'flex')} style={{ backgroundColor: '#0E1322' }}>
+        <div className={cn('flex-1 flex-col min-w-0', mobilePane === 'list' ? 'hidden md:flex' : 'flex')} style={{ backgroundColor: '#100E0C' }}>
           {/* Conversation Header */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 md:px-6 py-3 shrink-0" style={{ backgroundColor: '#171D2E', borderBottom: '1px solid #252D42' }}>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 md:px-6 py-3 shrink-0" style={{ backgroundColor: '#1A1714', borderBottom: '1px solid #2F2A25' }}>
             <div className="flex items-center gap-3 min-w-0">
               <button
                 onClick={() => setMobilePane('list')}
@@ -875,7 +875,7 @@ export default function SupportConsole() {
                 <AlertTriangle size={14} />
                 Escalate
               </Button>
-              <Button size="sm" onClick={handleResolve} className="h-9 md:h-8 text-xs gap-1.5 bg-brand-600 hover:bg-brand-700 text-white">
+              <Button size="sm" onClick={handleResolve} className="h-9 md:h-8 text-xs gap-1.5 bg-pretzel-pollen text-[#1C1406] font-semibold hover:bg-[#FFD47A]">
                 <CheckCircle2 size={14} />
                 Resolve
               </Button>
@@ -910,9 +910,9 @@ export default function SupportConsole() {
                       variants={messageStagger}
                       className="flex items-center gap-3 my-2"
                     >
-                      <div className="flex-1 h-px" style={{ backgroundColor: '#252D42' }} />
-                      <span className="text-xs whitespace-pre-line text-center" style={{ color: '#CDD4E1' }}>{msg.content}</span>
-                      <div className="flex-1 h-px" style={{ backgroundColor: '#252D42' }} />
+                      <div className="flex-1 h-px" style={{ backgroundColor: '#2F2A25' }} />
+                      <span className="text-xs whitespace-pre-line text-center" style={{ color: '#E2DCD3' }}>{msg.content}</span>
+                      <div className="flex-1 h-px" style={{ backgroundColor: '#2F2A25' }} />
                     </motion.div>
                   );
                 }
@@ -929,7 +929,7 @@ export default function SupportConsole() {
                     >
                       <div className="flex flex-col items-end max-w-[85%] md:max-w-[70%]">
                         <span className="text-[11px] text-violet-400 mb-0.5">{msg.agentName}</span>
-                        <div className="bg-brand-600 text-white px-4 py-2.5 rounded-2xl rounded-tr-sm">
+                        <div className="bg-pretzel-teal text-white px-4 py-2.5 rounded-2xl rounded-tr-sm">
                           <p className="text-sm leading-relaxed whitespace-pre-line">{msg.content}</p>
                         </div>
                         {msg.cannedLabel && (
@@ -986,7 +986,7 @@ export default function SupportConsole() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.2 }}
             className="shrink-0 px-6 py-3"
-            style={{ backgroundColor: '#171D2E', borderTop: '1px solid #252D42' }}
+            style={{ backgroundColor: '#1A1714', borderTop: '1px solid #2F2A25' }}
           >
             <div className="flex items-start gap-3">
               <textarea
@@ -1005,7 +1005,7 @@ export default function SupportConsole() {
                 placeholder="Type a reply — or type guidance and hit ✨ to have the agent draft it"
                 rows={draftResult ? 4 : 1}
                 className="flex-1 min-h-[40px] max-h-[120px] px-3 py-2 text-sm rounded-lg resize-none outline-none transition-all"
-                style={{ backgroundColor: 'rgba(255,255,255,0.12)', color: '#CDD4E1', border: '1px solid rgba(255,200,87,0.3)' }}
+                style={{ backgroundColor: 'rgba(255,255,255,0.12)', color: '#E2DCD3', border: '1px solid rgba(255,200,87,0.3)' }}
               />
               <div className="flex items-center gap-1.5">
                 {/* Canned responses */}
@@ -1063,7 +1063,7 @@ export default function SupportConsole() {
                   className={cn(
                     'h-8 px-3 flex items-center justify-center gap-1 rounded-lg text-sm font-medium transition-all',
                     messageText.trim() && !sending && !sendBlocked
-                      ? 'bg-brand-600 text-white hover:bg-[#15656F]'
+                      ? 'bg-pretzel-pollen text-[#1C1406] font-semibold hover:bg-[#FFD47A]'
                       : 'bg-slate-800/50 text-slate-400 cursor-not-allowed'
                   )}
                 >
@@ -1072,7 +1072,7 @@ export default function SupportConsole() {
               </div>
             </div>
             {(draftResult || agentError) && (
-              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]" style={{ color: '#CDD4E1' }}>
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]" style={{ color: '#E2DCD3' }}>
                 {agentError && <span className="text-red-300">Agent error: {agentError}</span>}
                 {draftResult && <SourceTag source={draftResult.source} model={draftResult.model} />}
                 {draftResult && draftResult.sources.length > 0 && <span>Grounded in: {draftResult.sources.join(', ')}</span>}
@@ -1111,7 +1111,7 @@ export default function SupportConsole() {
               </div>
             )}
             {emailTicket && (
-              <div className="mt-1.5 flex items-center gap-1.5 text-[11px]" style={{ color: '#7C88A0' }}>
+              <div className="mt-1.5 flex items-center gap-1.5 text-[11px]" style={{ color: '#8C8478' }}>
                 <Mail size={11} />
                 {sendBlocked
                   ? 'Read-only Gmail token: this reply cannot be emailed.'
@@ -1123,15 +1123,15 @@ export default function SupportConsole() {
         )}
 
         {/* -- Column 3: Right Panel -- */}
-        <div className="hidden xl:flex w-[320px] flex-col gap-4 p-4 overflow-y-auto shrink-0" style={{ backgroundColor: '#171D2E', borderLeft: '1px solid #252D42' }}>
+        <div className="hidden xl:flex w-[320px] flex-col gap-4 p-4 overflow-y-auto shrink-0" style={{ backgroundColor: '#1A1714', borderLeft: '1px solid #2F2A25' }}>
           {/* Live: where tickets come from. Samples: the example agent roster. */}
           {live && source && (
-            <div className="rounded-xl shadow-sm overflow-hidden" style={{ backgroundColor: '#171D2E', border: '1px solid #252D42' }}>
-              <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: '1px solid #252D42' }}>
+            <div className="rounded-xl shadow-sm overflow-hidden" style={{ backgroundColor: '#1A1714', border: '1px solid #2F2A25' }}>
+              <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: '1px solid #2F2A25' }}>
                 <span className="text-sm font-semibold text-white flex items-center gap-2"><Mail size={14} /> Ticket source</span>
                 <Badge className="bg-emerald-500/15 text-emerald-400 text-[11px]">Gmail · live</Badge>
               </div>
-              <dl className="p-4 space-y-2 text-xs" style={{ color: '#CDD4E1' }}>
+              <dl className="p-4 space-y-2 text-xs" style={{ color: '#E2DCD3' }}>
                 <div className="flex justify-between gap-3"><dt className="text-slate-500">Inbox</dt><dd className="truncate">{source.account}</dd></div>
                 <div className="flex justify-between gap-3"><dt className="text-slate-500">Threads</dt><dd>{source.threadCount}</dd></div>
                 <div className="flex justify-between gap-3"><dt className="text-slate-500">Last sync</dt><dd>{syncedAgo(source.lastSyncAt)}</dd></div>
@@ -1143,7 +1143,7 @@ export default function SupportConsole() {
                 </div>
                 <div>
                   <dt className="text-slate-500 mb-1">Filter</dt>
-                  <dd className="font-mono text-[11px] break-words rounded p-2" style={{ backgroundColor: '#0E1322' }}>{source.query}</dd>
+                  <dd className="font-mono text-[11px] break-words rounded p-2" style={{ backgroundColor: '#100E0C' }}>{source.query}</dd>
                 </div>
               </dl>
             </div>
@@ -1154,9 +1154,9 @@ export default function SupportConsole() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3, delay: 0.1 }}
             className="rounded-xl shadow-sm overflow-hidden"
-            style={{ backgroundColor: '#171D2E', border: '1px solid #252D42' }}
+            style={{ backgroundColor: '#1A1714', border: '1px solid #2F2A25' }}
           >
-            <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: '1px solid #252D42' }}>
+            <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: '1px solid #2F2A25' }}>
               <div className="flex items-center gap-2">
                 <span className="text-sm font-semibold text-white">Agent Status</span>
                 <Badge className="bg-emerald-500/15 text-emerald-400 hover:bg-emerald-100 text-[11px]">
@@ -1183,25 +1183,25 @@ export default function SupportConsole() {
                     <img src={agent.avatar} alt={agent.name} className="w-9 h-9 rounded-full object-cover" />
                     <span
                       className={cn(
-                        'absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white',
+                        'absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-slate-900',
                         agent.status === 'online' && 'bg-emerald-500/100',
                         agent.status === 'busy' && 'bg-amber-500/100',
                         agent.status === 'offline' && 'bg-red-500/100'
                       )}
                     />
                     {agent.status === 'online' && (
-                      <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500/100 border-2 border-white animate-pulse" />
+                      <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500/100 border-2 border-slate-900 animate-pulse" />
                     )}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="text-[13px] font-semibold text-white">{agent.number} - {agent.name}</span>
                     </div>
-                    <p className="text-xs truncate" style={{ color: '#9AA4B8' }}>{agent.currentTask}</p>
+                    <p className="text-xs truncate" style={{ color: '#ABA295' }}>{agent.currentTask}</p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <div className="flex flex-col items-end gap-1">
-                      <div className="w-10 h-1 rounded-full overflow-hidden" style={{ backgroundColor: '#252D42' }}>
+                      <div className="w-10 h-1 rounded-full overflow-hidden" style={{ backgroundColor: '#2F2A25' }}>
                         <motion.div
                           initial={{ width: 0 }}
                           animate={{ width: `${agent.load}%` }}
@@ -1230,12 +1230,12 @@ export default function SupportConsole() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3, delay: 0.2 }}
             className="rounded-xl shadow-sm overflow-hidden flex-1"
-            style={{ backgroundColor: '#171D2E', border: '1px solid #252D42' }}
+            style={{ backgroundColor: '#1A1714', border: '1px solid #2F2A25' }}
           >
-            <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: '1px solid #252D42' }}>
+            <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: '1px solid #2F2A25' }}>
               <div className="flex items-center gap-2">
                 <span className="text-sm font-semibold text-white">Escalation Queue</span>
-                <Badge className="bg-amber-500/15 text-amber-400 hover:bg-amber-100 text-[11px]">
+                <Badge className="bg-amber-500/15 text-amber-400 hover:bg-amber-500/15 text-[11px]">
                   {escalationQueue.length} pending
                 </Badge>
               </div>
@@ -1291,7 +1291,7 @@ export default function SupportConsole() {
                     </div>
 
                     {/* Issue */}
-                    <p className="text-[13px] mb-1.5 line-clamp-2" style={{ color: '#CDD4E1' }}>{ticket.issue}</p>
+                    <p className="text-[13px] mb-1.5 line-clamp-2" style={{ color: '#E2DCD3' }}>{ticket.issue}</p>
 
                     {/* Meta */}
                     <div className="flex items-center gap-2 mb-2.5">

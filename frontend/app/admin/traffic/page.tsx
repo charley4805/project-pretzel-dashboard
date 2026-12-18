@@ -11,14 +11,14 @@ import { apiFetch } from '@/lib/backend';
 
 
 const SOURCE_COLORS: Record<string, string> = {
-  organic: '#F5A524', direct: '#6F72E8', social: '#FB7185',
-  referral: '#10b981', email: '#6F72E8',
+  organic: '#FFC857', direct: '#FC814A', social: '#ec4899',
+  referral: '#10b981', email: '#3FB0BB',
 };
 
 function Disconnected({ label = 'Disconnected — data unavailable' }: { label?: string }) {
   return (
-    <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/40 px-4 py-3 text-sm text-slate-500">
-      <WifiOff size={14} className="text-red-500/60 shrink-0" />
+    <div className="flex items-center gap-2 rounded-lg border border-line bg-surface/60 px-4 py-3 text-sm text-slate-400">
+      <WifiOff size={14} className="text-pretzel-coral/80 shrink-0" />
       {label}
     </div>
   );
@@ -31,7 +31,7 @@ function fmtDuration(sec: number | null) {
 
 function SourceDot({ source }: { source?: string }) {
   if (source === 'knot') {
-    return <span className="inline-block h-2 w-2 rounded-full bg-blue-500" title="PretzelKnot" />;
+    return <span className="inline-block h-2 w-2 rounded-full bg-pretzel-teal-light" title="PretzelKnot" />;
   }
   if (source === 'pretzel') {
     return <span className="inline-block h-2 w-2 rounded-full bg-amber-500" title="Pretzel.io" />;
@@ -40,7 +40,7 @@ function SourceDot({ source }: { source?: string }) {
     return (
       <span className="inline-flex gap-0.5" title="Both">
         <span className="inline-block h-2 w-2 rounded-full bg-amber-500" />
-        <span className="inline-block h-2 w-2 rounded-full bg-blue-500" />
+        <span className="inline-block h-2 w-2 rounded-full bg-pretzel-teal-light" />
       </span>
     );
   }
@@ -122,11 +122,11 @@ export default function TrafficPage() {
   const showKnotTrend = source === 'all' || source === 'knot';
 
   return (
-    <div className="p-4 md:p-6 space-y-6 text-white min-h-screen">
+    <div className="px-4 py-5 md:p-6 space-y-6 text-slate-100 min-h-screen">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Traffic & Visitors</h1>
-          <p className="text-sm text-slate-500 mt-0.5">Real-time analytics from Pretzel.io + PretzelKnot</p>
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-50">Traffic & Visitors</h1>
+          <p className="text-sm text-slate-400 mt-0.5">Real-time analytics from Pretzel.io + PretzelKnot</p>
         </div>
         <div className="flex gap-2">
           {(['all', 'pretzel', 'knot'] as Source[]).map(s => (
@@ -134,10 +134,10 @@ export default function TrafficPage() {
               key={s}
               onClick={() => setSource(s)}
               className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${source === s
-                ? s === 'knot' ? 'bg-blue-500/20 text-blue-400 border border-blue-500/40'
-                  : s === 'pretzel' ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40'
-                    : 'bg-slate-700 text-white border border-slate-600'
-                : 'bg-transparent text-slate-500 border border-slate-800 hover:border-slate-600'
+                ? s === 'knot' ? 'bg-pretzel-teal-light/15 text-pretzel-teal-light border border-pretzel-teal-light/40'
+                  : s === 'pretzel' ? 'bg-pretzel-pollen/15 text-pretzel-pollen border border-pretzel-pollen/40'
+                    : 'bg-slate-700 text-slate-50 border border-slate-600'
+                : 'bg-transparent text-slate-400 border border-line hover:border-line-strong hover:text-slate-200'
                 }`}
             >
               {s === 'all' ? 'All Sources' : s === 'pretzel' ? 'Pretzel.io' : 'PretzelKnot'}
@@ -156,12 +156,12 @@ export default function TrafficPage() {
           )}
           <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
             {kpiCards().map(({ label, value, highlight, blue }: any) => (
-              <div key={label} className={`rounded-xl border p-4 ${blue ? 'border-blue-500/30 bg-blue-500/5'
-                : highlight ? 'border-amber-500/30 bg-amber-500/5'
-                  : 'border-slate-800 bg-slate-900/60'
+              <div key={label} className={`rounded-xl border p-4 ${blue ? 'border-pretzel-teal-light/30 bg-pretzel-teal-light/5'
+                : highlight ? 'border-pretzel-pollen/30 bg-pretzel-pollen/5'
+                  : 'border-slate-800 bg-surface'
                 }`}>
                 <p className="text-[11px] text-slate-500 uppercase tracking-wider">{label}</p>
-                <p className={`text-xl font-bold mt-1 ${blue ? 'text-blue-400' : highlight ? 'text-amber-400' : 'text-white'
+                <p className={`text-xl font-bold mt-1 ${blue ? 'text-pretzel-teal-light' : highlight ? 'text-pretzel-pollen' : 'text-slate-50'
                   }`}>{value}</p>
               </div>
             ))}
@@ -170,7 +170,7 @@ export default function TrafficPage() {
       )}
 
       {/* 7-DAY TREND */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
+      <div className="rounded-xl border border-slate-800 bg-surface p-5">
         <h2 className="text-sm font-medium text-slate-300 mb-4">7-Day Trend</h2>
         {!trend || !trend.length ? (
           <Disconnected label="Trend data unavailable" />
@@ -179,30 +179,30 @@ export default function TrafficPage() {
             <AreaChart data={trend} margin={{ top: 4, right: 16, left: -16, bottom: 0 }}>
               <defs>
                 <linearGradient id="pvGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#F5A524" stopOpacity={0.25} />
-                  <stop offset="95%" stopColor="#F5A524" stopOpacity={0} />
+                  <stop offset="5%" stopColor="#FFC857" stopOpacity={0.25} />
+                  <stop offset="95%" stopColor="#FFC857" stopOpacity={0} />
                 </linearGradient>
                 <linearGradient id="uvGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#6F72E8" stopOpacity={0.2} />
-                  <stop offset="95%" stopColor="#6F72E8" stopOpacity={0} />
+                  <stop offset="5%" stopColor="#FC814A" stopOpacity={0.2} />
+                  <stop offset="95%" stopColor="#FC814A" stopOpacity={0} />
                 </linearGradient>
                 <linearGradient id="knotPvGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#6F72E8" stopOpacity={0.25} />
-                  <stop offset="95%" stopColor="#6F72E8" stopOpacity={0} />
+                  <stop offset="5%" stopColor="#3FB0BB" stopOpacity={0.25} />
+                  <stop offset="95%" stopColor="#3FB0BB" stopOpacity={0} />
                 </linearGradient>
                 <linearGradient id="knotUvGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#34BAC4" stopOpacity={0.2} />
-                  <stop offset="95%" stopColor="#34BAC4" stopOpacity={0} />
+                  <stop offset="5%" stopColor="#60A5FA" stopOpacity={0.2} />
+                  <stop offset="95%" stopColor="#60A5FA" stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#252D42" />
-              <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#7C88A0' }} tickFormatter={d => d.slice(5)} />
-              <YAxis tick={{ fontSize: 11, fill: '#7C88A0' }} />
-              <Tooltip contentStyle={{ background: '#171D2E', border: '1px solid #252D42', borderRadius: 8, fontSize: 12 }} />
-              {showPretzelTrend && <Area type="monotone" dataKey="page_views" stroke="#F5A524" strokeWidth={2} fill="url(#pvGrad)" name="Page Views" />}
-              {showPretzelTrend && <Area type="monotone" dataKey="unique_visitors" stroke="#6F72E8" strokeWidth={2} fill="url(#uvGrad)" name="Unique Visitors" />}
-              {showKnotTrend && <Area type="monotone" dataKey="knot_page_views" stroke="#6F72E8" strokeWidth={2} fill="url(#knotPvGrad)" name="Knot Page Views" strokeDasharray={source === 'all' ? '4 2' : undefined} />}
-              {showKnotTrend && <Area type="monotone" dataKey="knot_unique_visitors" stroke="#34BAC4" strokeWidth={2} fill="url(#knotUvGrad)" name="Knot Unique Visitors" strokeDasharray={source === 'all' ? '4 2' : undefined} />}
+              <CartesianGrid strokeDasharray="3 3" stroke="#2F2A25" />
+              <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#8C8478' }} tickFormatter={d => d.slice(5)} />
+              <YAxis tick={{ fontSize: 11, fill: '#8C8478' }} />
+              <Tooltip contentStyle={{ background: '#221E1A', border: '1px solid #2F2A25', borderRadius: 8, fontSize: 12 }} />
+              {showPretzelTrend && <Area type="monotone" dataKey="page_views" stroke="#FFC857" strokeWidth={2} fill="url(#pvGrad)" name="Page Views" />}
+              {showPretzelTrend && <Area type="monotone" dataKey="unique_visitors" stroke="#FC814A" strokeWidth={2} fill="url(#uvGrad)" name="Unique Visitors" />}
+              {showKnotTrend && <Area type="monotone" dataKey="knot_page_views" stroke="#3FB0BB" strokeWidth={2} fill="url(#knotPvGrad)" name="Knot Page Views" strokeDasharray={source === 'all' ? '4 2' : undefined} />}
+              {showKnotTrend && <Area type="monotone" dataKey="knot_unique_visitors" stroke="#60A5FA" strokeWidth={2} fill="url(#knotUvGrad)" name="Knot Unique Visitors" strokeDasharray={source === 'all' ? '4 2' : undefined} />}
             </AreaChart>
           </ResponsiveContainer>
         )}
@@ -210,7 +210,7 @@ export default function TrafficPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {agentsOverview && (
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
+          <div className="rounded-xl border border-slate-800 bg-surface p-5">
             <div className="flex items-center gap-3 mb-4">
               <Zap size={16} className="text-amber-300" />
               <div>
@@ -227,7 +227,7 @@ export default function TrafficPage() {
               ].map((item) => (
                 <div key={item.label} className="rounded-xl border border-slate-800 bg-slate-950/80 p-4">
                   <p className="text-[11px] text-slate-500 uppercase tracking-[0.2em] mb-2">{item.label}</p>
-                  <p className="text-xl font-semibold text-white">{item.value}</p>
+                  <p className="text-xl font-semibold text-slate-50">{item.value}</p>
                 </div>
               ))}
             </div>
@@ -235,12 +235,13 @@ export default function TrafficPage() {
         )}
       </div>
       {/* TOP PAGES */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
+      <div className="rounded-xl border border-slate-800 bg-surface p-5">
         <h2 className="text-sm font-medium text-slate-300 mb-4">Top Pages Today</h2>
         {!filteredPages || !filteredPages.length ? (
           <Disconnected label="Page data unavailable" />
         ) : (
-          <table className="w-full text-sm">
+          <div className="table-scroll -mx-4 px-4 sm:mx-0 sm:px-0">
+          <table className="w-full min-w-[420px] text-sm">
             <thead>
               <tr className="text-left text-[11px] text-slate-500 border-b border-slate-800">
                 <th className="pb-2">Page</th>
@@ -254,17 +255,18 @@ export default function TrafficPage() {
                 <tr key={i} className="border-b border-slate-800/50 last:border-0">
                   <td className="py-2 text-slate-300 font-mono text-xs">{p.path}</td>
                   <td className="py-2 text-center"><SourceDot source={p.source} /></td>
-                  <td className="py-2 text-right text-white">{p.views}</td>
+                  <td className="py-2 text-right text-slate-50">{p.views}</td>
                   <td className="py-2 text-right text-slate-400">{p.unique}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
 
       {/* TRAFFIC SOURCES */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
+      <div className="rounded-xl border border-slate-800 bg-surface p-5">
         <h2 className="text-sm font-medium text-slate-300 mb-4">Traffic Sources</h2>
         {!sources || !sources.length ? (
           <Disconnected label="Source data unavailable" />
@@ -272,15 +274,15 @@ export default function TrafficPage() {
           <>
             <ResponsiveContainer width="100%" height={180}>
               <BarChart data={sources} layout="vertical" margin={{ left: 16, right: 24 }}>
-                <XAxis type="number" tick={{ fontSize: 11, fill: '#7C88A0' }} />
-                <YAxis dataKey="source" type="category" tick={{ fontSize: 12, fill: '#9AA4B8' }} width={64} />
+                <XAxis type="number" tick={{ fontSize: 11, fill: '#8C8478' }} />
+                <YAxis dataKey="source" type="category" tick={{ fontSize: 12, fill: '#ABA295' }} width={64} />
                 <Tooltip
-                  contentStyle={{ background: '#171D2E', border: '1px solid #252D42', borderRadius: 8, fontSize: 12 }}
+                  contentStyle={{ background: '#221E1A', border: '1px solid #2F2A25', borderRadius: 8, fontSize: 12 }}
                   formatter={(v: number) => [`${v} visitors`]}
                 />
                 <Bar dataKey="visitors" radius={[0, 4, 4, 0]}>
                   {sources.map((s, i) => (
-                    <Cell key={i} fill={SOURCE_COLORS[s.source] ?? '#7C88A0'} />
+                    <Cell key={i} fill={SOURCE_COLORS[s.source] ?? '#8C8478'} />
                   ))}
                 </Bar>
               </BarChart>
@@ -289,7 +291,7 @@ export default function TrafficPage() {
               {sources.map((s, i) => (
                 <div key={i} className="flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full" style={{ background: SOURCE_COLORS[s.source] ?? '#7C88A0' }} />
+                    <span className="h-2 w-2 rounded-full" style={{ background: SOURCE_COLORS[s.source] ?? '#8C8478' }} />
                     <span className="text-slate-400 capitalize">{s.source}</span>
                   </div>
                   <span className="text-slate-500">{s.pct}%</span>

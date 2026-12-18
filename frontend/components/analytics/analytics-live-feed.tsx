@@ -34,15 +34,15 @@ export function LiveFeed() {
       case 'error': return <AlertCircle size={14} className="text-rose-500" />;
       case 'success': return <CheckCircle2 size={14} className="text-emerald-500" />;
       case 'warning': return <AlertCircle size={14} className="text-amber-500" />;
-      default: return <Info size={14} className="text-blue-400" />;
+      default: return <Info size={14} className="text-pretzel-teal-light" />;
     }
   };
 
   return (
-    <div className="bg-pretzel-indigo border border-slate-800 rounded-xl p-5 shadow-sm overflow-hidden flex flex-col h-[500px]">
+    <div className="bg-surface border border-line rounded-xl p-4 sm:p-5 shadow-card overflow-hidden flex flex-col h-[420px] xl:h-[500px]">
       <h3 className="text-sm font-medium text-slate-300 flex justify-between items-center mb-4">
         <span className="flex items-center gap-2">
-          <Radio size={16} className="text-blue-400 animate-pulse" /> Live Activity Feed
+          <Radio size={16} className="text-pretzel-teal-light animate-pulse" /> Live Activity Feed
         </span>
         <span className="text-[10px] uppercase font-bold tracking-wider text-emerald-500 bg-emerald-500/10 px-2 py-0.5 rounded">Live</span>
       </h3>
@@ -53,7 +53,7 @@ export function LiveFeed() {
         )}
         {(events ?? []).map((event) => (
           <div key={event.id} className="relative z-10 flex gap-3 pb-2 last:pb-0">
-            <div className="mt-0.5 h-6 w-6 rounded-full bg-pretzel-indigo border border-slate-700 flex items-center justify-center z-10">
+            <div className="mt-0.5 h-6 w-6 rounded-full bg-surface-raised border border-line-strong flex items-center justify-center z-10">
               {getIconForEvent(event.severity)}
             </div>
             <div>

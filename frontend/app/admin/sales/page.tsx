@@ -17,19 +17,19 @@ import { apiFetch } from '@/lib/backend';
 
 // Plan families from backend/app/pricing.py
 const TIER_COLORS: Record<string, string> = {
-  Lite: '#F5A524',
-  'Project Pass': '#FFD266',
-  'Base Pro': '#A7ACF7',
-  'Power Pro': '#8B90F1',
+  Lite: '#ABA295',
+  'Project Pass': '#FFC857',
+  'Base Pro': '#3FB0BB',
+  'Power Pro': '#a78bfa',
   Group: '#FC814A',
-  Free: '#515C74',
-  Unpriced: '#F43F5E',
+  Free: '#675F55',
+  Unpriced: '#fb7185',
 };
 
 function Disconnected({ label = 'Disconnected — data unavailable' }: { label?: string }) {
   return (
-    <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/40 px-4 py-3 text-sm text-slate-500">
-      <WifiOff size={14} className="text-red-500/60 shrink-0" />
+    <div className="flex items-center gap-2 rounded-lg border border-line bg-surface/60 px-4 py-3 text-sm text-slate-400">
+      <WifiOff size={14} className="text-pretzel-coral/80 shrink-0" />
       {label}
     </div>
   );
@@ -90,22 +90,22 @@ export default function SalesCommandCenter() {
     : 1;
 
   return (
-    <div className="min-h-screen text-white p-4 md:p-6 font-sans">
+    <div className="min-h-screen text-slate-100 px-4 py-5 md:p-6 font-sans">
 
       {/* HEADER */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-start mb-8">
+      <div className="flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-start mb-6 sm:mb-8">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <DollarSign size={20} className="text-emerald-500" />
-            <h1 className="text-2xl font-semibold tracking-tight text-white">Sales Command Center</h1>
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-50">Sales Command Center</h1>
           </div>
-          <p className="text-slate-500 text-sm">
+          <p className="text-slate-400 text-sm">
             Revenue, subscriptions, contracts &amp; billing — Pretzel.io + PretzelKnot
           </p>
         </div>
         <button
           onClick={fetchData}
-          className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg px-4 h-10 text-sm font-medium self-start"
+          className="btn-primary text-sm self-start shrink-0"
         >
           <RefreshCw size={13} /> Refresh
         </button>
@@ -140,7 +140,7 @@ export default function SalesCommandCenter() {
 
       {/* AGENT FLEET SUMMARY */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-        <div className="rounded-2xl border border-slate-800 bg-slate-950/80 p-5">
+        <div className="rounded-xl border border-line bg-surface shadow-card p-5">
           <div className="flex items-center gap-3 mb-4">
             <Zap size={16} className="text-amber-300" />
             <h2 className="text-sm font-medium text-slate-300">Agent Fleet</h2>
@@ -155,9 +155,9 @@ export default function SalesCommandCenter() {
                 { label: 'Warnings', value: agentsOverview.summary.warning },
                 { label: 'Errors', value: agentsOverview.summary.error },
               ].map((item) => (
-                <div key={item.label} className="rounded-xl bg-slate-900/70 p-4 border border-slate-800">
-                  <p className="text-xs uppercase tracking-[0.24em] text-slate-500 mb-2">{item.label}</p>
-                  <p className="text-2xl font-semibold text-white">{item.value}</p>
+                <div key={item.label} className="rounded-lg bg-slate-950/60 p-3 sm:p-4 border border-line">
+                  <p className="text-[11px] uppercase tracking-[0.18em] text-slate-500 mb-2">{item.label}</p>
+                  <p className="text-2xl font-semibold text-slate-50">{item.value}</p>
                 </div>
               ))}
             </div>
@@ -167,7 +167,7 @@ export default function SalesCommandCenter() {
 
       {/* REVENUE CHART + TIER BREAKDOWN */}
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 mb-8">
-        <div className="lg:col-span-3 bg-slate-900/60 border border-slate-800 rounded-xl p-5">
+        <div className="lg:col-span-3 bg-surface border border-slate-800 rounded-xl p-5">
           <h3 className="text-sm font-medium text-slate-300 mb-4 flex items-center gap-2">
             {/* Funded contract payments per month, not subscription MRR (that's the MRR card). */}
             <TrendingUp size={15} className="text-emerald-400" /> Contract Funding by Month
@@ -187,10 +187,10 @@ export default function SalesCommandCenter() {
           </div>
         </div>
 
-        <div className="lg:col-span-2 bg-slate-900/60 border border-slate-800 rounded-xl p-5">
+        <div className="lg:col-span-2 bg-surface border border-slate-800 rounded-xl p-5">
           <h3 className="text-sm font-medium text-slate-300 mb-4 flex items-center gap-2">
             <CreditCard size={15} className="text-amber-400" /> Subscriptions by Tier
-            <span className="ml-auto text-[10px] text-slate-600">Both platforms</span>
+            <span className="ml-auto text-[10px] text-slate-500">Both platforms</span>
           </h3>
           {!data || !data.subscription_tiers?.length ? (
             <div className="h-44 flex items-center justify-center"><Disconnected label="Subscription data unavailable" /></div>
@@ -203,16 +203,16 @@ export default function SalesCommandCenter() {
                     layout="vertical"
                     margin={{ top: 0, right: 10, left: 10, bottom: 0 }}
                   >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#252D42" horizontal={false} />
-                    <XAxis type="number" stroke="#515C74" fontSize={10} tickLine={false} axisLine={false} />
-                    <YAxis type="category" dataKey="tier" stroke="#515C74" fontSize={11} tickLine={false} axisLine={false} width={62} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#2F2A25" horizontal={false} />
+                    <XAxis type="number" stroke="#8C8478" fontSize={10} tickLine={false} axisLine={false} />
+                    <YAxis type="category" dataKey="tier" stroke="#8C8478" fontSize={11} tickLine={false} axisLine={false} width={62} />
                     <Tooltip
-                      contentStyle={{ backgroundColor: '#171D2E', border: '1px solid #252D42', borderRadius: '8px', fontSize: '12px' }}
+                      contentStyle={{ backgroundColor: '#221E1A', border: '1px solid #2F2A25', borderRadius: '8px', fontSize: '12px' }}
                       formatter={(v: any) => [v.toLocaleString(), 'Subscribers']}
                     />
                     <Bar dataKey="count" radius={[0, 4, 4, 0]}>
                       {data.subscription_tiers.map((entry: any, i: number) => (
-                        <Cell key={i} fill={TIER_COLORS[entry.tier] ?? '#9AA4B8'} />
+                        <Cell key={i} fill={TIER_COLORS[entry.tier] ?? '#ABA295'} />
                       ))}
                     </Bar>
                   </BarChart>
@@ -222,12 +222,12 @@ export default function SalesCommandCenter() {
                 {data.subscription_tiers.map((t: any, i: number) => (
                   <div key={i} className="flex justify-between text-xs">
                     <span className="flex items-center gap-1.5 text-slate-400">
-                      <span className="inline-block w-2 h-2 rounded-full" style={{ backgroundColor: TIER_COLORS[t.tier] ?? '#9AA4B8' }} />
+                      <span className="inline-block w-2 h-2 rounded-full" style={{ backgroundColor: TIER_COLORS[t.tier] ?? '#ABA295' }} />
                       {t.tier}
                     </span>
                     <span className="text-slate-300 font-mono">
-                      {t.count.toLocaleString()} <span className="text-slate-600">({(t.paying ?? 0).toLocaleString()} paying)</span>{' '}
-                      ${t.mrr.toLocaleString(undefined, { maximumFractionDigits: 2 })}<span className="text-slate-600">/mo</span>
+                      {t.count.toLocaleString()} <span className="text-slate-500">({(t.paying ?? 0).toLocaleString()} paying)</span>{' '}
+                      ${t.mrr.toLocaleString(undefined, { maximumFractionDigits: 2 })}<span className="text-slate-500">/mo</span>
                     </span>
                   </div>
                 ))}
@@ -238,10 +238,10 @@ export default function SalesCommandCenter() {
       </div>
 
       {/* CONTRACT PIPELINE */}
-      <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5 mb-8">
+      <div className="bg-surface border border-slate-800 rounded-xl p-5 mb-8">
         <h3 className="text-sm font-medium text-slate-300 mb-5 flex items-center gap-2">
           <Building2 size={15} className="text-amber-400" /> Contract Pipeline
-          <span className="ml-auto text-[10px] text-slate-600">Source: Pretzel.io contracts table</span>
+          <span className="ml-auto text-[10px] text-slate-500">Source: Pretzel.io contracts table</span>
         </h3>
         {!data || !data.contract_pipeline?.length ? (
           <Disconnected label="Pipeline data unavailable" />
@@ -253,7 +253,7 @@ export default function SalesCommandCenter() {
                 <div key={i} className="flex flex-col items-center gap-2">
                   <div className="w-full bg-slate-800/60 rounded-xl p-3 text-center border border-slate-700/40">
                     <p className="text-[11px] text-slate-500 mb-1.5 font-medium">{stage.stage}</p>
-                    <p className="text-2xl font-semibold text-white">{stage.count}</p>
+                    <p className="text-2xl font-semibold text-slate-50">{stage.count}</p>
                     <p className="text-xs text-amber-400 font-mono mt-1">
                       {formatMoney(stage.value)}
                     </p>
@@ -272,16 +272,16 @@ export default function SalesCommandCenter() {
       </div>
 
       {/* RECENT TRANSACTIONS */}
-      <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5">
+      <div className="bg-surface border border-slate-800 rounded-xl p-5">
         <h3 className="text-sm font-medium text-slate-300 mb-4 flex items-center gap-2">
           <CreditCard size={15} className="text-emerald-400" /> Recent Transactions
-          <span className="ml-auto text-[10px] text-slate-600">Pretzel.io + PretzelKnot Stripe events</span>
+          <span className="ml-auto text-[10px] text-slate-500">Pretzel.io + PretzelKnot Stripe events</span>
         </h3>
         {!data || !data.recent_transactions?.length ? (
           <Disconnected label="Transaction data unavailable" />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[600px] text-sm">
               <thead>
                 <tr className="text-left border-b border-slate-800">
                   {['Contract', 'Plan', 'Amount', 'Source', 'Date', 'Status'].map(h => (
@@ -291,15 +291,15 @@ export default function SalesCommandCenter() {
               </thead>
               <tbody className="divide-y divide-slate-800/50">
                 {data.recent_transactions.map((tx: any, i: number) => (
-                  <tr key={i} className="hover:bg-slate-900/40">
+                  <tr key={i} className="hover:bg-surface">
                     <td className="py-3 pr-6 text-slate-200 font-medium whitespace-nowrap">{tx.contract ?? tx.user}</td>
                     <td className="py-3 pr-6">
                       <span
                         className="text-xs px-2 py-0.5 rounded-full border font-medium"
                         style={{
-                          color: TIER_COLORS[tx.plan] ?? '#9AA4B8',
-                          borderColor: (TIER_COLORS[tx.plan] ?? '#9AA4B8') + '40',
-                          backgroundColor: (TIER_COLORS[tx.plan] ?? '#9AA4B8') + '12',
+                          color: TIER_COLORS[tx.plan] ?? '#ABA295',
+                          borderColor: (TIER_COLORS[tx.plan] ?? '#ABA295') + '40',
+                          backgroundColor: (TIER_COLORS[tx.plan] ?? '#ABA295') + '12',
                         }}
                       >
                         {tx.plan}

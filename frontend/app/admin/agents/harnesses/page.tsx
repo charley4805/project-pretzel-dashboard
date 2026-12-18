@@ -9,11 +9,11 @@ import {
 import { motion, AnimatePresence } from 'framer-motion'
 
 const stepConfig: Record<string, { color: string; bg: string; icon: typeof Bot }> = {
-  agent: { color: '#6F72E8', bg: 'rgba(59,130,246,0.12)', icon: Bot },
-  decision: { color: '#FFC857', bg: 'rgba(255,200,87,0.12)', icon: Diamond },
+  agent: { color: '#3b82f6', bg: 'rgba(59,130,246,0.12)', icon: Bot },
+  decision: { color: '#fbbf24', bg: 'rgba(255,200,87,0.12)', icon: Diamond },
   action: { color: '#10b981', bg: 'rgba(16,185,129,0.12)', icon: Zap },
-  human: { color: '#FC814A', bg: 'rgba(252,129,74,0.12)', icon: User },
-  delay: { color: '#A7ACF7', bg: 'rgba(139,92,246,0.12)', icon: Clock },
+  human: { color: '#fb923c', bg: 'rgba(252,129,74,0.12)', icon: User },
+  delay: { color: '#8b5cf6', bg: 'rgba(139,92,246,0.12)', icon: Clock },
 }
 
 const initialHarnesses = [
@@ -123,14 +123,18 @@ export default function AgentHarnesses() {
   const avgSuccess = Math.round(harnessList.reduce((a, h) => a + h.successRate, 0) / harnessList.length)
 
   return (
-    <div className="p-4 md:p-8 space-y-4">
+    <div className="px-4 py-5 md:p-6 space-y-4">
+      <div className="mb-2">
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-50">Agent Harnesses</h1>
+        <p className="text-sm text-slate-400 mt-0.5">Multi-agent workflows with conditional logic</p>
+      </div>
       {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
           { label: 'Active Harnesses', value: activeCount, icon: Workflow, color: '#34d399' },
           { label: 'Success Rate', value: `${avgSuccess}%`, icon: CheckCircle, color: '#10b981' },
-          { label: 'Avg Completion', value: '4m 12s', icon: Clock, color: '#FFC857' },
-          { label: 'Failed Runs', value: '1', icon: XCircle, color: '#FC814A' },
+          { label: 'Avg Completion', value: '4m 12s', icon: Clock, color: '#fbbf24' },
+          { label: 'Failed Runs', value: '1', icon: XCircle, color: '#fb923c' },
         ].map((stat, i) => (
           <motion.div
             key={stat.label}
@@ -140,7 +144,7 @@ export default function AgentHarnesses() {
             className="metric-card"
           >
             <div className="flex items-center justify-between mb-1">
-              <span className="text-[11px] font-medium" style={{ color: '#9AA4B8' }}>{stat.label}</span>
+              <span className="text-[11px] font-medium" style={{ color: '#ABA295' }}>{stat.label}</span>
               <stat.icon size={16} style={{ color: stat.color }} />
             </div>
             <div className="text-xl font-bold text-white">{stat.value}</div>
@@ -149,7 +153,7 @@ export default function AgentHarnesses() {
       </div>
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="section-header"><Workflow size={14} /> Active Harnesses</h3>
         <button onClick={() => setShowBuilder(true)} className="btn-primary text-xs"><Plus size={12} /> Create Harness</button>
       </div>
@@ -169,23 +173,23 @@ export default function AgentHarnesses() {
                 transition={{ duration: 0.15 }}
                 className="card-dark"
               >
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-3 cursor-pointer" onClick={() => setExpandedId(isExpanded ? null : h.id)}>
-                  <div className="flex items-center gap-3">
-                    <div className="w-2 h-2 rounded-full shrink-0" style={{ background: isActive ? '#34BAC4' : '#FFC857', boxShadow: isActive ? '0 0 5px rgba(23,126,137,0.5)' : '0 0 5px rgba(255,200,87,0.4)' }} />
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-3 cursor-pointer" onClick={() => setExpandedId(isExpanded ? null : h.id)}>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-2 h-2 rounded-full shrink-0" style={{ background: isActive ? '#177E89' : '#FFC857', boxShadow: isActive ? '0 0 5px rgba(23,126,137,0.5)' : '0 0 5px rgba(255,200,87,0.4)' }} />
                     <div>
                       <h4 className="text-sm font-semibold text-white">{h.name}</h4>
-                      <p className="text-[11px]" style={{ color: '#9AA4B8' }}>{h.description}</p>
+                      <p className="text-[11px]" style={{ color: '#ABA295' }}>{h.description}</p>
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 pl-5 sm:pl-0">
-                    <div className="flex flex-wrap gap-1">
+                    <div className="hidden lg:flex gap-1">
                       {h.triggers.map((t, i) => (
-                        <span key={i} className="text-[10px] px-1.5 py-0.5 rounded font-medium" style={{ background: 'rgba(255,255,255,0.06)', color: '#9AA4B8', border: '1px solid rgba(255,255,255,0.08)' }}>{t}</span>
+                        <span key={i} className="text-[10px] px-1.5 py-0.5 rounded font-medium" style={{ background: 'rgba(255,255,255,0.06)', color: '#ABA295', border: '1px solid rgba(255,255,255,0.08)' }}>{t}</span>
                       ))}
                     </div>
-                    <span className="text-[11px] font-medium" style={{ color: '#9AA4B8' }}>{h.successRate}% success</span>
-                    <span className="text-[11px]" style={{ color: '#9AA4B8' }}>Last: {h.lastRun}</span>
-                    <button onClick={(e) => { e.stopPropagation(); toggleHarness(h.id) }} className="text-[10px] font-semibold px-2 py-1 rounded" style={{ background: isActive ? 'rgba(23,126,137,0.15)' : 'rgba(255,200,87,0.1)', color: isActive ? '#34BAC4' : '#FFC857', border: isActive ? '1px solid rgba(23,126,137,0.25)' : '1px solid rgba(255,200,87,0.2)' }}>{isActive ? 'Pause' : 'Resume'}</button>
+                    <span className="text-[11px] font-medium" style={{ color: '#ABA295' }}>{h.successRate}% success</span>
+                    <span className="text-[11px]" style={{ color: '#ABA295' }}>Last: {h.lastRun}</span>
+                    <button onClick={(e) => { e.stopPropagation(); toggleHarness(h.id) }} className="text-[10px] font-semibold px-2 py-1 rounded" style={{ background: isActive ? 'rgba(23,126,137,0.15)' : 'rgba(255,200,87,0.1)', color: isActive ? '#177E89' : '#FFC857', border: isActive ? '1px solid rgba(23,126,137,0.25)' : '1px solid rgba(255,200,87,0.2)' }}>{isActive ? 'Pause' : 'Resume'}</button>
                     <button onClick={(e) => e.stopPropagation()} className="text-xs px-2 py-1 rounded" style={{ background: '#177E89', color: 'white' }}><Play size={10} className="inline" /></button>
                   </div>
                 </div>
@@ -202,12 +206,12 @@ export default function AgentHarnesses() {
                             const isPending = step.status === 'pending'
                             return (
                               <div key={step.id} className="flex items-center gap-2 shrink-0">
-                                <div className="flex flex-col items-center gap-1 p-2.5 rounded-md min-w-[110px]" style={{ background: isComplete ? config.bg : isPending ? 'rgba(255,255,255,0.04)' : 'rgba(252,129,74,0.1)', border: `1px solid ${isComplete ? `${config.color}40` : isPending ? 'rgba(255,255,255,0.06)' : '#FC814A40'}`, color: isComplete ? config.color : isPending ? '#7C88A0' : '#FC814A' }}>
+                                <div className="flex flex-col items-center gap-1 p-2.5 rounded-md min-w-[110px]" style={{ background: isComplete ? config.bg : isPending ? 'rgba(255,255,255,0.04)' : 'rgba(252,129,74,0.1)', border: `1px solid ${isComplete ? `${config.color}40` : isPending ? 'rgba(255,255,255,0.06)' : '#FC814A40'}`, color: isComplete ? config.color : isPending ? '#8C8478' : '#FC814A' }}>
                                   <StepIcon size={14} />
                                   <span className="text-xs font-medium text-center">{step.name}</span>
                                   <span className="text-[10px] opacity-70">{config.icon === Bot ? 'Agent' : config.icon === Diamond ? 'Decision' : config.icon === Zap ? 'Action' : config.icon === User ? 'Human' : 'Delay'}</span>
                                 </div>
-                                {idx < h.steps.length - 1 && <ArrowRight size={12} style={{ color: '#7C88A0' }} />}
+                                {idx < h.steps.length - 1 && <ArrowRight size={12} style={{ color: '#675F55' }} />}
                               </div>
                             )
                           })}
@@ -226,9 +230,9 @@ export default function AgentHarnesses() {
       <div className="card-dark p-4">
         <h3 className="section-header"><BarChart3 size={14} /> Execution History</h3>
         <div className="overflow-x-auto">
-          <table className="w-full text-xs">
+          <table className="w-full min-w-[600px] text-xs">
             <thead>
-              <tr style={{ borderBottom: '1px solid #171D2E', color: '#9AA4B8' }}>
+              <tr style={{ borderBottom: '1px solid #2F2A25', color: '#ABA295' }}>
                 <th className="pb-2 font-medium text-left">Harness</th>
                 <th className="pb-2 font-medium text-left">Started</th>
                 <th className="pb-2 font-medium text-left">Duration</th>
@@ -239,21 +243,21 @@ export default function AgentHarnesses() {
             </thead>
             <tbody>
               {executionHistory.map((run) => (
-                <tr key={run.id} className="hover:bg-slate-900/40/[0.02] transition-colors" style={{ borderBottom: '1px solid #171D2E' }}>
+                <tr key={run.id} className="hover:bg-surface/[0.02] transition-colors" style={{ borderBottom: '1px solid #2F2A25' }}>
                   <td className="py-2 text-white">{run.harness}</td>
-                  <td className="py-2" style={{ color: '#9AA4B8' }}>{run.started}</td>
-                  <td className="py-2" style={{ color: '#9AA4B8' }}>{run.duration}</td>
+                  <td className="py-2" style={{ color: '#ABA295' }}>{run.started}</td>
+                  <td className="py-2" style={{ color: '#ABA295' }}>{run.duration}</td>
                   <td className="py-2">
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold" style={{ background: run.status === 'success' ? 'rgba(23,126,137,0.15)' : run.status === 'running' ? 'rgba(59,130,246,0.15)' : 'rgba(252,129,74,0.15)', color: run.status === 'success' ? '#34BAC4' : run.status === 'running' ? '#6F72E8' : '#FC814A', border: run.status === 'success' ? '1px solid rgba(23,126,137,0.25)' : run.status === 'running' ? '1px solid rgba(59,130,246,0.25)' : '1px solid rgba(252,129,74,0.25)' }}>
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold" style={{ background: run.status === 'success' ? 'rgba(23,126,137,0.15)' : run.status === 'running' ? 'rgba(59,130,246,0.15)' : 'rgba(252,129,74,0.15)', color: run.status === 'success' ? '#177E89' : run.status === 'running' ? '#3b82f6' : '#FC814A', border: run.status === 'success' ? '1px solid rgba(23,126,137,0.25)' : run.status === 'running' ? '1px solid rgba(59,130,246,0.25)' : '1px solid rgba(252,129,74,0.25)' }}>
                       {run.status === 'success' && <CheckCircle size={9} />}
                       {run.status === 'running' && <Sparkles size={9} />}
                       {run.status === 'failed' && <XCircle size={9} />}
                       {run.status.toUpperCase()}
                     </span>
                   </td>
-                  <td className="py-2" style={{ color: '#9AA4B8' }}>{run.steps}</td>
+                  <td className="py-2" style={{ color: '#ABA295' }}>{run.steps}</td>
                   <td className="py-2">
-                    <span className="text-[10px] px-1.5 py-0.5 rounded font-medium" style={{ background: 'rgba(255,255,255,0.06)', color: '#9AA4B8', border: '1px solid rgba(255,255,255,0.08)' }}>{run.trigger}</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded font-medium" style={{ background: 'rgba(255,255,255,0.06)', color: '#ABA295', border: '1px solid rgba(255,255,255,0.08)' }}>{run.trigger}</span>
                   </td>
                 </tr>
               ))}
@@ -265,24 +269,24 @@ export default function AgentHarnesses() {
       {/* Builder Modal */}
       <AnimatePresence>
         {showBuilder && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }} onClick={() => setShowBuilder(false)}>
-            <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} transition={{ duration: 0.2 }} className="card-dark w-full max-w-xl p-5" style={{ background: '#171D2E' }} onClick={(e) => e.stopPropagation()}>
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }} onClick={() => setShowBuilder(false)}>
+            <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} transition={{ duration: 0.2 }} className="card-dark w-full max-w-xl p-5" style={{ background: '#1A1714' }} onClick={(e) => e.stopPropagation()}>
               <h3 className="text-base font-bold text-white mb-3">Create New Harness</h3>
               <div className="space-y-2.5">
                 <div>
-                  <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#9AA4B8' }}>Harness Name</label>
+                  <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#ABA295' }}>Harness Name</label>
                   <input value={newHarness.name} onChange={(e) => setNewHarness({ ...newHarness, name: e.target.value })} placeholder="e.g., Auto-Response Pipeline" className="input-dark" />
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#9AA4B8' }}>Description</label>
+                  <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#ABA295' }}>Description</label>
                   <textarea value={newHarness.description} onChange={(e) => setNewHarness({ ...newHarness, description: e.target.value })} placeholder="What does this harness orchestrate?" rows={2} className="textarea-dark" />
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#9AA4B8' }}>Trigger Event</label>
+                  <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#ABA295' }}>Trigger Event</label>
                   <input value={newHarness.trigger} onChange={(e) => setNewHarness({ ...newHarness, trigger: e.target.value })} placeholder="e.g., support.ticket.created" className="input-dark" />
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#9AA4B8' }}>Workflow Steps</label>
+                  <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#ABA295' }}>Workflow Steps</label>
                   <div className="flex items-center gap-2 mb-2">
                     <input value={newStepName} onChange={(e) => setNewStepName(e.target.value)} placeholder="Step name..." className="input-dark flex-1" />
                     <select value={newStepType} onChange={(e) => setNewStepType(e.target.value)} className="select-dark w-28"><option value="agent">Agent</option><option value="decision">Decision</option><option value="action">Action</option><option value="human">Human</option><option value="delay">Delay</option></select>
@@ -293,11 +297,11 @@ export default function AgentHarnesses() {
                       const config = stepConfig[step.type] || stepConfig.agent
                       const StepIcon = config.icon
                       return (
-                        <div key={idx} className="flex items-center gap-2 p-2 rounded-md" style={{ background: '#0E1322', border: '1px solid #374159' }}>
-                          <span className="text-[10px] font-medium w-5" style={{ color: '#9AA4B8' }}>{idx + 1}</span>
+                        <div key={idx} className="flex items-center gap-2 p-2 rounded-md" style={{ background: '#161311', border: '1px solid #3A342E' }}>
+                          <span className="text-[10px] font-medium w-5" style={{ color: '#ABA295' }}>{idx + 1}</span>
                           <div className="p-1 rounded" style={{ background: config.bg, color: config.color }}><StepIcon size={12} /></div>
                           <span className="text-xs text-white flex-1">{step.name}</span>
-                          <span className="text-[10px]" style={{ color: '#9AA4B8' }}>{step.type}</span>
+                          <span className="text-[10px]" style={{ color: '#ABA295' }}>{step.type}</span>
                           <button onClick={() => removeStep(idx)} className="text-slate-400 hover:text-orange-400 transition-colors"><Trash2 size={12} /></button>
                         </div>
                       )

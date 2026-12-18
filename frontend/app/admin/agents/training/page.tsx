@@ -54,9 +54,9 @@ const feedbackItems = [
 
 function getAgentColor(type: string) {
   switch (type) {
-    case 'support': return 'text-blue-400 bg-blue-500/100/10 border-blue-500/20'
-    case 'social': return 'text-violet-400 bg-violet-500/100/10 border-violet-500/20'
-    case 'leads': return 'text-amber-400 bg-amber-500/100/10 border-amber-500/20'
+    case 'support': return 'text-blue-400 bg-blue-500/10 border-blue-500/20'
+    case 'social': return 'text-violet-400 bg-violet-500/10 border-violet-500/20'
+    case 'leads': return 'text-amber-400 bg-amber-500/10 border-amber-500/20'
     default: return 'text-slate-400 bg-slate-500/10 border-slate-500/20'
   }
 }
@@ -81,7 +81,11 @@ export default function AgentTraining() {
   const removeExample = (id: number) => setExamples(examples.filter(e => e.id !== id))
 
   return (
-    <div className="p-4 md:p-8 space-y-4">
+    <div className="px-4 py-5 md:p-6 space-y-4">
+      <div className="mb-2">
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-50">Agent Training</h1>
+        <p className="text-sm text-slate-400 mt-0.5">Teach agents with examples, feedback loops and fine-tuning</p>
+      </div>
       {/* Agent Selector */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {agents.map((agent) => (
@@ -103,8 +107,8 @@ export default function AgentTraining() {
               <span className="status-dot status-dot-online" />
             </div>
             <h3 className="text-sm font-semibold text-white">{agent.name}</h3>
-            <p className="text-[11px] mt-0.5" style={{ color: '#9AA4B8' }}>{agent.model} - temp {agent.temperature}</p>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-[11px]" style={{ color: '#9AA4B8' }}>
+            <p className="text-[11px] mt-0.5" style={{ color: '#ABA295' }}>{agent.model} - temp {agent.temperature}</p>
+            <div className="flex items-center gap-3 mt-2 text-[11px]" style={{ color: '#ABA295' }}>
               <span>{agent.trainingExamples} examples</span>
               <span>{agent.accuracy}% accuracy</span>
             </div>
@@ -115,10 +119,10 @@ export default function AgentTraining() {
       {/* Stats Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
-          { label: 'Training Examples', value: selectedAgent.trainingExamples, icon: BookOpen, color: '#FFC857' },
+          { label: 'Training Examples', value: selectedAgent.trainingExamples, icon: BookOpen, color: '#fbbf24' },
           { label: 'Accuracy Rate', value: `${selectedAgent.accuracy}%`, icon: TrendingUp, color: '#34d399' },
-          { label: 'Last Trained', value: selectedAgent.lastTrained, icon: Clock, color: '#6F72E8' },
-          { label: 'Active Guardrails', value: selectedAgent.guardrailsActive, icon: Shield, color: '#A7ACF7' },
+          { label: 'Last Trained', value: selectedAgent.lastTrained, icon: Clock, color: '#3b82f6' },
+          { label: 'Active Guardrails', value: selectedAgent.guardrailsActive, icon: Shield, color: '#8b5cf6' },
         ].map((stat, i) => (
           <motion.div
             key={stat.label}
@@ -128,7 +132,7 @@ export default function AgentTraining() {
             className="metric-card"
           >
             <div className="flex items-center justify-between mb-1">
-              <span className="text-[11px] font-medium" style={{ color: '#9AA4B8' }}>{stat.label}</span>
+              <span className="text-[11px] font-medium" style={{ color: '#ABA295' }}>{stat.label}</span>
               <stat.icon size={16} style={{ color: stat.color }} />
             </div>
             <div className="text-xl font-bold text-white">{stat.value}</div>
@@ -138,7 +142,7 @@ export default function AgentTraining() {
 
       {/* Training Methods */}
       <div className="card-dark">
-        <div className="flex items-center gap-1 p-3" style={{ borderBottom: '1px solid #171D2E' }}>
+        <div className="flex items-center gap-1 p-3" style={{ borderBottom: '1px solid #2F2A25' }}>
           {(['examples', 'feedback', 'fine-tune'] as const).map((tab) => (
             <button
               key={tab}
@@ -156,13 +160,13 @@ export default function AgentTraining() {
           <AnimatePresence mode="wait">
             {activeTab === 'examples' && (
               <motion.div key="examples" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className="space-y-3">
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#9AA4B8' }}>User Question</label>
+                    <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#ABA295' }}>User Question</label>
                     <input value={newQ} onChange={(e) => setNewQ(e.target.value)} placeholder="Enter a typical user question..." className="input-dark" />
                   </div>
                   <div>
-                    <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#9AA4B8' }}>Ideal Answer</label>
+                    <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#ABA295' }}>Ideal Answer</label>
                     <input value={newA} onChange={(e) => setNewA(e.target.value)} placeholder="Enter the ideal agent response..." className="input-dark" />
                   </div>
                 </div>
@@ -170,10 +174,10 @@ export default function AgentTraining() {
 
                 <div className="space-y-2 max-h-60 overflow-y-auto">
                   {examples.filter(e => e.agent === selectedAgent.type || selectedAgent.type === 'all').map((ex) => (
-                    <div key={ex.id} className="flex items-start gap-2 p-2.5 rounded-md" style={{ background: '#0E1322', border: '1px solid #374159' }}>
+                    <div key={ex.id} className="flex items-start gap-2 p-2.5 rounded-md" style={{ background: '#161311', border: '1px solid #3A342E' }}>
                       <div className="flex-1 min-w-0">
                         <p className="text-xs text-white font-medium truncate">Q: {ex.question}</p>
-                        <p className="text-xs mt-0.5" style={{ color: '#9AA4B8' }}>A: {ex.answer}</p>
+                        <p className="text-xs mt-0.5" style={{ color: '#ABA295' }}>A: {ex.answer}</p>
                       </div>
                       <button onClick={() => removeExample(ex.id)} className="text-slate-400 hover:text-orange-400 transition-colors"><Trash2 size={13} /></button>
                     </div>
@@ -185,20 +189,20 @@ export default function AgentTraining() {
             {activeTab === 'feedback' && (
               <motion.div key="feedback" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className="space-y-2">
                 {feedbackItems.map((item) => (
-                  <div key={item.id} className="p-3 rounded-md" style={{ background: '#0E1322', border: '1px solid #374159' }}>
+                  <div key={item.id} className="p-3 rounded-md" style={{ background: '#161311', border: '1px solid #3A342E' }}>
                     <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-[11px] font-medium" style={{ color: '#9AA4B8' }}>{item.agent}</span>
+                      <span className="text-[11px] font-medium" style={{ color: '#ABA295' }}>{item.agent}</span>
                       <div className="flex items-center gap-2">
                         <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${item.status === 'applied' ? 'badge-teal' : 'badge-golden'}`}>
                           {item.status === 'applied' ? 'Applied' : 'Pending'}
                         </span>
-                        <span className="text-[10px]" style={{ color: '#9AA4B8' }}>{item.confidence}% confidence</span>
+                        <span className="text-[10px]" style={{ color: '#ABA295' }}>{item.confidence}% confidence</span>
                       </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <p className="text-[10px] font-semibold mb-0.5" style={{ color: '#FC814A' }}>Agent Response</p>
-                        <p className="text-xs" style={{ color: '#9AA4B8' }}>{item.response}</p>
+                        <p className="text-[10px] font-semibold mb-0.5" style={{ color: '#fb923c' }}>Agent Response</p>
+                        <p className="text-xs" style={{ color: '#ABA295' }}>{item.response}</p>
                       </div>
                       <div>
                         <p className="text-[10px] font-semibold mb-0.5" style={{ color: '#34d399' }}>Human Correction</p>
@@ -214,27 +218,27 @@ export default function AgentTraining() {
               <motion.div key="fine-tune" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className="space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#9AA4B8' }}>Model</label>
+                    <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#ABA295' }}>Model</label>
                     <select className="input-dark"><option>gpt-4o</option><option>claude-sonnet</option><option>gpt-4o-mini</option></select>
                   </div>
                   <div>
-                    <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#9AA4B8' }}>Temperature: {temp}</label>
-                    <input type="range" min="0" max="2" step="0.1" value={temp} onChange={(e) => setTemp(parseFloat(e.target.value))} className="w-full" style={{ accentColor: '#34BAC4' }} />
+                    <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#ABA295' }}>Temperature: {temp}</label>
+                    <input type="range" min="0" max="2" step="0.1" value={temp} onChange={(e) => setTemp(parseFloat(e.target.value))} className="w-full" style={{ accentColor: '#3FB0BB' }} />
                   </div>
                   <div>
-                    <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#9AA4B8' }}>Max Tokens: {maxTokens}</label>
-                    <input type="range" min="512" max="8192" step="256" value={maxTokens} onChange={(e) => setMaxTokens(parseInt(e.target.value))} className="w-full" style={{ accentColor: '#34BAC4' }} />
+                    <label className="text-[11px] font-semibold mb-1 block" style={{ color: '#ABA295' }}>Max Tokens: {maxTokens}</label>
+                    <input type="range" min="512" max="8192" step="256" value={maxTokens} onChange={(e) => setMaxTokens(parseInt(e.target.value))} className="w-full" style={{ accentColor: '#3FB0BB' }} />
                   </div>
                 </div>
-                <div className="p-3 rounded-md" style={{ background: '#0E1322', border: '1px solid #374159' }}>
+                <div className="p-3 rounded-md" style={{ background: '#161311', border: '1px solid #3A342E' }}>
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs text-white font-medium">Training Dataset</span>
-                    <span className="text-[11px]" style={{ color: '#9AA4B8' }}>{selectedAgent.trainingExamples} examples</span>
+                    <span className="text-[11px]" style={{ color: '#ABA295' }}>{selectedAgent.trainingExamples} examples</span>
                   </div>
                   <div className="w-full rounded-full h-1.5 mb-2" style={{ background: 'rgba(255,255,255,0.06)' }}>
                     <div className="h-1.5 rounded-full" style={{ width: '72%', background: '#177E89' }} />
                   </div>
-                  <p className="text-[11px]" style={{ color: '#9AA4B8' }}>Dataset size is optimal for fine-tuning (recommended: 50-200 examples)</p>
+                  <p className="text-[11px]" style={{ color: '#ABA295' }}>Dataset size is optimal for fine-tuning (recommended: 50-200 examples)</p>
                 </div>
                 <button className="btn-primary text-xs"><Zap size={12} /> Run Fine-tuning Job</button>
               </motion.div>
@@ -244,22 +248,22 @@ export default function AgentTraining() {
       </div>
 
       {/* Bottom Row: Chart + Timeline */}
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Accuracy Chart */}
         <div className="card-dark p-4">
           <h3 className="section-header"><BarChart3 size={14} /> Model Accuracy Trend</h3>
           <ResponsiveContainer width="100%" height={200}>
             <AreaChart data={accuracyData}>
               <defs>
-                <linearGradient id="sup" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#34BAC4" stopOpacity={0.3} /><stop offset="95%" stopColor="#34BAC4" stopOpacity={0} /></linearGradient>
+                <linearGradient id="sup" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#177E89" stopOpacity={0.3} /><stop offset="95%" stopColor="#177E89" stopOpacity={0} /></linearGradient>
                 <linearGradient id="soc" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#FFC857" stopOpacity={0.3} /><stop offset="95%" stopColor="#FFC857" stopOpacity={0} /></linearGradient>
                 <linearGradient id="ld" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#FC814A" stopOpacity={0.3} /><stop offset="95%" stopColor="#FC814A" stopOpacity={0} /></linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#252D42" />
-              <XAxis dataKey="day" stroke="#7C88A0" fontSize={11} />
-              <YAxis domain={[70, 100]} stroke="#7C88A0" fontSize={11} />
-              <Tooltip contentStyle={{ background: '#171D2E', border: '1px solid #374159', borderRadius: 6, fontSize: 12, color: '#fff' }} itemStyle={{ fontSize: 12 }} />
-              <Area type="monotone" dataKey="support" stroke="#34BAC4" fill="url(#sup)" strokeWidth={2} name="Support" />
+              <CartesianGrid strokeDasharray="3 3" stroke="rgba(69,33,3,0.5)" />
+              <XAxis dataKey="day" stroke="#8C8478" fontSize={11} />
+              <YAxis domain={[70, 100]} stroke="#8C8478" fontSize={11} />
+              <Tooltip contentStyle={{ background: '#1A1714', border: '1px solid #3A342E', borderRadius: 6, fontSize: 12, color: '#fff' }} itemStyle={{ fontSize: 12 }} />
+              <Area type="monotone" dataKey="support" stroke="#3FB0BB" fill="url(#sup)" strokeWidth={2} name="Support" />
               <Area type="monotone" dataKey="social" stroke="#FFC857" fill="url(#soc)" strokeWidth={2} name="Social" />
               <Area type="monotone" dataKey="leads" stroke="#FC814A" fill="url(#ld)" strokeWidth={2} name="Leads" />
             </AreaChart>
@@ -272,14 +276,14 @@ export default function AgentTraining() {
           <div className="space-y-2 max-h-56 overflow-y-auto">
             {trainingSessions.map((session) => (
               <div key={session.id} className="flex items-start gap-2.5">
-                <div className="mt-1 w-1.5 h-1.5 rounded-full shrink-0" style={{ background: session.status === 'completed' ? '#34BAC4' : '#FFC857', boxShadow: session.status === 'completed' ? '0 0 5px rgba(23,126,137,0.5)' : '0 0 5px rgba(255,200,87,0.4)' }} />
+                <div className="mt-1 w-1.5 h-1.5 rounded-full shrink-0" style={{ background: session.status === 'completed' ? '#177E89' : '#FFC857', boxShadow: session.status === 'completed' ? '0 0 5px rgba(23,126,137,0.5)' : '0 0 5px rgba(255,200,87,0.4)' }} />
                 <div className="flex-1">
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-white font-medium">{session.type}</span>
-                    <span className="text-[10px]" style={{ color: '#9AA4B8' }}>{session.time}</span>
+                    <span className="text-[10px]" style={{ color: '#ABA295' }}>{session.time}</span>
                   </div>
-                  <p className="text-[11px] mt-0.5" style={{ color: '#9AA4B8' }}>{session.description}</p>
-                  <p className="text-[10px] mt-0.5" style={{ color: '#9AA4B8' }}>{session.agent}</p>
+                  <p className="text-[11px] mt-0.5" style={{ color: '#ABA295' }}>{session.description}</p>
+                  <p className="text-[10px] mt-0.5" style={{ color: '#ABA295' }}>{session.agent}</p>
                 </div>
               </div>
             ))}

@@ -47,9 +47,9 @@ const itemFade = {
 
 /* --- KPI Cards --- */
 const kpiCards = [
-  { label: 'Agents Online', value: '12/15', icon: Zap, iconColor: '#34BAC4', iconBg: 'rgba(23,126,137,0.12)', trend: '+8%', trendUp: true, sparkline: sparklineData.activeAgents, nav: '/settings' },
-  { label: 'Live Conversations', value: '47', icon: MessageCircle, iconColor: '#1E9DA8', iconBg: 'rgba(52,186,196,0.12)', trend: '+23%', trendUp: true, sparkline: sparklineData.conversations, nav: '/support' },
-  { label: 'Avg Response', value: '1m 42s', icon: Clock, iconColor: '#34BAC4', iconBg: 'rgba(52,211,153,0.12)', trend: '-18%', trendUp: true, sparkline: sparklineData.responseTime, nav: '/support' },
+  { label: 'Agents Online', value: '12/15', icon: Zap, iconColor: '#3FB0BB', iconBg: 'rgba(23,126,137,0.12)', trend: '+8%', trendUp: true, sparkline: sparklineData.activeAgents, nav: '/settings' },
+  { label: 'Live Conversations', value: '47', icon: MessageCircle, iconColor: '#0ea5e9', iconBg: 'rgba(14,165,233,0.14)', trend: '+23%', trendUp: true, sparkline: sparklineData.conversations, nav: '/support' },
+  { label: 'Avg Response', value: '1m 42s', icon: Clock, iconColor: '#3FB0BB', iconBg: 'rgba(63,176,187,0.15)', trend: '-18%', trendUp: true, sparkline: sparklineData.responseTime, nav: '/support' },
   { label: 'CSAT Score', value: '94.2%', icon: ThumbsUp, iconColor: '#FFC857', iconBg: 'rgba(255,200,87,0.12)', trend: '+2.1%', trendUp: true, sparkline: sparklineData.satisfaction, nav: '/support' },
 ];
 
@@ -68,9 +68,9 @@ interface AgentGroup {
 }
 
 const agentGroups: AgentGroup[] = [
-  { type: 'support', label: 'Support Agents', icon: Headphones, iconColor: '#34BAC4', total: 6, active: 4, warning: 1, error: 1, avatarIndices: [1, 2, 3, 4], sparkline: agentGroupSparklines.support },
-  { type: 'social', label: 'Social Agents', icon: Share2, iconColor: '#1E9DA8', total: 4, active: 3, warning: 1, error: 0, avatarIndices: [5, 3, 1, 6], sparkline: agentGroupSparklines.social },
-  { type: 'leadgen', label: 'Lead Gen Agents', icon: Target, iconColor: '#34BAC4', total: 5, active: 4, warning: 1, error: 0, avatarIndices: [2, 4, 6, 5], sparkline: agentGroupSparklines.leadgen },
+  { type: 'support', label: 'Support Agents', icon: Headphones, iconColor: '#3FB0BB', total: 6, active: 4, warning: 1, error: 1, avatarIndices: [1, 2, 3, 4], sparkline: agentGroupSparklines.support },
+  { type: 'social', label: 'Social Agents', icon: Share2, iconColor: '#0ea5e9', total: 4, active: 3, warning: 1, error: 0, avatarIndices: [5, 3, 1, 6], sparkline: agentGroupSparklines.social },
+  { type: 'leadgen', label: 'Lead Gen Agents', icon: Target, iconColor: '#3FB0BB', total: 5, active: 4, warning: 1, error: 0, avatarIndices: [2, 4, 6, 5], sparkline: agentGroupSparklines.leadgen },
 ];
 
 /* --- Quick Actions --- */
@@ -88,16 +88,16 @@ const healthServices = [
   { name: 'API Gateway', status: 'Online', icon: Server, color: '#34d399' },
   { name: 'Message Queue', status: 'Online', icon: Layers, color: '#34d399' },
   { name: 'LLM Provider', status: 'Online', icon: Brain, color: '#34d399' },
-  { name: 'Database', status: 'Degraded', icon: Database, color: '#FFC857' },
+  { name: 'Database', status: 'Degraded', icon: Database, color: '#fbbf24' },
   { name: 'WebSocket', status: 'Online', icon: Radio, color: '#34d399' },
   { name: 'Search Index', status: 'Online', icon: Search, color: '#34d399' },
 ];
 
 const resources = [
   { label: 'CPU', value: 42, color: '#34d399' },
-  { label: 'Memory', value: 67, color: '#FFC857' },
+  { label: 'Memory', value: 67, color: '#fbbf24' },
   { label: 'Disk', value: 23, color: '#34d399' },
-  { label: 'Network', value: 78, color: '#FFC857' },
+  { label: 'Network', value: 78, color: '#fbbf24' },
 ];
 
 /* --- Activity Feed Filter --- */
@@ -105,14 +105,14 @@ type ActivityFilter = 'all' | 'support' | 'social' | 'leadgen';
 
 const agentTypeColors: Record<AgentType, string> = {
   support: 'rgba(23,126,137,0.12)',
-  social: 'rgba(52,186,196,0.12)',
-  leadgen: 'rgba(52,211,153,0.12)',
+  social: 'rgba(14,165,233,0.14)',
+  leadgen: 'rgba(63,176,187,0.15)',
 };
 
 const agentTypeIconColors: Record<AgentType, string> = {
-  support: '#34BAC4',
-  social: '#1E9DA8',
-  leadgen: '#34BAC4',
+  support: '#177E89',
+  social: '#0ea5e9',
+  leadgen: '#177E89',
 };
 
 export default function Overview() {
@@ -163,13 +163,13 @@ export default function Overview() {
 
   const services = healthServices.map(svc => {
     if (svc.name === 'API Gateway') {
-      return isLive ? svc : { ...svc, status: 'Offline', color: '#FB7185' };
+      return isLive ? svc : { ...svc, status: 'Offline', color: '#f87171' };
     }
     if (svc.name === 'LLM Provider') {
-      if (!isLive) return { ...svc, status: 'Unknown', color: '#9AA4B8' };
+      if (!isLive) return { ...svc, status: 'Unknown', color: '#ABA295' };
       return overview.runtime.mode === 'live'
         ? { ...svc, status: 'Claude', color: '#34d399' }
-        : { ...svc, status: 'Not configured', color: '#FFC857' };
+        : { ...svc, status: 'Not configured', color: '#fbbf24' };
     }
     return svc;
   });
@@ -179,7 +179,8 @@ export default function Overview() {
     : recentActivity.filter(a => a.agentType === activityFilter);
 
   return (
-    <div className="p-4 md:p-8">
+    <div className="px-4 py-5 md:p-8">
+      <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-50 mb-1">Agent Overview</h1>
       {/* Subtitle */}
       <div className="flex flex-wrap items-center gap-3 mb-6">
         <p className="text-sm text-slate-500">Real-time overview of your agent fleet</p>
@@ -194,13 +195,13 @@ export default function Overview() {
         variants={cardStagger}
         initial="hidden"
         animate="show"
-        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6"
+        className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 mb-6"
       >
         {cards.map((kpi, i) => (
           <motion.div
             key={kpi.label}
             variants={cardFadeUp}
-            className="bg-slate-900/60 rounded-xl shadow-card p-5 cursor-pointer hover:shadow-card-hover hover:-translate-y-0.5 transition-all duration-200"
+            className="bg-surface border border-line rounded-xl shadow-card p-4 sm:p-5 cursor-pointer hover:border-line-strong hover:-translate-y-0.5 transition-all duration-200"
           >
             <div className="flex items-start justify-between mb-3">
               <div
@@ -220,8 +221,8 @@ export default function Overview() {
                 </span>
               </div>
             </div>
-            <div className="text-[32px] font-bold text-slate-100 leading-tight tracking-tight">{kpi.value}</div>
-            <div className="text-xs font-medium text-slate-500 uppercase tracking-wider mt-0.5">{kpi.label}</div>
+            <div className="text-2xl sm:text-[32px] font-bold text-slate-50 leading-tight tracking-tight tabular-nums">{kpi.value}</div>
+            <div className="text-[11px] sm:text-xs font-medium text-slate-400 uppercase tracking-wider mt-0.5">{kpi.label}</div>
             <div className="mt-3 h-10">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={kpi.sparkline.map((v, i) => ({ v, i }))}>
@@ -248,16 +249,16 @@ export default function Overview() {
       </motion.div>
 
       {/* --- Two Column Layout --- */}
-      <div className="flex flex-col xl:flex-row gap-6">
+      <div className="flex flex-col xl:flex-row gap-4 sm:gap-6">
         {/* LEFT COLUMN (65%) */}
-        <div className="xl:w-[65%] space-y-6">
+        <div className="xl:w-[65%] min-w-0 space-y-4 sm:space-y-6">
 
           {/* Agent Fleet Status */}
           <motion.div
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.2, duration: 0.4, ease: [0.25, 0.1, 0.25, 1] as [number, number, number, number] }}
-            className="bg-slate-900/60 rounded-xl shadow-card p-5"
+            className="bg-surface border border-line rounded-xl shadow-card p-5"
           >
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
@@ -298,12 +299,12 @@ export default function Overview() {
                           key={ai}
                           src={`/avatar-${ai}\.svg`}
                           alt=""
-                          className="w-7 h-7 rounded-full border-2 border-white object-cover"
+                          className="w-7 h-7 rounded-full border-2 border-slate-900 object-cover"
                         />
                       ))}
                     </div>
                     {group.total > group.avatarIndices.length && (
-                      <div className="w-7 h-7 rounded-full bg-slate-800/50 border-2 border-white flex items-center justify-center text-[10px] font-semibold text-slate-500 ml-[-4px]">
+                      <div className="w-7 h-7 rounded-full bg-slate-800/50 border-2 border-slate-900 flex items-center justify-center text-[10px] font-semibold text-slate-500 ml-[-4px]">
                         +{group.total - group.avatarIndices.length}
                       </div>
                     )}
@@ -367,7 +368,7 @@ export default function Overview() {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.35, duration: 0.4, ease: [0.25, 0.1, 0.25, 1] as [number, number, number, number] }}
-            className="bg-slate-900/60 rounded-xl shadow-card p-5"
+            className="bg-surface border border-line rounded-xl shadow-card p-5"
           >
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-base font-semibold text-white">Performance Trends</h2>
@@ -378,20 +379,20 @@ export default function Overview() {
                 </button>
               </div>
             </div>
-            <div className="h-80">
+            <div className="h-64 sm:h-80">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={performanceData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#171D2E" vertical={false} />
-                  <XAxis dataKey="day" tick={{ fontSize: 12, fill: '#9AA4B8' }} axisLine={false} tickLine={false} />
-                  <YAxis yAxisId="left" tick={{ fontSize: 12, fill: '#9AA4B8' }} axisLine={false} tickLine={false} />
-                  <YAxis yAxisId="right" orientation="right" domain={[0, 300]} tick={{ fontSize: 12, fill: '#9AA4B8' }} axisLine={false} tickLine={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#2F2A25" vertical={false} />
+                  <XAxis dataKey="day" tick={{ fontSize: 12, fill: '#ABA295' }} axisLine={false} tickLine={false} />
+                  <YAxis yAxisId="left" tick={{ fontSize: 12, fill: '#ABA295' }} axisLine={false} tickLine={false} />
+                  <YAxis yAxisId="right" orientation="right" domain={[0, 300]} tick={{ fontSize: 12, fill: '#ABA295' }} axisLine={false} tickLine={false} />
                   <Tooltip
-                    contentStyle={{ background: '#171D2E', borderRadius: 8, border: '1px solid #374159', boxShadow: '0 4px 12px rgba(0,0,0,0.08)', fontSize: 12 }}
-                    labelStyle={{ color: '#9AA4B8', fontSize: 12 }}
+                    contentStyle={{ background: '#221E1A', borderRadius: 8, border: '1px solid #3A342E', boxShadow: '0 4px 12px rgba(0,0,0,0.08)', fontSize: 12 }}
+                    labelStyle={{ color: '#ABA295', fontSize: 12 }}
                   />
-                  <Line yAxisId="left" type="monotone" dataKey="conversations" name="Conversations" stroke="#34BAC4" strokeWidth={2} dot={false} animationDuration={800} />
-                  <Line yAxisId="left" type="monotone" dataKey="resolved" name="Resolved" stroke="#1E9DA8" strokeWidth={2} dot={false} animationDuration={800} />
-                  <Line yAxisId="right" type="monotone" dataKey="responseTime" name="Response Time (s)" stroke="#34BAC4" strokeWidth={2} strokeDasharray="6 4" dot={false} animationDuration={800} />
+                  <Line yAxisId="left" type="monotone" dataKey="conversations" name="Conversations" stroke="#3FB0BB" strokeWidth={2} dot={false} animationDuration={800} />
+                  <Line yAxisId="left" type="monotone" dataKey="resolved" name="Resolved" stroke="#0ea5e9" strokeWidth={2} dot={false} animationDuration={800} />
+                  <Line yAxisId="right" type="monotone" dataKey="responseTime" name="Response Time (s)" stroke="#3FB0BB" strokeWidth={2} strokeDasharray="6 4" dot={false} animationDuration={800} />
                   <Line yAxisId="left" type="monotone" dataKey="escalationRate" name="Escalation %" stroke="#FFC857" strokeWidth={2} strokeDasharray="3 3" dot={false} animationDuration={800} />
                 </LineChart>
               </ResponsiveContainer>
@@ -400,9 +401,9 @@ export default function Overview() {
             <div className="flex flex-wrap gap-4 mt-3">
               {[
                 { label: 'Conversations', color: '#34d399', style: 'solid' },
-                { label: 'Resolved', color: '#34BAC4', style: 'solid' },
+                { label: 'Resolved', color: '#38bdf8', style: 'solid' },
                 { label: 'Response Time', color: '#34d399', style: 'dashed' },
-                { label: 'Escalation Rate', color: '#FFC857', style: 'dotted' },
+                { label: 'Escalation Rate', color: '#fbbf24', style: 'dotted' },
               ].map(item => (
                 <div key={item.label} className="flex items-center gap-1.5 text-xs text-slate-500">
                   <span className="w-3 h-0.5 rounded" style={{ backgroundColor: item.color, borderTop: item.style !== 'solid' ? `2px ${item.style} ${item.color}` : undefined, background: item.style !== 'solid' ? 'transparent' : item.color }} />
@@ -420,20 +421,20 @@ export default function Overview() {
             className="space-y-4"
           >
             {([
-              { type: 'support', label: 'Support Agent Breakdown', icon: Headphones, iconColor: '#34BAC4', data: hourlyBreakdown.support, metrics: { h1: 'Handled: 84', h2: 'Success Rate: 91%', h3: 'Avg Time: 3.2m' }, actions: ['Resolved billing inquiry - 2m ago', 'Escalated technical issue to L2 - 5m ago', 'Closed duplicate ticket - 8m ago'] },
-              { type: 'social', label: 'Social Media Agent Breakdown', icon: Share2, iconColor: '#1E9DA8', data: hourlyBreakdown.social, metrics: { h1: 'Posts: 95', h2: 'Engagement: 6.8%', h3: 'Reach: 12.4K' }, actions: ['Published LinkedIn article - 1m ago', 'Replied to Twitter mention - 4m ago', 'Scheduled Instagram post - 12m ago'] },
-              { type: 'leadgen', label: 'Lead Gen Agent Breakdown', icon: Target, iconColor: '#34BAC4', data: hourlyBreakdown.leadgen, metrics: { h1: 'Scanned: 378', h2: 'Qualified: 47', h3: 'Conversion: 12.4%' }, actions: ['New lead from Reddit r/SaaS - 30s ago', 'Qualified prospect on IndieHackers - 3m ago', 'Outreach sent to ProductHunt user - 7m ago'] },
+              { type: 'support', label: 'Support Agent Breakdown', icon: Headphones, iconColor: '#3FB0BB', data: hourlyBreakdown.support, metrics: { h1: 'Handled: 84', h2: 'Success Rate: 91%', h3: 'Avg Time: 3.2m' }, actions: ['Resolved billing inquiry - 2m ago', 'Escalated technical issue to L2 - 5m ago', 'Closed duplicate ticket - 8m ago'] },
+              { type: 'social', label: 'Social Media Agent Breakdown', icon: Share2, iconColor: '#0ea5e9', data: hourlyBreakdown.social, metrics: { h1: 'Posts: 95', h2: 'Engagement: 6.8%', h3: 'Reach: 12.4K' }, actions: ['Published LinkedIn article - 1m ago', 'Replied to Twitter mention - 4m ago', 'Scheduled Instagram post - 12m ago'] },
+              { type: 'leadgen', label: 'Lead Gen Agent Breakdown', icon: Target, iconColor: '#3FB0BB', data: hourlyBreakdown.leadgen, metrics: { h1: 'Scanned: 378', h2: 'Qualified: 47', h3: 'Conversion: 12.4%' }, actions: ['New lead from Reddit r/SaaS - 30s ago', 'Qualified prospect on IndieHackers - 3m ago', 'Outreach sent to ProductHunt user - 7m ago'] },
             ] as const).map((section) => {
               const isExpanded = expandedBreakdown === section.type;
               return (
                 <motion.div
                   key={section.type}
                   variants={cardFadeUp}
-                  className="bg-slate-900/60 rounded-xl shadow-card overflow-hidden"
+                  className="bg-surface border border-line rounded-xl shadow-card overflow-hidden"
                 >
                   <button
                     onClick={() => setExpandedBreakdown(isExpanded ? null : section.type)}
-                    className="w-full flex items-center justify-between p-5 hover:bg-slate-800/50/50 transition-colors"
+                    className="w-full flex items-center justify-between p-5 hover:bg-white/[0.03] transition-colors"
                   >
                     <div className="flex items-center gap-2">
                       <section.icon size={20} style={{ color: section.iconColor }} />
@@ -452,15 +453,15 @@ export default function Overview() {
                       animate={{ height: 'auto', opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }}
                       transition={{ duration: 0.25, ease: 'easeInOut' }}
-                      className="px-5 pb-5 border-t border-slate-800"
+                      className="px-5 pb-5 border-t border-slate-900"
                     >
                       {/* Mini bar chart */}
                       <div className="mt-4 h-28">
                         <ResponsiveContainer width="100%" height="100%">
                           <BarChart data={section.data.map((v, i) => ({ v, h: `${i + 8}am` }))}>
-                            <XAxis dataKey="h" tick={{ fontSize: 10, fill: '#9AA4B8' }} axisLine={false} tickLine={false} interval={1} />
+                            <XAxis dataKey="h" tick={{ fontSize: 10, fill: '#ABA295' }} axisLine={false} tickLine={false} interval={1} />
                             <Tooltip
-                              contentStyle={{ borderRadius: 6, border: '1px solid #374159', fontSize: 12 }}
+                              contentStyle={{ borderRadius: 6, border: '1px solid #3A342E', fontSize: 12 }}
                               cursor={{ fill: 'transparent' }}
                             />
                             <Bar dataKey="v" fill={section.iconColor} radius={[3, 3, 0, 0]} animationDuration={500} />
@@ -468,7 +469,7 @@ export default function Overview() {
                         </ResponsiveContainer>
                       </div>
                       {/* Metrics */}
-                      <div className="flex gap-6 mt-3 mb-3">
+                      <div className="flex flex-wrap gap-x-6 gap-y-1 mt-3 mb-3">
                         {Object.values(section.metrics).map(m => (
                           <span key={m} className="text-xs font-semibold text-slate-400">{m}</span>
                         ))}
@@ -491,14 +492,14 @@ export default function Overview() {
         </div>
 
         {/* RIGHT COLUMN (35%) */}
-        <div className="xl:w-[35%] space-y-6">
+        <div className="xl:w-[35%] min-w-0 space-y-4 sm:space-y-6">
 
           {/* Activity Feed */}
           <motion.div
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.3, duration: 0.4, ease: [0.25, 0.1, 0.25, 1] as [number, number, number, number] }}
-            className="bg-slate-900/60 rounded-xl shadow-card p-5"
+            className="bg-surface border border-line rounded-xl shadow-card p-5"
           >
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
@@ -514,7 +515,7 @@ export default function Overview() {
               <select
                 value={activityFilter}
                 onChange={e => setActivityFilter(e.target.value as ActivityFilter)}
-                className="text-xs bg-slate-800/50 border border-slate-800 rounded-lg px-2 py-1 text-slate-400 outline-none focus:ring-2 focus:ring-emerald-500/20"
+                className="text-xs bg-slate-800/50 border border-slate-800 rounded-lg px-2 py-1 text-slate-400 outline-none focus:ring-2 focus:ring-pretzel-pollen/40"
               >
                 <option value="all">All</option>
                 <option value="support">Support</option>
@@ -542,7 +543,7 @@ export default function Overview() {
                 >
                   {/* Timeline dot */}
                   <div
-                    className="absolute -left-[9px] top-3 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center"
+                    className="absolute -left-[9px] top-3 w-4 h-4 rounded-full border-2 border-slate-900 flex items-center justify-center"
                     style={{ backgroundColor: agentTypeColors[act.agentType] }}
                   >
                     <div className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: agentTypeIconColors[act.agentType] }} />
@@ -558,7 +559,7 @@ export default function Overview() {
                         <span
                           className="text-[11px] font-semibold px-2 py-0.5 rounded-md"
                           style={{
-                            backgroundColor: act.badgeColor === 'emerald' ? 'rgba(52,211,153,0.12)' : act.badgeColor === 'amber' ? 'rgba(255,200,87,0.12)' : act.badgeColor === 'red' ? 'rgba(252,129,74,0.12)' : 'rgba(23,126,137,0.12)',
+                            backgroundColor: act.badgeColor === 'emerald' ? 'rgba(63,176,187,0.15)' : act.badgeColor === 'amber' ? 'rgba(255,200,87,0.12)' : act.badgeColor === 'red' ? 'rgba(252,129,74,0.12)' : 'rgba(23,126,137,0.12)',
                             color: act.badgeColor === 'emerald' ? '#065f46' : act.badgeColor === 'amber' ? '#FFC857' : act.badgeColor === 'red' ? '#FC814A' : '#5b21b6',
                           }}
                         >
@@ -577,7 +578,7 @@ export default function Overview() {
             variants={cardStagger}
             initial="hidden"
             animate="show"
-            className="bg-slate-900/60 rounded-xl shadow-card p-5"
+            className="bg-surface border border-line rounded-xl shadow-card p-5"
           >
             <h2 className="text-base font-semibold text-slate-100 mb-4">Quick Actions</h2>
             <div className="grid grid-cols-2 gap-3">
@@ -588,7 +589,7 @@ export default function Overview() {
                     hidden: { opacity: 0, scale: 0.95 },
                     show: { opacity: 1, scale: 1, transition: { type: 'spring', stiffness: 400, damping: 25 } },
                   }}
-                  whileHover={{ y: -1, backgroundColor: '#252D42' }}
+                  whileHover={{ y: -1, backgroundColor: '#2F2A25' }}
                   whileTap={{ scale: 0.97 }}
                   className="flex flex-col items-center justify-center gap-2 rounded-xl p-4 min-h-[80px] transition-all duration-150" style={{ backgroundColor: 'rgba(255,200,87,0.1)', border: '1px solid rgba(255,200,87,0.2)' }}
                 >
@@ -605,7 +606,7 @@ export default function Overview() {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.45, duration: 0.4, ease: [0.25, 0.1, 0.25, 1] as [number, number, number, number] }}
-            className="bg-slate-900/60 rounded-xl shadow-card p-5"
+            className="bg-surface border border-line rounded-xl shadow-card p-5"
           >
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-base font-semibold text-white">System Health</h2>

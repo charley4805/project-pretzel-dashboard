@@ -2,7 +2,8 @@ import React from 'react';
 
 interface KpiCardProps {
   title: string;
-  value: number;
+  /** Missing values (API down or field absent) render as an em dash instead of crashing. */
+  value: number | null | undefined;
   /** Percent change; null/undefined = no baseline, so no badge. */
   delta?: number | null;
   icon?: React.ReactNode;
@@ -34,10 +35,11 @@ export function AnalyticsKpiCard({
       ? 'bg-emerald-500/10 text-emerald-400'
       : 'bg-rose-500/10 text-rose-400';
   const arrow = isFlat ? '→' : (delta ?? 0) > 0 ? '↑' : '↓';
-  const displayValue = isDecimal ? value.toFixed(1) : value.toLocaleString();
+  const num = typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const displayValue = num === null ? '—' : isDecimal ? num.toFixed(1) : num.toLocaleString();
 
   return (
-    <div className="bg-pretzel-indigo border border-slate-800 rounded-xl p-4 shadow-sm flex flex-col justify-between h-32 hover:border-slate-700 group">
+    <div className="bg-surface border border-line rounded-xl p-3.5 sm:p-4 shadow-card flex flex-col justify-between min-h-[7.5rem] sm:h-32 hover:border-line-strong group">
       <div className="flex justify-between items-start mb-1">
         <h4 className="text-slate-400 text-xs font-medium leading-snug">{title}</h4>
         <div className="p-1.5 bg-slate-800/50 rounded-md group-hover:bg-slate-800 shrink-0 ml-2">
@@ -48,9 +50,9 @@ export function AnalyticsKpiCard({
       {loading ? (
         <div className="animate-pulse bg-slate-800 h-7 w-24 rounded mt-auto" />
       ) : (
-        <div className="flex items-end gap-2 mt-auto">
-          <span className="text-2xl font-semibold tracking-tight text-white leading-none">
-            {prefix}{displayValue}{suffix}
+        <div className="flex flex-wrap items-end gap-x-2 gap-y-1 mt-auto">
+          <span className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-50 leading-none tabular-nums">
+            {num === null ? displayValue : <>{prefix}{displayValue}{suffix}</>}
           </span>
           {hasDelta && (
             <span
