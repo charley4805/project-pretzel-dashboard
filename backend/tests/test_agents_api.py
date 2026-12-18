@@ -7,6 +7,7 @@ Agent API smoke tests (template mode — no network, no DB).
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
+from tests.conftest import make_conversation  # noqa: E402
 
 client = TestClient(app)
 assert client.post("/api/auth/login", json={"email": "admin@example.com", "password": "correct horse"}).status_code == 200
@@ -22,12 +23,14 @@ def test_static_routes_not_shadowed_by_agent_type():
 
 
 def test_conversations_match_frontend_shape():
+    make_conversation("t-shape", "How do I invite my framer to a project?")
     convs = client.get(f"{BASE}/support/conversations").json()
     required = {"id", "userName", "email", "status", "priority", "tags", "ticketNumber", "lastMessage", "messages"}
     assert convs and all(required <= c.keys() for c in convs)
 
 
 def test_support_reply_draft_and_send():
+    make_conversation("2", "Can I get a refund for last month?")
     r = client.post(f"{BASE}/support/conversations/2/reply", json={})
     assert r.status_code == 200 and r.json()["source"] == "template" and r.json()["reply"]
     before = len(client.get(f"{BASE}/support/conversations/2").json()["messages"])
@@ -59,6 +62,7 @@ def test_activity_feed_records_agent_work():
 # ── Settings ────────────────────────────────────────────────────────────────
 
 def test_critical_ticket_auto_escalates_on_send():
+    make_conversation("1", "Urgent: 500 errors are blocking our whole team.", priority="critical")
     r = client.post(f"{BASE}/support/conversations/1/reply", json={"send": True}).json()
     assert r["needsEscalation"] and r["autoEscalated"]
     conv = client.get(f"{BASE}/support/conversations/1").json()
@@ -123,6 +127,7 @@ def test_prohibited_words_are_flagged_and_hashtags_added():
 
 
 def test_settings_test_run_writes_nothing():
+    make_conversation("6", "When does my billing cycle reset?")
     before_conv = client.get(f"{BASE}/support/conversations/6").json()
     before_feed = len(client.get(f"{BASE}/activity").json())
     for kind, body in [("support", {"input": "Can I get a refund?"}),
@@ -134,4 +139,5 @@ def test_settings_test_run_writes_nothing():
     assert client.get(f"{BASE}/support/conversations/6").json() == before_conv
     assert len(client.get(f"{BASE}/activity").json()) == before_feed
     # Unsaved test config must not leak into the saved one.
-    assert client.get(f"{BASE}/settings/leadgen").json()["qualifyThreshold"] == 80
+    assert client.get(f"{BASE}/settings/leadgen").json()["qualifyThreshold"] == 70
+    assert "settings-test" not in [c["id"] for c in client.get(f"{BASE}/support/conversations").json()]

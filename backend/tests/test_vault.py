@@ -17,7 +17,16 @@ from app.main import app
 client = TestClient(app)
 assert client.post("/api/auth/login", json={"email": "admin@example.com", "password": "correct horse"}).status_code == 200
 BASE = "/api/admin/agents"
-REFUND_CONV = "2"  # "Can I get a refund for last month?..."
+REFUND_CONV = "vault-refund"
+
+
+@pytest.fixture(autouse=True)
+def refund_ticket():
+    from tests.conftest import make_conversation
+
+    make_conversation(REFUND_CONV, "Can I get a refund for last month? We barely used the project seats.")
+    yield
+    store.CONVERSATIONS.pop(REFUND_CONV, None)
 
 
 @pytest.fixture(autouse=True)

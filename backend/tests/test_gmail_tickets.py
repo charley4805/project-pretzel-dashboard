@@ -128,15 +128,15 @@ def gmail(monkeypatch, tmp_path):
     gmail_tickets.STATUS.update(configured=False, connected=False, account=None, canSend=None, lastError=None)
 
 
-def test_without_gmail_the_console_reports_samples():
+def test_without_gmail_the_console_is_empty_not_fake():
     src = client.get(f"{BASE}/source").json()
-    assert src["source"] == "sample" and src["configured"] is False
-    assert any(c.get("sample") for c in client.get(f"{BASE}/conversations").json())
+    assert src["source"] == "none" and src["configured"] is False
+    assert not any(c.get("sample") for c in client.get(f"{BASE}/conversations").json())
 
 
-def test_gmail_threads_replace_samples(gmail):
-    convs = client.get(f"{BASE}/conversations").json()
-    assert [c["id"] for c in convs] == ["gm-t1", "gm-t2"]  # newest activity first, no samples
+def test_gmail_threads_become_tickets(gmail):
+    convs = [c for c in client.get(f"{BASE}/conversations").json() if c["id"].startswith("gm-")]
+    assert [c["id"] for c in convs] == ["gm-t1", "gm-t2"]  # newest activity first
     dana, lee = convs
     assert dana["userName"] == "Dana Ruiz" and dana["email"] == "dana@builder.co"
     assert dana["status"] == "active" and dana["unread"] == 1  # customer spoke last
@@ -233,8 +233,8 @@ def test_sync_errors_are_reported_not_raised(gmail, monkeypatch):
 
     monkeypatch.setattr(gmail_tickets, "_build_service", boom)
     src = client.post(f"{BASE}/sync").json()
-    assert src["source"] == "sample" and "invalid_grant" in src["lastError"]
-    assert any(c.get("sample") for c in client.get(f"{BASE}/conversations").json())
+    assert src["source"] == "none" and "invalid_grant" in src["lastError"]
+    assert not any(c["id"].startswith("gm-") for c in client.get(f"{BASE}/conversations").json())
 
 
 def test_quote_marker_does_not_swallow_a_line_that_starts_with_on():

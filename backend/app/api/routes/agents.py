@@ -15,7 +15,8 @@ from pydantic import BaseModel, Field
 
 from pydantic import ValidationError
 
-from app.agents import gmail_tickets, orchestrator, runtime, social_ops, store, vault_state
+from app.agents import (campaigns, engagement, gmail_tickets, integrations, orchestrator, runtime, sales_ops,
+                        social_ops, store, vault_state)
 from app.agents.publisher import get_publisher
 from app.auth import require_admin
 from app.agents.config import AGENT_KINDS, EFFORTS, MODELS
@@ -224,7 +225,54 @@ async def draft_reply(payload: schemas.DraftReplyRequest):
 
 @router.get("/leads/pipeline")
 async def get_leads_pipeline():
-    return list(store.LEADS.values())
+    leads = sorted(store.LEADS.values(), key=lambda l: (-(l.get("score") or 0), l.get("createdAt") or ""))
+    return leads
+
+
+class LeadImportRequest(BaseModel):
+    source: str = Field(..., min_length=2, max_length=120)  # where the addresses came from (kept for compliance)
+    csv: Optional[str] = Field(None, max_length=5_000_000)
+    leads: Optional[List[Dict[str, Any]]] = None
+    tags: List[str] = []
+
+
+@router.post("/leads/import")
+async def import_leads(payload: LeadImportRequest):
+    """Add prospects from a CSV export (Apollo, a trade directory, a list you built) or JSON rows."""
+    rows = list(payload.leads or [])
+    if payload.csv:
+        try:
+            rows += sales_ops.parse_csv(payload.csv)
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"Could not read the CSV: {exc}")
+    if not rows:
+        raise HTTPException(status_code=422, detail="Nothing to import: send csv or leads")
+    return sales_ops.import_leads(rows, payload.source.strip(), payload.tags)
+
+
+class PretzelUsersImport(BaseModel):
+    limit: int = Field(200, ge=1, le=2000)
+    minAgeDays: int = Field(2, ge=0, le=365)
+
+
+@router.post("/leads/import/pretzel-users")
+async def import_pretzel_users(payload: PretzelUsersImport):
+    """Pretzel.io accounts with no paid plan become upgrade prospects."""
+    rows, reason = await sales_ops.pretzel_free_users(payload.limit, payload.minAgeDays)
+    if reason:
+        raise HTTPException(status_code=503, detail=reason)
+    return sales_ops.import_leads(rows, "Pretzel.io free account", ["existing-user"])
+
+
+@router.delete("/leads/{lead_id}")
+async def delete_lead(lead_id: str):
+    if store.LEADS.pop(lead_id, None) is None:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    for m in sales_ops.MESSAGES:
+        if m["leadId"] == lead_id and m["status"] in ("draft", "approved"):
+            m["status"] = "cancelled"
+    sales_ops.persist()
+    return {"deleted": lead_id}
 
 
 @router.get("/leads/sources")
@@ -243,9 +291,11 @@ async def get_outreach_drafts(lead_id: Optional[str] = None):
 @router.post("/leads/score")
 async def score_lead(payload: ScoreRequest):
     try:
-        return await runtime.score_lead(payload.lead.model_dump())
+        result = await runtime.score_lead(payload.lead.model_dump())
     except AgentRuntimeError as exc:
         _raise(exc)
+    sales_ops.persist()
+    return result
 
 
 @router.post("/leads/outreach-draft")
@@ -261,21 +311,214 @@ async def update_lead_stage(lead_id: str, payload: LeadStageUpdate):
     if payload.stage not in store.STAGES:
         raise HTTPException(status_code=400, detail=f"stage must be one of {store.STAGES}")
     lead = store.upsert_lead({"id": lead_id, "stage": payload.stage})
+    if payload.stage in ("responded", "meeting_scheduled", "converted", "lost"):
+        (lead.get("sequence") or {}).update(nextAt=None, stoppedReason=f"moved to {payload.stage}")
+    sales_ops.persist()
     return lead
+
+
+# ════════════════════════════════════════════════════════════
+# SALES OUTREACH (cold email sequences)
+# ════════════════════════════════════════════════════════════
+
+@router.get("/sales/status")
+async def get_sales_status():
+    await gmail_tickets.sync()  # learns the account + whether the token can send
+    return sales_ops.status()
+
+
+@router.post("/sales/run")
+async def run_sales(force: bool = True):
+    """Dashboard "Run now" (force=true ignores the on/off switch and send window), or a cron (force=false)."""
+    return await sales_ops.tick(force=force)
+
+
+@router.get("/sales/messages")
+async def get_sales_messages(status: Optional[str] = None, lead_id: Optional[str] = None):
+    return [m for m in sales_ops.MESSAGES
+            if (not status or m["status"] == status) and (not lead_id or m["leadId"] == lead_id)][:500]
+
+
+class DraftEmailRequest(BaseModel):
+    instructions: Optional[str] = Field(None, max_length=2000)
+
+
+@router.post("/sales/leads/{lead_id}/draft")
+async def draft_sales_email(lead_id: str, payload: DraftEmailRequest):
+    lead = store.LEADS.get(lead_id)
+    if lead is None:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    try:
+        return await sales_ops.draft_email(lead, instructions=payload.instructions)
+    except AgentRuntimeError as exc:
+        _raise(exc)
+
+
+class ApproveEmailRequest(BaseModel):
+    subject: Optional[str] = Field(None, max_length=200)
+    body: Optional[str] = Field(None, max_length=5000)
+    sendNow: bool = False
+
+
+@router.post("/sales/messages/{msg_id}/approve")
+async def approve_sales_email(msg_id: str, payload: ApproveEmailRequest, session: dict = Depends(require_admin)):
+    """Approve (queued for the next send window) or approve and send immediately."""
+    try:
+        msg = sales_ops.approve(msg_id, subject=payload.subject, body=payload.body,
+                                by=session.get("sub") or "Operator")
+        if payload.sendNow:
+            msg = await sales_ops.send_message(msg, force_window=True)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Message not found")
+    except AgentRuntimeError as exc:
+        _raise(exc)
+    return msg
+
+
+@router.post("/sales/messages/{msg_id}/reject")
+async def reject_sales_email(msg_id: str):
+    try:
+        return sales_ops.reject(msg_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Message not found")
+    except AgentRuntimeError as exc:
+        _raise(exc)
+
+
+class SuppressRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=320)
+    reason: str = Field("added by operator", max_length=200)
+
+
+@router.post("/sales/suppress")
+async def suppress_email(payload: SuppressRequest):
+    sales_ops.suppress(payload.email, payload.reason)
+    return {"suppressed": sales_ops.norm_email(payload.email)}
+
+
+@router.get("/sales/suppressed")
+async def get_suppressed():
+    return [{"email": e, **v} for e, v in sorted(sales_ops.SUPPRESSED.items())]
+
+
+# ════════════════════════════════════════════════════════════
+# CONNECTIONS (Settings → Connections)
+# ════════════════════════════════════════════════════════════
+
+@router.get("/integrations")
+async def get_integrations():
+    """Every outside account the agents use: set / not set, what works, what's missing. Never values."""
+    return await integrations.summary()
 
 
 # ════════════════════════════════════════════════════════════
 # SOCIAL
 # ════════════════════════════════════════════════════════════
 
+# ── Campaigns ──────────────────────────────────────────────
+
 @router.get("/social/campaigns")
 async def get_social_campaigns():
-    return store.CAMPAIGNS
+    """Campaigns with stats computed from their posts and UTM attribution (never typed in)."""
+    att = await campaigns.attribution()
+    return [campaigns.stats(c, att) for c in store.CAMPAIGNS]
 
+
+@router.post("/social/campaigns")
+async def create_campaign(payload: Dict[str, Any]):
+    try:
+        return campaigns.stats(campaigns.create(campaigns.CampaignIn(**payload)))
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=_validation_detail(exc))
+
+
+@router.put("/social/campaigns/{campaign_id}")
+async def update_campaign(campaign_id: str, payload: Dict[str, Any]):
+    try:
+        return campaigns.stats(campaigns.update(campaign_id, payload))
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=_validation_detail(exc))
+
+
+@router.delete("/social/campaigns/{campaign_id}")
+async def delete_campaign(campaign_id: str):
+    try:
+        campaigns.delete(campaign_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+    return {"deleted": campaign_id}
+
+
+class CampaignGenerateRequest(BaseModel):
+    count: int = Field(3, ge=1, le=10)
+    postType: Optional[str] = Field(None, pattern="^(educational|promotional|engagement)$")
+
+
+@router.post("/social/campaigns/{campaign_id}/generate")
+async def generate_campaign_posts(campaign_id: str, payload: CampaignGenerateRequest):
+    """The social agent drafts a batch for the campaign; they land in the approval queue."""
+    try:
+        posts = await campaigns.generate(campaign_id, payload.count, payload.postType)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+    except AgentRuntimeError as exc:
+        _raise(exc)
+    return {"posts": posts, "campaign": campaigns.stats(campaigns.get(campaign_id))}
+
+
+# ── Engagement (X mentions) ────────────────────────────────
 
 @router.get("/social/engagement")
-async def get_social_engagement():
-    return store.ENGAGEMENT
+async def get_social_engagement(status: Optional[str] = None):
+    await engagement.sync()
+    items = [i for i in store.ENGAGEMENT if not status or i.get("status") == status]
+    return {"items": items, "status": engagement.summary()}
+
+
+@router.post("/social/engagement/sync")
+async def sync_social_engagement():
+    await engagement.sync(force=True)
+    return {"items": store.ENGAGEMENT, "status": engagement.summary()}
+
+
+class EngagementDraftRequest(BaseModel):
+    instructions: Optional[str] = Field(None, max_length=1000)
+
+
+@router.post("/social/engagement/{item_id}/draft")
+async def draft_engagement_reply(item_id: str, payload: EngagementDraftRequest):
+    try:
+        return await engagement.draft_reply(item_id, payload.instructions)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Mention not found")
+    except AgentRuntimeError as exc:
+        _raise(exc)
+
+
+class EngagementSendRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=280)
+
+
+@router.post("/social/engagement/{item_id}/reply")
+async def send_engagement_reply(item_id: str, payload: EngagementSendRequest,
+                                session: dict = Depends(require_admin)):
+    """Human-approved only: sends the reply on X as our account."""
+    try:
+        return await engagement.send_reply(item_id, payload.text, session.get("sub") or "Operator")
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Mention not found")
+    except AgentRuntimeError as exc:
+        _raise(exc)
+
+
+@router.post("/social/engagement/{item_id}/dismiss")
+async def dismiss_engagement(item_id: str):
+    try:
+        return engagement.dismiss(item_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Mention not found")
 
 
 @router.get("/social/posts")
@@ -665,6 +908,9 @@ SAMPLE_LEAD = {
 }
 
 
+SETTINGS_TEST_CONV = "settings-test"
+
+
 @router.post("/settings/{agent_type}/test")
 async def test_agent_settings(agent_type: str, payload: SettingsTestRequest):
     """Run the agent once with (possibly unsaved) settings. Writes nothing: no messages, leads, posts or activity."""
@@ -675,10 +921,18 @@ async def test_agent_settings(agent_type: str, payload: SettingsTestRequest):
         raise HTTPException(status_code=422, detail=_validation_detail(exc))
     try:
         if agent_type == "support":
-            messages = None
-            if payload.input:
-                messages = [{"id": "t1", "type": "customer", "content": payload.input}]
-            result = await runtime.support_reply("1", messages_override=messages, cfg=cfg, dry_run=True)
+            text = payload.input or "Hi, how do I cancel my subscription? I upgraded by mistake."
+            # A throwaway ticket: dry_run copies it, and it is removed again below.
+            store.CONVERSATIONS[SETTINGS_TEST_CONV] = {
+                "id": SETTINGS_TEST_CONV, "userName": "Test Customer", "email": "test@example.com",
+                "plan": "Unknown", "status": "active", "priority": "medium", "tags": [], "unread": 1,
+                "ticketNumber": "#TEST", "lastMessage": text[:80], "updatedAt": store.now(),
+                "messages": [{"id": "t1", "type": "customer", "content": text}],
+            }
+            try:
+                result = await runtime.support_reply(SETTINGS_TEST_CONV, cfg=cfg, dry_run=True)
+            finally:
+                store.CONVERSATIONS.pop(SETTINGS_TEST_CONV, None)
             output = result["reply"]
         elif agent_type == "leadgen":
             lead = {**SAMPLE_LEAD, **({"painPoint": payload.input} if payload.input else {})}

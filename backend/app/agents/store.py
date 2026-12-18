@@ -45,16 +45,15 @@ def clock(ts: dt.datetime) -> str:
 # AGENTS
 # ════════════════════════════════════════════════════════════
 
+# The real roster: one entry per job the backend actually runs. (The fleet used
+# to list Alpha/Beta/Gamma support personas and Reddit scouts that did nothing.)
 AGENTS: List[Dict[str, Any]] = [
-    {"id": "sa-1", "name": "Support Agent Alpha", "type": "support", "status": "online", "description": "Handles billing & account inquiries", "handle": "@support-alpha"},
-    {"id": "sa-2", "name": "Support Agent Beta", "type": "support", "status": "online", "description": "Technical support & troubleshooting", "handle": "@support-beta"},
-    {"id": "sa-3", "name": "Support Agent Gamma", "type": "support", "status": "online", "description": "General inquiries & onboarding", "handle": "@support-gamma"},
-    {"id": "ma-1", "name": "Social Agent Prime", "type": "social", "status": "online", "description": "LinkedIn content & engagement", "handle": "@social-prime"},
-    {"id": "ma-2", "name": "Social Agent Duo", "type": "social", "status": "online", "description": "Twitter monitoring & replies", "handle": "@social-duo"},
-    {"id": "lg-1", "name": "Lead Gen Scout", "type": "leadgen", "status": "online", "description": "Reddit & forum prospecting", "handle": "@lead-scout"},
-    {"id": "lg-2", "name": "Lead Gen Hunter", "type": "leadgen", "status": "online", "description": "Lead scoring & qualification", "handle": "@lead-hunter"},
-    {"id": "lg-3", "name": "Lead Gen Tracker", "type": "leadgen", "status": "online", "description": "Outreach drafting", "handle": "@lead-tracker"},
-    {"id": "or-1", "name": "Growth Orchestrator", "type": "orchestrator", "status": "online", "description": "Paces the monthly goal and steers the other agents", "handle": "@orchestrator"},
+    {"id": "sa-3", "name": "Support Agent", "type": "support", "status": "online", "description": "Drafts replies to Gmail support tickets from confirmed vault answers", "handle": "@support"},
+    {"id": "ma-1", "name": "Social Agent", "type": "social", "status": "online", "description": "Writes and publishes posts and campaigns (LinkedIn, X)", "handle": "@social"},
+    {"id": "ma-2", "name": "Engagement Agent", "type": "social", "status": "online", "description": "Watches X mentions and drafts replies for approval", "handle": "@engagement"},
+    {"id": "lg-2", "name": "Lead Scorer", "type": "leadgen", "status": "online", "description": "Scores imported prospects against the ideal customer profile", "handle": "@lead-scorer"},
+    {"id": "lg-3", "name": "Sales Outreach Agent", "type": "leadgen", "status": "online", "description": "Writes and sends cold email sequences, with follow-ups and opt-outs", "handle": "@outreach"},
+    {"id": "or-1", "name": "Growth Orchestrator", "type": "orchestrator", "status": "online", "description": "Owns the monthly number and pushes every lever to hit it", "handle": "@orchestrator"},
 ]
 
 # Which agent picks up which job type.
@@ -63,6 +62,7 @@ ROUTING = {
     "lead_score": "lg-2",
     "lead_outreach": "lg-3",
     "social_post": "ma-1",
+    "engagement": "ma-2",
 }
 
 
@@ -119,44 +119,9 @@ def _msg(kind: str, content: str, agent_name: Optional[str] = None) -> Dict[str,
     return m
 
 
-_CONV_SEED = [
-    ("1", "Sarah Mitchell", "sarah@acme.com", "Enterprise", "active", "critical", ["Enterprise", "Technical"],
-     "Hi, our team has been getting 500 Internal Server Errors on the API for the past hour. This is blocking our checkout flow. Very urgent."),
-    ("2", "Mike Rodriguez", "mike@techcorp.io", "Pro", "active", "medium", ["Billing"], "Can I get a refund for last month? We barely used the project seats."),
-    ("3", "Jessica Taylor", "jessica@startup.co", "Starter", "waiting", "low", ["Integration"], "How do I connect Zapier so new projects create a Slack channel?"),
-    ("4", "David Kim", "david@enterprise.com", "Enterprise", "escalated", "critical", ["Enterprise", "Urgent"], "Urgent: our whole team lost dashboard access after this morning's SSO change."),
-    ("5", "Emily Chen", "emily@design.studio", "Pro", "waiting", "low", ["Feature"], "Feature request: dark mode for the mobile app please!"),
-    ("6", "James Wilson", "james@smallbiz.com", "Starter", "active", "medium", ["Billing"], "When does my billing cycle reset? I upgraded mid-month."),
-    ("7", "Anna Lopez", "anna@saas.co", "Pro", "active", "high", ["Technical"], "Our webhook isn't firing on payment success from PretzelKnot invoices."),
-    ("8", "Robert Brown", "robert@bigco.org", "Enterprise", "waiting", "high", ["Enterprise", "Security"], "Need help with SSO configuration for our Okta tenant."),
-    ("9", "Lisa Wang", "lisa@freelance.net", "Starter", "resolved", "low", ["Data"], "Can I export my project data to CSV?"),
-    ("10", "Tom Martinez", "tom@mobile.app", "Pro", "active", "medium", ["Integration"], "Is there an integration with Salesforce for syncing contractors?"),
-    ("11", "Karen Lee", "karen@consulting.com", "Enterprise", "escalated", "high", ["Enterprise", "Feature"], "We need custom reporting permissions per project role."),
-    ("12", "Chris Evans", "chris@ecommerce.io", "Starter", "waiting", "medium", ["Account"], "Password reset email never arrives."),
-    ("13", "Amanda White", "amanda@techcorp.io", "Pro", "active", "medium", ["Technical"], "Can we get an API rate limit increase? We're syncing a lot of documents."),
-    ("14", "Daniel Park", "daniel@bigco.org", "Enterprise", "active", "high", ["Enterprise", "Migration"], "We're migrating from Procore — can you help move our project data?"),
-    ("15", "Rachel Green", "rachel@startup.co", "Starter", "waiting", "medium", ["Billing"], "Please cancel my subscription."),
-]
-
+# Support tickets come from Gmail (gmail_tickets.sync). Nothing is seeded: an
+# empty console means an empty inbox, not a demo.
 CONVERSATIONS: Dict[str, Dict[str, Any]] = {}
-for cid, name, email, plan, status, prio, tags, first in _CONV_SEED:
-    CONVERSATIONS[cid] = {
-        "id": cid,
-        "userName": name,
-        "email": email,
-        "plan": plan,
-        "status": status,
-        "priority": prio,
-        "tags": tags,
-        "unread": 1 if status != "resolved" else 0,
-        "ticketNumber": f"#{4820 + int(cid)}",
-        "lastMessage": first[:80],
-        "updatedAt": now(),
-        "messages": [_msg("customer", first)],
-        # Seeded example, not a real ticket: no ticket source is wired in yet.
-        # The dashboard shows a "sample data" notice while any of these remain.
-        "sample": True,
-    }
 
 
 def serialize_conversation(c: Dict[str, Any], with_messages: bool = True) -> Dict[str, Any]:
@@ -179,23 +144,17 @@ def append_message(conv: Dict[str, Any], kind: str, content: str, agent_name: Op
 # LEADS
 # ════════════════════════════════════════════════════════════
 
-LEADS: Dict[str, Dict[str, Any]] = {
-    l["id"]: l
-    for l in [
-        {"id": "l1", "name": "Alex Thornton", "handle": "@alex_t", "company": "TechStart Inc", "role": "Founder", "source": "Reddit r/SaaS", "sourcePlatform": "reddit", "painPoint": "Support team overwhelmed, looking for automation", "score": 85, "stage": "discovered", "dateDiscovered": "2h ago"},
-        {"id": "l2", "name": "Priya Sharma", "handle": "priya@startup.io", "company": "StartupIO", "role": "CTO", "source": "IndieHackers", "sourcePlatform": "indiehackers", "painPoint": "Need better lead tracking from community", "score": 72, "stage": "discovered", "dateDiscovered": "3h ago"},
-        {"id": "l3", "name": "Marcus Chen", "handle": "@marcuschen", "company": "ScaleUp Co", "role": "Head of Support", "source": "Twitter", "sourcePlatform": "twitter", "painPoint": "Customer churn at 15%, need retention help", "score": 91, "stage": "discovered", "dateDiscovered": "4h ago"},
-    ]
-}
-for _lead in LEADS.values():
-    _lead["sample"] = True  # seeded example; see CONVERSATIONS
+# Prospects are imported (CSV, Pretzel.io users) and persisted by sales_ops.
+LEADS: Dict[str, Dict[str, Any]] = {}
 
-STAGES = ["discovered", "qualified", "contacted", "responded", "meeting_scheduled", "converted"]
+STAGES = ["discovered", "qualified", "contacted", "responded", "meeting_scheduled", "converted", "lost"]
 
 LEAD_FIELDS = {
     "id", "name", "handle", "company", "role", "source", "sourcePlatform", "painPoint", "score",
     "stage", "agentId", "agentName", "dateDiscovered", "industry", "companySize", "location",
     "problemFit", "intentSignals", "profileFit", "accessibility", "notes", "outreachHistory",
+    "email", "website", "linkedinUrl", "tags", "createdAt", "updatedAt", "sequence", "unsubscribed",
+    "lastContactedAt", "repliedAt",
 }
 
 
@@ -213,19 +172,13 @@ OUTREACH_DRAFTS: List[Dict[str, Any]] = []
 # SOCIAL
 # ════════════════════════════════════════════════════════════
 
-CAMPAIGNS: List[Dict[str, Any]] = [
-    {"id": "camp1", "name": "Q1 Product Launch", "status": "active", "description": "Multi-platform campaign announcing our new AI agent features and enterprise capabilities", "platforms": ["twitter", "linkedin", "instagram"], "reach": 45200, "engagementRate": 8.3, "clicks": 3240, "startDate": "Feb 1", "endDate": "Mar 31", "progress": 65},
-    {"id": "camp2", "name": "Developer Relations", "status": "active", "description": "Technical content for builders integrating with the Pretzel API", "platforms": ["linkedin", "twitter"], "reach": 18700, "engagementRate": 12.1, "clicks": 1890, "startDate": "Jan 15", "endDate": "Jun 30", "progress": 40},
-    {"id": "camp3", "name": "Customer Success Stories", "status": "draft", "description": "Contractor and GC stories from PretzelKnot", "platforms": ["linkedin"], "reach": 0, "engagementRate": 0, "clicks": 0, "startDate": "Apr 1", "endDate": "May 31", "progress": 0},
-    {"id": "camp4", "name": "#BuildInPublic March", "status": "completed", "description": "Weekly build-in-public updates", "platforms": ["twitter"], "reach": 62100, "engagementRate": 15.4, "clicks": 4850, "startDate": "Mar 1", "endDate": "Mar 31", "progress": 100},
-]
+# Campaigns, posts and engagement are created by people and agents, then
+# persisted (campaigns_ops, social_state, engagement). Nothing is seeded.
+CAMPAIGNS: List[Dict[str, Any]] = []
 
 POSTS: List[Dict[str, Any]] = []
 
-ENGAGEMENT: List[Dict[str, Any]] = [
-    {"id": "e1", "platform": "twitter", "userName": "Sarah Chen", "actionType": "comment", "content": "This is exactly what our site supers needed!", "sentiment": "positive", "timeAgo": "2m ago"},
-    {"id": "e2", "platform": "linkedin", "userName": "Michael Rodriguez", "actionType": "share", "content": "Great insights on coordinating subs.", "sentiment": "positive", "timeAgo": "5m ago"},
-]
+ENGAGEMENT: List[Dict[str, Any]] = []
 
 # ════════════════════════════════════════════════════════════
 # KNOWLEDGE VAULT (grounding for the support agent)

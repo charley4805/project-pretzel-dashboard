@@ -1,0 +1,780 @@
+"""
+Outbound sales: prospects in, cold email sequences out, replies back.
+
+    import (CSV / JSON / Pretzel.io free accounts)
+        └─▶ LEADS ──score (Lead Scorer)──▶ qualified
+                     └─ draft touch 1 (Sales Outreach Agent) ──▶ approval queue
+                            └─ approve (or sendMode=auto) ──▶ Gmail send, within the daily cap
+                                   └─ no reply after followUpDays ─▶ draft touch 2, 3 (same thread)
+                                   └─ reply in the thread ─▶ stage "responded", sequence stops
+                                   └─ bounce / "unsubscribe" / one-click opt-out ─▶ suppressed forever
+
+The loop (tick) runs every OUTREACH_INTERVAL seconds (default 600). Every step
+is bounded per tick so a big import can't fire a burst of Claude calls or email.
+
+Compliance is enforced here, not left to the prompt:
+    * every email carries the sender's postal address and a working unsubscribe
+      link (CAN-SPAM), plus RFC 8058 one-click List-Unsubscribe headers (what
+      Gmail and Yahoo require from bulk senders);
+    * nothing goes out without a postal address configured;
+    * suppressed addresses are never imported, drafted or sent to again;
+    * honest subject lines: the agent is told not to fake "Re:" or "Fwd:".
+CAN-SPAM covers US recipients. Canada (CASL) and the EU/UK (GDPR, PECR) restrict
+cold email far more; keep imports to US businesses unless you have consent.
+
+State (leads, messages, suppression list, daily counts) lives in
+sales-state.json next to the agent settings (SALES_STATE_PATH overrides).
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import csv
+import datetime as dt
+import hashlib
+import hmac
+import io
+import logging
+import os
+import re
+import uuid
+from email import policy as email_policy
+from email.message import EmailMessage
+from email.utils import formataddr
+from typing import Any, Dict, List, Optional, Tuple
+
+from app.agents import gmail_tickets, store
+from app.agents.config import LeadgenConfig
+from app.agents.config import store as config_store
+from app.agents.jsonstate import JsonFile
+from app.agents.llm import AgentRuntimeError, get_llm
+
+logger = logging.getLogger(__name__)
+
+_file = JsonFile("SALES_STATE_PATH", "sales-state.json")
+EMAIL_RE = re.compile(r"^[^@\s<>\"']+@[^@\s<>\"']+\.[A-Za-z]{2,}$")
+OPT_OUT_RE = re.compile(r"\b(unsubscribe|remove me|stop emailing|opt.?out|take me off|do not contact|don'?t contact)\b", re.I)
+BOUNCE_RE = re.compile(r"mailer-daemon|postmaster|delivery status notification|undeliverable", re.I)
+
+MESSAGES: List[Dict[str, Any]] = []          # outreach emails: draft → approved → sent | failed | cancelled
+SUPPRESSED: Dict[str, Dict[str, Any]] = {}   # email → {reason, at}
+STATE: Dict[str, Any] = {"sentByDay": {}, "lastRunAt": None, "lastResult": None, "loop": False}
+
+MAX_DRAFTS_PER_TICK = 8
+MAX_SCORES_PER_TICK = 15
+MAX_SENDS_PER_TICK = 6
+MAX_REPLY_CHECKS_PER_TICK = 40
+MAX_MESSAGES = 3000
+
+
+def cfg() -> LeadgenConfig:
+    return config_store.get("leadgen")
+
+
+# ════════════════════════════════════════════════════════════
+# PERSISTENCE
+# ════════════════════════════════════════════════════════════
+
+def persist() -> None:
+    del MESSAGES[MAX_MESSAGES:]
+    _file.save({"leads": list(store.LEADS.values()), "messages": MESSAGES, "suppressed": SUPPRESSED,
+                "state": {k: v for k, v in STATE.items() if k != "loop"}})
+
+
+def restore() -> None:
+    raw = _file.load()
+    for lead in raw.get("leads", []):
+        if isinstance(lead, dict) and lead.get("id") and lead["id"] not in store.LEADS:
+            store.LEADS[lead["id"]] = lead
+    known = {m["id"] for m in MESSAGES}
+    MESSAGES.extend(m for m in raw.get("messages", []) if isinstance(m, dict) and m.get("id") not in known)
+    SUPPRESSED.update({k: v for k, v in (raw.get("suppressed") or {}).items() if isinstance(v, dict)})
+    for k, v in (raw.get("state") or {}).items():
+        if k in STATE and k != "loop":
+            STATE[k] = v
+    gmail_tickets.outreach_threads.update(
+        m["threadId"] for m in MESSAGES if m.get("threadId"))
+
+
+def reset() -> None:
+    """For tests."""
+    store.LEADS.clear()
+    MESSAGES.clear()
+    SUPPRESSED.clear()
+    STATE.update(sentByDay={}, lastRunAt=None, lastResult=None)
+
+
+def _id(prefix: str) -> str:
+    return f"{prefix}-{uuid.uuid4().hex[:10]}"
+
+
+def _parse_ts(value: Any) -> Optional[dt.datetime]:
+    if not value:
+        return None
+    try:
+        ts = dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return ts if ts.tzinfo else ts.replace(tzinfo=dt.timezone.utc)
+    except ValueError:
+        return None
+
+
+# ════════════════════════════════════════════════════════════
+# SUPPRESSION + UNSUBSCRIBE
+# ════════════════════════════════════════════════════════════
+
+def norm_email(email: str) -> str:
+    return (email or "").strip().lower()
+
+
+def is_suppressed(email: str) -> bool:
+    return norm_email(email) in SUPPRESSED
+
+
+def suppress(email: str, reason: str) -> None:
+    email = norm_email(email)
+    if not email:
+        return
+    SUPPRESSED.setdefault(email, {"reason": reason, "at": store.now().isoformat()})
+    for lead in store.LEADS.values():
+        if norm_email(lead.get("email", "")) == email:
+            lead["unsubscribed"] = True
+            if lead.get("stage") not in ("converted",):
+                lead["stage"] = "lost"
+            (lead.get("sequence") or {}).update(nextAt=None, stoppedReason=reason)
+    for m in MESSAGES:
+        if norm_email(m.get("to", "")) == email and m["status"] in ("draft", "approved"):
+            m.update(status="cancelled", error=f"recipient opted out ({reason})")
+    persist()
+
+
+def _secret() -> bytes:
+    return (os.getenv("OUTREACH_UNSUBSCRIBE_SECRET") or os.getenv("AUTH_SECRET") or "dev-only-secret").encode()
+
+
+def unsubscribe_token(email: str) -> str:
+    return hmac.new(_secret(), norm_email(email).encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def encode_email(email: str) -> str:
+    return base64.urlsafe_b64encode(norm_email(email).encode()).decode().rstrip("=")
+
+
+def decode_email(value: str) -> str:
+    try:
+        return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)).decode()
+    except Exception:
+        return ""
+
+
+def public_base_url() -> Optional[str]:
+    """Where the unsubscribe endpoint is reachable from the internet."""
+    explicit = os.getenv("PUBLIC_API_URL", "").strip().rstrip("/")
+    if explicit:
+        return explicit
+    domain = os.getenv("RAILWAY_PUBLIC_DOMAIN", "").strip()
+    return f"https://{domain}" if domain else None
+
+
+def unsubscribe_url(email: str) -> Optional[str]:
+    base = public_base_url()
+    if not base:
+        return None
+    return f"{base}/api/hooks/unsubscribe?e={encode_email(email)}&t={unsubscribe_token(email)}"
+
+
+def verify_unsubscribe(e: str, t: str) -> Optional[str]:
+    email = decode_email(e)
+    if email and EMAIL_RE.match(email) and hmac.compare_digest(unsubscribe_token(email), t or ""):
+        return email
+    return None
+
+
+# ════════════════════════════════════════════════════════════
+# IMPORT
+# ════════════════════════════════════════════════════════════
+
+_COLUMN_ALIASES = {
+    "email": ("email", "email address", "work email", "e-mail"),
+    "name": ("name", "full name", "contact", "contact name"),
+    "firstName": ("first name", "firstname", "first"),
+    "lastName": ("last name", "lastname", "last"),
+    "company": ("company", "company name", "organization", "business", "account"),
+    "role": ("role", "title", "job title", "position"),
+    "website": ("website", "domain", "company website", "url"),
+    "linkedinUrl": ("linkedin", "linkedin url", "person linkedin url"),
+    "location": ("location", "city", "state", "city/state"),
+    "industry": ("industry", "trade", "specialty"),
+    "companySize": ("company size", "employees", "# employees", "size"),
+    "painPoint": ("pain", "pain point", "painpoint", "need"),
+    "notes": ("notes", "note", "context", "personalization"),
+}
+
+
+def _map_row(row: Dict[str, Any]) -> Dict[str, Any]:
+    lowered = {str(k).strip().lower(): (str(v).strip() if v is not None else "") for k, v in row.items()}
+    out: Dict[str, Any] = {}
+    for field, aliases in _COLUMN_ALIASES.items():
+        for alias in (field.lower(), *aliases):
+            if lowered.get(alias):
+                out[field] = lowered[alias][:500]
+                break
+    if not out.get("name"):
+        out["name"] = " ".join(x for x in (out.get("firstName"), out.get("lastName")) if x).strip()
+    out.pop("firstName", None)
+    out.pop("lastName", None)
+    return out
+
+
+def parse_csv(text: str) -> List[Dict[str, Any]]:
+    reader = csv.DictReader(io.StringIO(text.strip()))
+    return [_map_row(r) for r in reader]
+
+
+def import_leads(rows: List[Dict[str, Any]], source: str, tags: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Add prospects. Dedupe by email; never re-import a suppressed address."""
+    by_email = {norm_email(l.get("email", "")): l for l in store.LEADS.values() if l.get("email")}
+    added, updated, skipped = [], 0, []
+    for raw in rows[:5000]:
+        row = _map_row(raw) if any(k not in store.LEAD_FIELDS for k in raw) else dict(raw)
+        email = norm_email(row.get("email", ""))
+        if not EMAIL_RE.match(email):
+            skipped.append({"row": row.get("name") or row.get("company") or "?", "reason": "no valid email"})
+            continue
+        if is_suppressed(email):
+            skipped.append({"row": email, "reason": "opted out earlier"})
+            continue
+        clean = {k: v for k, v in row.items() if k in store.LEAD_FIELDS and v not in (None, "")}
+        clean["email"] = email
+        existing = by_email.get(email)
+        if existing:  # fill blanks only: a re-import never overwrites what we already know
+            existing.update({k: v for k, v in clean.items()
+                             if k not in ("id", "stage", "score") and not existing.get(k)})
+            existing["updatedAt"] = store.now().isoformat()
+            updated += 1
+            continue
+        lead = {
+            "id": _id("lead"), "stage": "discovered", "score": None,
+            "name": clean.get("name") or email.split("@")[0], "handle": email,
+            "source": source, "sourcePlatform": "import",
+            "tags": list(dict.fromkeys([*(tags or []), *clean.pop("tags", [])])),
+            "createdAt": store.now().isoformat(), "dateDiscovered": store.now().date().isoformat(),
+            "sequence": {"touch": 0, "nextAt": None, "threadId": None},
+            **{k: v for k, v in clean.items() if k not in ("id", "stage", "score", "tags")},
+        }
+        store.LEADS[lead["id"]] = lead
+        by_email[email] = lead
+        added.append(lead["id"])
+    if added or updated:
+        store.log_activity(store.ROUTING["lead_score"], f"Imported {len(added)} lead(s)", f"from {source}",
+                           "Leads", "violet")
+        persist()
+    return {"added": len(added), "updated": updated, "skipped": skipped[:50], "skippedCount": len(skipped)}
+
+
+async def pretzel_free_users(limit: int = 200, min_age_days: int = 2) -> Tuple[List[Dict[str, Any]], str]:
+    """Pretzel.io accounts with no current paid subscription: the warmest prospects there are."""
+    from app import pricing
+
+    try:
+        from sqlalchemy import text as sa_text
+
+        from app.models.database import AsyncSessionLocal
+
+        async with AsyncSessionLocal() as db:
+            rows = (await db.execute(sa_text("""
+                SELECT u.email, u.full_name, u.created_at
+                FROM users u
+                WHERE u.email IS NOT NULL AND COALESCE(u.is_active, true)
+                  AND u.created_at < now() - make_interval(days => :age)
+                  AND NOT EXISTS (
+                    SELECT 1 FROM user_subscriptions s
+                    WHERE s.user_id = u.id AND s.status = ANY(:current) AND LOWER(s.provider) = :prov)
+                ORDER BY u.created_at DESC
+                LIMIT :limit
+            """), {"age": min_age_days, "limit": max(1, min(limit, 2000)),
+                   "current": list(pricing.CURRENT_STATUSES), "prov": pricing.PAID_PROVIDER})).fetchall()
+    except Exception as exc:
+        return [], f"Pretzel.io database unavailable ({type(exc).__name__})"
+    return [{"email": r.email, "name": r.full_name or "", "notes":
+             f"Existing Pretzel.io user since {r.created_at:%b %Y} on the free plan (no paid subscription)."}
+            for r in rows], ""
+
+
+# ════════════════════════════════════════════════════════════
+# DRAFTING
+# ════════════════════════════════════════════════════════════
+
+EMAIL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "subject": {"type": "string", "description": "Under 60 characters, lowercase-casual is fine, no fake Re:/Fwd:"},
+        "body": {"type": "string", "description": "Plain text, no signature, no unsubscribe line (added later)"},
+    },
+    "required": ["subject", "body"],
+    "additionalProperties": False,
+}
+
+
+def _history(lead: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return sorted([m for m in MESSAGES if m["leadId"] == lead["id"] and m["status"] == "sent"],
+                  key=lambda m: m.get("touch", 0))
+
+
+def _lead_context(lead: Dict[str, Any]) -> str:
+    keys = ["name", "role", "company", "industry", "companySize", "location", "website", "source",
+            "painPoint", "notes"]
+    return "\n".join(f"{k}: {lead[k]}" for k in keys if lead.get(k))
+
+
+def sales_system(c: LeadgenConfig) -> str:
+    from app.agents.prompts import COMPANY_CONTEXT, _custom
+
+    return f"""You are the outbound sales rep for Project Pretzel, and you carry a number. Every email
+you write exists to start a real conversation with someone who has the problem we solve.
+
+{COMPANY_CONTEXT}
+
+Ideal customer:
+{c.idealCustomerProfile}
+
+What we offer them right now: {c.outreach.offer}
+
+How you write cold email (these rules are what get replies; break them and you get spam-foldered):
+- 50 to 110 words. Short paragraphs. Plain text. Write like a busy founder, not a marketer.
+- Open with something specific to THEM (their trade, company, location, a detail from the notes).
+  Never "I hope this finds you well", never "I came across your profile".
+- One problem they plausibly have, in their words. One sentence on how Pretzel fixes it.
+- One low-friction ask: a yes/no question or "want me to send the 2-minute walkthrough?".
+- Never invent customers, numbers, case studies, discounts or deadlines. No fake urgency.
+- Subject: honest and short, never "Re:" or "Fwd:" on a first email.
+- Follow-ups (touch 2+): shorter (under 60 words), add one new angle or useful detail, never guilt-trip.
+- Existing Pretzel.io users on the free plan: speak to them as users, offer help getting more out
+  of it and the upgrade that fits.
+- Do not add a signature, postal address or unsubscribe line; the system appends them.
+{_custom(c.customInstructions)}"""
+
+
+async def draft_email(lead: Dict[str, Any], *, instructions: Optional[str] = None,
+                      c: Optional[LeadgenConfig] = None) -> Dict[str, Any]:
+    from app.agents.runtime import _require_enabled, working
+
+    c = c or cfg()
+    _require_enabled(c, "leadgen")
+    if not lead.get("email"):
+        raise AgentRuntimeError("This lead has no email address", 422)
+    if is_suppressed(lead["email"]):
+        raise AgentRuntimeError("This address opted out; it can't be emailed", 409)
+    history = _history(lead)
+    touch = len(history) + 1
+    llm = get_llm()
+    async with working(store.ROUTING["lead_outreach"]):
+        if llm.available:
+            past = "\n\n".join(f"[Touch {m['touch']}, sent {m.get('sentAt', '')[:10]}]\nSubject: {m['subject']}\n{m['body']}"
+                               for m in history)
+            prompt = (f"<lead>\n{_lead_context(lead)}\n</lead>\n\n"
+                      + (f"<already_sent>\n{past}\n</already_sent>\n\n" if past else "")
+                      + (f"Operator guidance: {instructions}\n\n" if instructions else "")
+                      + (f"Write touch {touch} (a follow-up in the same thread; no reply yet)." if history
+                         else "Write the first email."))
+            result = await llm.generate(system=sales_system(c), prompt=prompt, max_tokens=1500,
+                                        model=c.model, effort=c.effort, json_schema=EMAIL_SCHEMA)
+            data = result.data or {}
+            source, model = result.source, result.model
+        else:
+            first = (lead.get("name") or "there").split()[0]
+            data = {"subject": f"quick question for {lead.get('company') or first}",
+                    "body": f"Hi {first},\n\nDo change orders and job updates still live across texts and email "
+                            f"at {lead.get('company') or 'your company'}? Pretzel keeps each project's messages, "
+                            "documents and budget in one place.\n\nWorth a 2-minute look?"}
+            source, model = "template", None
+    subject = (data.get("subject") or "").strip()[:120]
+    if touch > 1 and history:
+        first_subject = history[0]["subject"]
+        subject = first_subject if first_subject.lower().startswith("re:") else f"Re: {first_subject}"
+    msg = {"id": _id("om"), "leadId": lead["id"], "to": norm_email(lead["email"]), "toName": lead.get("name"),
+           "touch": touch, "subject": subject, "body": (data.get("body") or "").strip()[:5000],
+           "status": "draft", "source": source, "model": model, "createdAt": store.now().isoformat(),
+           "threadId": history[-1].get("threadId") if history else None}
+    # One open draft per lead: a new draft replaces an unsent one.
+    for m in MESSAGES:
+        if m["leadId"] == lead["id"] and m["status"] in ("draft", "approved"):
+            m.update(status="cancelled", error="replaced by a newer draft")
+    MESSAGES.insert(0, msg)
+    lead["updatedAt"] = store.now().isoformat()
+    store.log_activity(store.ROUTING["lead_outreach"], f"Drafted email (touch {touch})",
+                       f"{lead.get('name')} — {lead.get('company') or lead['email']}")
+    persist()
+    return msg
+
+
+# ════════════════════════════════════════════════════════════
+# SENDING
+# ════════════════════════════════════════════════════════════
+
+def _today() -> str:
+    return store.now().date().isoformat()
+
+
+def sent_today() -> int:
+    return int(STATE["sentByDay"].get(_today(), 0))
+
+
+def send_blockers(c: Optional[LeadgenConfig] = None) -> List[str]:
+    """Reasons nothing can be sent right now (empty = good to go)."""
+    c = c or cfg()
+    out = []
+    if not gmail_tickets.configured():
+        out.append("Gmail isn't connected (GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET / GMAIL_REFRESH_TOKEN)")
+    elif gmail_tickets.STATUS.get("canSend") is False:
+        out.append("The Gmail token can only read mail: re-authorize it with the gmail.send scope")
+    if not c.outreach.postalAddress.strip():
+        out.append("Add your postal address in Sales settings (required in every commercial email by CAN-SPAM)")
+    if not public_base_url():
+        out.append("Set PUBLIC_API_URL so unsubscribe links work")
+    return out
+
+
+def in_send_window(c: Optional[LeadgenConfig] = None, at: Optional[dt.datetime] = None) -> bool:
+    c = c or cfg()
+    at = at or store.now()
+    return at.weekday() in c.outreach.sendDays and at.hour in c.outreach.sendHoursUtc
+
+
+def compose(msg: Dict[str, Any], c: LeadgenConfig) -> EmailMessage:
+    unsub = unsubscribe_url(msg["to"])
+    footer = [c.outreach.signature.strip()] if c.outreach.signature.strip() else []
+    footer += ["--", c.outreach.postalAddress.strip()]
+    if unsub:
+        footer.append(f"Not a fit? Unsubscribe in one click: {unsub}")
+    # Long unfolded lines allowed: the default policy would RFC 2047-encode the long
+    # List-Unsubscribe URL, which mail clients then can't parse.
+    email = EmailMessage(policy=email_policy.SMTP.clone(max_line_length=998))
+    email["To"] = formataddr((msg.get("toName") or "", msg["to"]))
+    sender = os.getenv("OUTREACH_FROM", "").strip()
+    if sender:
+        email["From"] = sender if "<" in sender else formataddr((c.outreach.fromName, sender))
+    email["Subject"] = msg["subject"]
+    if unsub:
+        mailto = os.getenv("OUTREACH_UNSUBSCRIBE_MAILTO", "").strip()
+        email["List-Unsubscribe"] = f"<{unsub}>" + (f", <mailto:{mailto}?subject=unsubscribe>" if mailto else "")
+        email["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+    if msg.get("inReplyTo"):
+        email["In-Reply-To"] = msg["inReplyTo"]
+        email["References"] = msg["inReplyTo"]
+    email.set_content(msg["body"].rstrip() + "\n\n" + "\n".join(footer) + "\n")
+    return email
+
+
+def _send_blocking(raw: str, thread_id: Optional[str]) -> Dict[str, Any]:
+    body: Dict[str, Any] = {"raw": raw}
+    if thread_id:
+        body["threadId"] = thread_id
+    sent = gmail_tickets._send_blocking(body)
+    try:  # our Message-ID, so follow-ups thread in the recipient's mail client too
+        meta = gmail_tickets._build_service().users().messages().get(
+            userId="me", id=sent["id"], format="metadata", metadataHeaders=["Message-ID"]).execute()
+        headers = {h["name"].lower(): h["value"] for h in meta.get("payload", {}).get("headers", [])}
+        sent["messageIdHeader"] = headers.get("message-id")
+    except Exception as exc:
+        logger.info("Could not read Message-ID of sent outreach: %s", exc)
+    return sent
+
+
+def approve(msg_id: str, *, subject: Optional[str] = None, body: Optional[str] = None, by: str) -> Dict[str, Any]:
+    msg = get_message(msg_id)
+    if msg["status"] not in ("draft", "failed"):
+        raise AgentRuntimeError(f"Message is {msg['status']}", 409)
+    if is_suppressed(msg["to"]):
+        raise AgentRuntimeError("The recipient opted out", 409)
+    if subject is not None:
+        msg["subject"] = subject.strip()[:200]
+    if body is not None:
+        msg["body"] = body.strip()[:5000]
+    if not msg["subject"] or not msg["body"]:
+        raise AgentRuntimeError("Subject and body are required", 422)
+    msg.update(status="approved", approvedBy=by, approvedAt=store.now().isoformat(), error=None)
+    persist()
+    return msg
+
+
+def reject(msg_id: str) -> Dict[str, Any]:
+    msg = get_message(msg_id)
+    if msg["status"] not in ("draft", "approved", "failed"):
+        raise AgentRuntimeError(f"Message is {msg['status']}", 409)
+    msg["status"] = "cancelled"
+    persist()
+    return msg
+
+
+def get_message(msg_id: str) -> Dict[str, Any]:
+    msg = next((m for m in MESSAGES if m["id"] == msg_id), None)
+    if msg is None:
+        raise KeyError(msg_id)
+    return msg
+
+
+async def send_message(msg: Dict[str, Any], *, force_window: bool = False) -> Dict[str, Any]:
+    """Send one approved message now. Enforces opt-outs, compliance and the daily cap."""
+    c = cfg()
+    if msg["status"] != "approved":
+        raise AgentRuntimeError(f"Only approved messages are sent (this one is {msg['status']})", 409)
+    blockers = send_blockers(c)
+    if blockers:
+        raise AgentRuntimeError("Can't send: " + "; ".join(blockers), 503)
+    if is_suppressed(msg["to"]):
+        msg.update(status="cancelled", error="recipient opted out")
+        persist()
+        raise AgentRuntimeError("The recipient opted out", 409)
+    if sent_today() >= c.outreach.dailyCap:
+        raise AgentRuntimeError(f"Daily cap reached ({c.outreach.dailyCap}); it resets at 00:00 UTC", 429)
+    if not force_window and not in_send_window(c):
+        raise AgentRuntimeError("Outside the send window (Sales settings: send hours/days)", 409)
+    lead = store.LEADS.get(msg["leadId"]) or {}
+    prev = _history(lead) if lead else []
+    if prev:
+        msg["threadId"] = msg.get("threadId") or prev[-1].get("threadId")
+        msg["inReplyTo"] = prev[-1].get("messageIdHeader")
+    raw = base64.urlsafe_b64encode(compose(msg, c).as_bytes()).decode()
+    msg["status"] = "sending"
+    persist()
+    try:
+        sent = await asyncio.to_thread(_send_blocking, raw, msg.get("threadId"))
+    except gmail_tickets.GmailSendError as exc:
+        if exc.status_code == 403:
+            gmail_tickets.STATUS["canSend"] = False
+        msg.update(status="failed", error=str(exc))
+        persist()
+        raise AgentRuntimeError(str(exc), exc.status_code) from exc
+    now = store.now()
+    msg.update(status="sent", sentAt=now.isoformat(), gmailId=sent.get("id"), threadId=sent.get("threadId"),
+               messageIdHeader=sent.get("messageIdHeader"), error=None)
+    if msg.get("threadId"):
+        gmail_tickets.outreach_threads.add(msg["threadId"])
+    STATE["sentByDay"][_today()] = sent_today() + 1
+    STATE["sentByDay"] = dict(sorted(STATE["sentByDay"].items())[-60:])
+    if lead:
+        seq = lead.setdefault("sequence", {"touch": 0})
+        gaps = c.outreach.followUpDays
+        seq.update(touch=msg["touch"], threadId=msg.get("threadId"),
+                   nextAt=(now + dt.timedelta(days=gaps[msg["touch"] - 1])).isoformat()
+                   if msg["touch"] - 1 < len(gaps) else None)
+        lead["lastContactedAt"] = now.isoformat()
+        if lead.get("stage") in ("discovered", "qualified"):
+            lead["stage"] = "contacted"
+    store.log_activity(store.ROUTING["lead_outreach"], f"Sent email (touch {msg['touch']})",
+                       f"{msg.get('toName') or msg['to']} — {msg['subject'][:50]}", "Sent", "emerald")
+    persist()
+    return msg
+
+
+# ════════════════════════════════════════════════════════════
+# REPLIES, BOUNCES, OPT-OUTS
+# ════════════════════════════════════════════════════════════
+
+def _thread_inbound_blocking(thread_id: str, own: str) -> List[Dict[str, str]]:
+    thread = gmail_tickets._build_service().users().threads().get(
+        userId="me", id=thread_id, format="metadata", metadataHeaders=["From", "Subject"]).execute()
+    out = []
+    for m in thread.get("messages", []):
+        headers = {h["name"].lower(): h["value"] for h in m.get("payload", {}).get("headers", [])}
+        sender = headers.get("from", "")
+        if own and own in sender.lower():
+            continue
+        out.append({"from": sender, "snippet": m.get("snippet", ""), "id": m.get("id", "")})
+    return out
+
+
+async def check_replies(limit: int = MAX_REPLY_CHECKS_PER_TICK) -> int:
+    """Mark leads whose thread got an answer; suppress bounces and opt-out replies."""
+    if not gmail_tickets.configured():
+        return 0
+    own = (gmail_tickets.STATUS.get("account") or "").lower()
+    sender = os.getenv("OUTREACH_FROM", "").lower()
+    active = [l for l in store.LEADS.values()
+              if l.get("stage") == "contacted" and (l.get("sequence") or {}).get("threadId")]
+    active.sort(key=lambda l: l.get("lastContactedAt") or "", reverse=True)
+    changed = 0
+    for lead in active[:limit]:
+        try:
+            inbound = await asyncio.to_thread(_thread_inbound_blocking, lead["sequence"]["threadId"], own)
+        except Exception as exc:
+            logger.info("reply check failed for %s: %s", lead["id"], exc)
+            continue
+        inbound = [m for m in inbound if not (sender and sender in m["from"].lower())]
+        if not inbound:
+            continue
+        changed += 1
+        if any(BOUNCE_RE.search(m["from"]) for m in inbound):
+            suppress(lead["email"], "bounced")
+            lead["stage"] = "lost"
+            store.log_activity(store.ROUTING["lead_outreach"], "Email bounced", lead["email"], "Bounced", "red")
+            continue
+        text = " ".join(m["snippet"] for m in inbound)
+        if OPT_OUT_RE.search(text):
+            suppress(lead["email"], "asked to stop")
+            store.log_activity(store.ROUTING["lead_outreach"], "Prospect opted out", lead["email"], "Opt-out", "slate")
+            continue
+        lead.update(stage="responded", repliedAt=store.now().isoformat(), lastReply=text[:500])
+        (lead.get("sequence") or {}).update(nextAt=None, stoppedReason="replied")
+        for m in MESSAGES:
+            if m["leadId"] == lead["id"] and m["status"] in ("draft", "approved"):
+                m.update(status="cancelled", error="prospect replied")
+        store.log_activity(store.ROUTING["lead_outreach"], f"Reply from {lead.get('name')}", text[:80],
+                           "Replied", "emerald")
+    if changed:
+        persist()
+    return changed
+
+
+# ════════════════════════════════════════════════════════════
+# THE LOOP
+# ════════════════════════════════════════════════════════════
+
+def _has_open_message(lead: Dict[str, Any]) -> bool:
+    return any(m["leadId"] == lead["id"] and m["status"] in ("draft", "approved", "sending") for m in MESSAGES)
+
+
+def _eligible(lead: Dict[str, Any]) -> bool:
+    return bool(lead.get("email")) and not lead.get("unsubscribed") and not is_suppressed(lead["email"])
+
+
+async def tick(force: bool = False) -> Dict[str, Any]:
+    """One pass: replies → scoring → drafting → sending. `force` ignores enabled + send window."""
+    from app.agents import runtime
+
+    c = cfg()
+    o = c.outreach
+    STATE["lastRunAt"] = store.now().isoformat()
+    result: Dict[str, Any] = {"replies": 0, "scored": 0, "drafted": 0, "sent": 0, "errors": []}
+
+    def done(extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        result.update(extra or {})
+        STATE["lastResult"] = result
+        persist()
+        return result
+
+    if not force and not (c.enabled and o.enabled):
+        return done({"skipped": "outreach is off (Sales settings)"})
+
+    result["replies"] = await check_replies()
+
+    if o.autoScore:
+        unscored = [l for l in store.LEADS.values() if l.get("score") is None and _eligible(l)]
+        for lead in unscored[:MAX_SCORES_PER_TICK]:
+            try:
+                await runtime.score_lead(lead)
+                result["scored"] += 1
+            except AgentRuntimeError as exc:
+                result["errors"].append(f"score {lead['id']}: {exc}")
+                break  # LLM trouble: don't burn the rest of the tick retrying
+
+    if o.autoDraft:
+        now = store.now()
+        queue_room = max(0, o.dailyCap * 2 - sum(1 for m in MESSAGES if m["status"] in ("draft", "approved")))
+        due = []
+        for lead in store.LEADS.values():
+            if not _eligible(lead) or _has_open_message(lead):
+                continue
+            seq = lead.get("sequence") or {}
+            touches = seq.get("touch", 0)
+            if touches == 0 and (lead.get("stage") == "qualified"
+                                 or (lead.get("score") or 0) >= c.qualifyThreshold):
+                due.append(lead)
+            elif (lead.get("stage") == "contacted" and seq.get("nextAt")
+                  and (_parse_ts(seq["nextAt"]) or now) <= now and touches < 1 + len(o.followUpDays)):
+                due.append(lead)
+        due.sort(key=lambda l: -(l.get("score") or 0))
+        for lead in due[:min(MAX_DRAFTS_PER_TICK, queue_room)]:
+            try:
+                msg = await draft_email(lead, c=c)
+                result["drafted"] += 1
+                if o.sendMode == "auto" and msg["source"] == "claude":
+                    approve(msg["id"], by="Sales Outreach Agent")
+            except AgentRuntimeError as exc:
+                result["errors"].append(f"draft {lead['id']}: {exc}")
+                break
+
+    blockers = send_blockers(c)
+    if blockers:
+        return done({"sendBlockedBy": blockers})
+    if not force and not in_send_window(c):
+        return done({"sendWindow": "closed"})
+    approved = sorted((m for m in MESSAGES if m["status"] == "approved"), key=lambda m: m.get("approvedAt") or "")
+    for msg in approved[:MAX_SENDS_PER_TICK]:
+        if sent_today() >= o.dailyCap:
+            result["capReached"] = True
+            break
+        try:
+            await send_message(msg, force_window=force)
+            result["sent"] += 1
+        except AgentRuntimeError as exc:
+            result["errors"].append(f"send {msg['id']}: {exc}")
+            if exc.status_code in (403, 503):
+                break
+        await asyncio.sleep(0)  # yield between sends
+    return done()
+
+
+def status() -> Dict[str, Any]:
+    c = cfg()
+    counts: Dict[str, int] = {}
+    for m in MESSAGES:
+        counts[m["status"]] = counts.get(m["status"], 0) + 1
+    stages: Dict[str, int] = {}
+    for l in store.LEADS.values():
+        stages[l.get("stage", "discovered")] = stages.get(l.get("stage", "discovered"), 0) + 1
+    month = store.now().strftime("%Y-%m")
+    sent_month = sum(v for k, v in STATE["sentByDay"].items() if k.startswith(month))
+    replies_month = sum(1 for l in store.LEADS.values() if str(l.get("repliedAt") or "").startswith(month))
+    return {
+        "enabled": c.enabled and c.outreach.enabled,
+        "sendMode": c.outreach.sendMode,
+        "dailyCap": c.outreach.dailyCap,
+        "sentToday": sent_today(),
+        "sentThisMonth": sent_month,
+        "repliesThisMonth": replies_month,
+        "replyRate": round(100 * replies_month / sent_month, 1) if sent_month else None,
+        "messages": counts,
+        "stages": stages,
+        "leads": len(store.LEADS),
+        "suppressed": len(SUPPRESSED),
+        "blockers": send_blockers(c),
+        "inSendWindow": in_send_window(c),
+        "unsubscribeBase": public_base_url(),
+        "gmail": {"configured": gmail_tickets.configured(), "account": gmail_tickets.STATUS.get("account"),
+                  "canSend": gmail_tickets.STATUS.get("canSend")},
+        "lastRunAt": STATE["lastRunAt"],
+        "lastResult": STATE["lastResult"],
+        "loop": STATE["loop"],
+        "persistent": _file.persistent(),
+    }
+
+
+async def _loop(interval: int) -> None:
+    STATE["loop"] = True
+    while True:
+        try:
+            await tick()
+        except Exception:
+            logger.exception("sales outreach tick failed")
+        await asyncio.sleep(interval)
+
+
+_task: Optional[asyncio.Task] = None
+
+
+def start_loop() -> None:
+    """OUTREACH_LOOP=false turns it off (>1 replica: POST /agents/sales/run?force=false from a cron)."""
+    global _task
+    if os.getenv("OUTREACH_LOOP", "true").lower() == "false" or _task is not None:
+        return
+    interval = max(60, int(os.getenv("OUTREACH_INTERVAL", "600")))
+    _task = asyncio.get_event_loop().create_task(_loop(interval))
+
+
+async def stop_loop() -> None:
+    global _task
+    if _task:
+        _task.cancel()
+        _task = None
+        STATE["loop"] = False

@@ -25,6 +25,10 @@ def run(coro):
 def clean(monkeypatch):
     orc.reset_state()
     config_store.reset("social")
+    config_store.reset("leadgen")
+    from app.agents import sales_ops
+    sales_ops.reset()
+    store.ENGAGEMENT.clear()
     store.POSTS[:] = [p for p in store.POSTS if p.get("origin") != "autopilot"]
     social_ops.AUTOPILOT_STATE["topicIndex"] = 0
     readings = {"value": 10.0, "reason": ""}
@@ -42,6 +46,8 @@ def clean(monkeypatch):
     yield readings
     orc.reset_state()
     config_store.reset("social")
+    config_store.reset("leadgen")
+    sales_ops.reset()
 
 
 def goal(**kw):
@@ -165,13 +171,56 @@ def test_cadence_cooldown_stops_daily_ratcheting(clean):
     assert config_store.get("social").autopilot.postsPerWeek == 12
 
 
-def test_on_track_changes_nothing(clean):
+def test_on_track_moves_no_levers(clean):
     config_store.update("social", {"autopilot": {"enabled": True, "postsPerWeek": 5}})
+    config_store.update("leadgen", {"outreach": {"enabled": True, "dailyCap": 25}})
     _set(autoApply=True)
     clean["value"] = 50
     run(orc.tick(at=MID_DEC))
-    assert orc.STATE["plans"][0]["actions"] == []
+    types = {a["type"] for a in orc.STATE["plans"][0]["actions"]}
+    assert not types & {"set_cadence", "set_outreach_cap", "enable_autopilot", "enable_outreach"}
     assert config_store.get("social").autopilot.postsPerWeek == 5
+    assert config_store.get("leadgen").outreach.dailyCap == 25
+
+
+def test_open_goal_wants_every_engine_running_but_a_human_turns_it_on(clean):
+    _set(autoApply=True)
+    clean["value"] = 50  # on track, but autopilot and outreach are both off
+    run(orc.tick(at=MID_DEC))
+    actions = {a["type"]: a for a in orc.STATE["plans"][0]["actions"]}
+    assert actions["enable_autopilot"]["status"] == "proposed"
+    assert actions["enable_outreach"]["status"] == "proposed"
+    assert config_store.get("leadgen").outreach.enabled is False
+    client.post(f"{API}/plans/{orc.STATE['plans'][0]['id']}/actions/{actions['enable_outreach']['id']}/apply")
+    assert config_store.get("leadgen").outreach.enabled is True
+
+
+@pytest.mark.parametrize("status,current,hi,expected", [
+    ("at_risk", 20, 100, 30), ("behind", 20, 100, 25), ("at_risk", 40, 50, 50), ("on_track", 20, 100, 20),
+    ("behind", 60, 50, 60)])
+def test_outreach_cap_ramps_within_bounds(status, current, hi, expected):
+    assert orc.outreach_cap_target(status, current, hi) == expected
+
+
+def test_behind_raises_the_email_cap_once_per_cooldown(clean):
+    config_store.update("leadgen", {"outreach": {"enabled": True, "dailyCap": 20}})
+    _set(autoApply=True, maxDailyEmails=60)
+    clean["value"] = 10
+    run(orc.tick(at=MID_DEC))
+    assert config_store.get("leadgen").outreach.dailyCap == 30
+    run(orc.tick(force=True, at=MID_DEC + dt.timedelta(days=1)))
+    assert config_store.get("leadgen").outreach.dailyCap == 30  # cooling down: no daily ratchet
+    assert not any(a["type"] == "set_outreach_cap" for a in orc.STATE["plans"][0]["actions"])
+
+
+def test_waiting_replies_and_mentions_become_tasks(clean):
+    store.ENGAGEMENT.append({"id": "x-1", "status": "new"})
+    store.LEADS["lead-r"] = {"id": "lead-r", "stage": "responded", "email": "a@b.co"}
+    _set()
+    clean["value"] = 50
+    run(orc.tick(at=MID_DEC))
+    text = " ".join(a["description"] for a in orc.STATE["plans"][0]["actions"] if a["type"] == "operator_task")
+    assert "1 X mention" in text and "1 prospect(s) replied" in text
 
 
 def test_autopilot_off_is_a_proposal_never_auto_applied(clean):

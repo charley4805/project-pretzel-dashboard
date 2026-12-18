@@ -396,6 +396,28 @@ async def autopilot_tick(force: bool = False) -> Dict[str, Any]:
         # Don't pile up an approval queue nobody is reading.
         if cfg.publishMode == "approval" and sum(1 for p in recent if p.get("status") in ("draft", "needs_review")) >= 3:
             return done({"action": "skipped", "reason": "3 autopilot drafts already waiting for approval"})
+    # Active campaigns come first: one that is under its weekly cadence gets the next post.
+    from app.agents import campaigns as campaigns_mod
+    today = store.now().date().isoformat()
+    for camp in store.CAMPAIGNS:
+        if camp.get("status") != "active":
+            continue
+        if (camp.get("startDate") and camp["startDate"] > today) or (camp.get("endDate") and camp["endDate"] < today):
+            continue
+        week = [p for p in _recent_autopilot_posts() if p.get("campaignId") == camp["id"]]
+        if len(week) < camp.get("postsPerWeek", 3):
+            posts = await campaigns_mod.generate(camp["id"], 1, origin="autopilot")
+            post = posts[0]
+            if cfg.publishMode == "auto" and post["status"] == "draft" and post.get("source") == "claude":
+                try:
+                    await approve_post(post["id"], approved_by="Autopilot")
+                    return done({"action": "scheduled", "postId": post["id"], "campaign": camp["name"],
+                                 "scheduledFor": post.get("scheduledFor")})
+                except AgentRuntimeError as exc:
+                    return done({"action": "failed", "postId": post["id"], "reason": str(exc)})
+            return done({"action": "queued", "postId": post["id"], "campaign": camp["name"],
+                         "reason": "approval mode" if post.get("source") == "claude" else "template output"})
+
     if not ap.topics:
         return done({"action": "skipped", "reason": "no topics configured"})
 
@@ -423,7 +445,7 @@ def restore() -> int:
     stuck = [p for p in store.POSTS if p.get("status") == "publishing"]
     for post in stuck:  # the process died mid-send: LinkedIn may or may not have it
         post.update({"status": "failed", "outcomeUnknown": True,
-                     "error": "Interrupted while publishing; check LinkedIn before retrying so it isn't posted twice"})
+                     "error": "Interrupted while publishing; check the network before retrying so it isn't posted twice"})
     if stuck:
         persist()
     return count
@@ -436,6 +458,8 @@ async def _loop(interval: int) -> None:
             await publish_due()
             await autopilot_tick()
             await sync_states()
+            from app.agents import engagement
+            await engagement.sync()  # new X mentions show up even when nobody has the page open
         except Exception:  # keep the loop alive; errors land in logs and lastResult
             logger.exception("social autopilot tick failed")
         # Wake for the next locally scheduled post instead of up to `interval` late.
