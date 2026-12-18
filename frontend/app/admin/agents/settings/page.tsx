@@ -29,6 +29,8 @@ import { Switch } from '@/components/ui/switch';
 import { Slider } from '@/components/ui/slider';
 import { AgentConfigPanel, PlannedSection, type TestState } from '@/components/agents/agent-config-panel';
 import { RuntimeBadge } from '@/components/agents/runtime-badge';
+import { ConnectionsPanel } from '@/components/agents/connections-panel';
+import { OutreachSettingsCard } from '@/components/agents/outreach-settings';
 import {
   fetchAgentSettings,
   resetAgentSettings,
@@ -47,46 +49,6 @@ import {
 
 type AgentType = 'support' | 'social' | 'leadgen' | 'integrations' | 'general';
 
-interface IntegrationItem {
-  id: string;
-  name: string;
-  icon: string;
-  color: string;
-  description: string;
-  connected: boolean;
-  account?: string;
-  lastSync?: string;
-  issue?: string;
-}
-
-// -------------------------------------------
-// MOCK DATA
-// -------------------------------------------
-
-const integrations: IntegrationItem[] = [
-  { id: 'int1', name: 'Zendesk', icon: 'zendesk', color: '#03363D', description: 'Support ticket sync and agent handoff', connected: true, account: 'support@co.zendesk.com', lastSync: '2m ago' },
-  { id: 'int2', name: 'Slack', icon: 'slack', color: '#4A154B', description: 'Real-time alerts and team notifications', connected: true, account: '#alerts, #engineering', lastSync: 'Live' },
-  { id: 'int3', name: 'Salesforce', icon: 'salesforce', color: '#00A1E0', description: 'Lead and customer data synchronization', connected: true, account: 'api@company.salesforce', lastSync: '5m ago', issue: 'Authentication expired' },
-  { id: 'int4', name: 'Intercom', icon: 'intercom', color: '#1F8DED', description: 'Live chat integration and customer profiles', connected: true, account: 'workspace@intercom.io', lastSync: '1m ago' },
-  { id: 'int5', name: 'HubSpot', icon: 'hubspot', color: '#FF7A59', description: 'Marketing automation and lead scoring', connected: true, account: 'portal-12345@hubspot', lastSync: '8m ago' },
-  { id: 'int6', name: 'Twitter/X API', icon: 'twitter', color: '#1DA1F2', description: 'Post scheduling, mentions, and engagement', connected: true, account: '@companyhandle', lastSync: 'Live stream' },
-  { id: 'int7', name: 'LinkedIn API', icon: 'linkedin', color: '#0A66C2', description: 'Company posts and engagement tracking', connected: true, account: 'Company Page', lastSync: '10m ago' },
-  { id: 'int8', name: 'Instagram API', icon: 'instagram', color: '#E4405F', description: 'Post management and comment replies', connected: true, account: '@company', lastSync: '12m ago', issue: 'Rate limit warning' },
-  { id: 'int9', name: 'Stripe', icon: 'stripe', color: '#635BFF', description: 'Billing events and payment status sync', connected: true, account: 'acct_1234567890', lastSync: '3m ago' },
-  { id: 'int10', name: 'Anthropic (Claude)', icon: 'anthropic', color: '#D97757', description: 'LLM API for agent responses (status is live in the Agent Runtime card)', connected: true, account: 'ANTHROPIC_API_KEY', lastSync: 'Live' },
-  { id: 'int11', name: 'SendGrid', icon: 'sendgrid', color: '#1A82E2', description: 'Email notifications and outreach', connected: true, account: 'api@company.sendgrid', lastSync: '15m ago' },
-  { id: 'int12', name: 'Notion', icon: 'notion', color: '#000000', description: 'Knowledge base and documentation sync', connected: true, account: 'workspace@notion.so', lastSync: '20m ago' },
-];
-
-const availableIntegrations: IntegrationItem[] = [
-  { id: 'avail1', name: 'Salesforce Marketing Cloud', icon: 'salesforce', color: '#00A1E0', description: 'Advanced marketing automation and journey builder', connected: false },
-  { id: 'avail2', name: 'Twilio', icon: 'twilio', color: '#F22F46', description: 'SMS notifications and voice alerts', connected: false },
-  { id: 'avail3', name: 'Jira', icon: 'jira', color: '#0052CC', description: 'Engineering issue tracking and bug reporting', connected: false },
-  { id: 'avail4', name: 'Google Analytics', icon: 'ga', color: '#E37400', description: 'Website traffic and conversion tracking', connected: false },
-  { id: 'avail5', name: 'GitHub', icon: 'github', color: '#181717', description: 'DevOps integration and release notifications', connected: false },
-  { id: 'avail6', name: 'Calendly', icon: 'calendly', color: '#006BFF', description: 'Meeting scheduling for qualified leads', connected: false },
-];
-
 // -------------------------------------------
 // SIDEBAR TAB CONFIG
 // -------------------------------------------
@@ -95,7 +57,7 @@ const agentTabs: { id: AgentType; label: string; icon: typeof Headphones; color:
   { id: 'support', label: 'Support Agent', icon: Headphones, color: '#34d399', bg: 'rgba(52,211,153,0.12)' },
   { id: 'social', label: 'Social Media Agent', icon: Share2, color: '#38bdf8', bg: 'rgba(56,189,248,0.12)' },
   { id: 'leadgen', label: 'Lead Gen Agent', icon: Target, color: '#34d399', bg: 'rgba(23,126,137,0.1)' },
-  { id: 'integrations', label: 'Integrations', icon: Plug, color: '#fbbf24', bg: 'rgba(251,191,36,0.12)' },
+  { id: 'integrations', label: 'Connections', icon: Plug, color: '#fbbf24', bg: 'rgba(251,191,36,0.12)' },
   { id: 'general', label: 'General', icon: Settings, color: '#ABA295', bg: '#1A1714' },
 ];
 
@@ -513,162 +475,6 @@ function LeadGenAgentSettings() {
 // -------------------------------------------
 // INTEGRATIONS SETTINGS
 // -------------------------------------------
-
-function IntegrationsSettings() {
-  const [connectedInts, setConnectedInts] = useState(integrations);
-  const [availInts] = useState(availableIntegrations);
-
-  const toggleConnection = (id: string) => {
-    setConnectedInts(prev =>
-      prev.map(i => i.id === id ? { ...i, connected: !i.connected, issue: undefined } : i)
-    );
-  };
-
-  const getIcon = (name: string, color: string) => {
-    if (name.includes('Slack')) return <MessageSquare size={20} style={{ color }} />;
-    if (name.includes('Twitter')) return <Twitter size={20} style={{ color }} />;
-    if (name.includes('LinkedIn')) return <Linkedin size={20} style={{ color }} />;
-    if (name.includes('Instagram')) return <Instagram size={20} style={{ color }} />;
-    if (name.includes('Salesforce')) return <Target size={20} style={{ color }} />;
-    return <Plug size={20} style={{ color }} />;
-  };
-
-  const connectedCount = connectedInts.filter(i => i.connected && !i.issue).length;
-  const issueCount = connectedInts.filter(i => i.issue).length;
-
-  return (
-    <div className="space-y-6">
-      {/* Connected */}
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3 }}
-      >
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-base font-semibold text-slate-100">Connected Integrations</h3>
-          <div className="flex items-center gap-3">
-            <span className="text-[12px] text-slate-500">{connectedCount} connected</span>
-            {issueCount > 0 && (
-              <span className="text-[12px] text-amber-400 font-medium">{issueCount} with issues</span>
-            )}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          {connectedInts.map((int, idx) => (
-            <motion.div
-              key={int.id}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3, delay: idx * 0.04 }}
-              className={`bg-surface rounded-xl border p-5 shadow-sm ${int.issue ? 'border-amber-500/30' : 'border-slate-800'}`}
-            >
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{ backgroundColor: `${int.color}15` }}>
-                    {getIcon(int.name, int.color)}
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h4 className="text-[14px] font-semibold text-slate-100">{int.name}</h4>
-                      {int.connected ? (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">
-                          <Check size={10} /> Connected
-                        </span>
-                      ) : (
-                        <span className="text-[10px] font-medium text-slate-500 bg-slate-800/50 px-1.5 py-0.5 rounded">Disconnected</span>
-                      )}
-                    </div>
-                    <p className="text-[12px] text-slate-500 mt-0.5">{int.description}</p>
-                  </div>
-                </div>
-              </div>
-
-              {int.connected && (
-                <div className="mt-3 pt-3 border-t border-slate-800">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="text-[12px] text-slate-400">{int.account}</p>
-                      <p className="text-[11px] text-slate-400">Last sync: {int.lastSync}</p>
-                    </div>
-                    <div className="flex gap-1">
-                      {int.issue && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded">
-                          <AlertTriangle size={10} /> {int.issue}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between mt-3 pt-3 border-t border-slate-800">
-                <div className="flex gap-1">
-                  {int.connected && (
-                    <>
-                      <button className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[11px] font-medium text-slate-400 hover:bg-slate-800/50 transition-colors">
-                        Configure
-                      </button>
-                      <button className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[11px] font-medium text-slate-400 hover:bg-slate-800/50 transition-colors">
-                        <RefreshCw size={10} /> Sync
-                      </button>
-                    </>
-                  )}
-                </div>
-                {int.connected ? (
-                  <button
-                    onClick={() => toggleConnection(int.id)}
-                    className="text-[11px] text-red-500 hover:text-red-400 font-medium"
-                  >
-                    Disconnect
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => toggleConnection(int.id)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-[11px] font-medium bg-pretzel-pollen text-[#1C1406] font-semibold hover:bg-[#FFD47A] transition-colors"
-                  >
-                    <Plug size={10} /> Connect
-                  </button>
-                )}
-              </div>
-            </motion.div>
-          ))}
-        </div>
-      </motion.div>
-
-      {/* Available */}
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, delay: 0.1 }}
-      >
-        <h3 className="text-base font-semibold text-slate-100 mb-4">Available Integrations</h3>
-        <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-          {availInts.map((int, idx) => (
-            <motion.div
-              key={int.id}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3, delay: 0.15 + idx * 0.04 }}
-              className="bg-surface rounded-xl border border-slate-800 p-5 shadow-sm"
-            >
-              <div className="flex items-center gap-3 mb-3">
-                <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{ backgroundColor: `${int.color}15` }}>
-                  <Plug size={20} style={{ color: int.color }} />
-                </div>
-                <h4 className="text-[14px] font-semibold text-slate-100">{int.name}</h4>
-              </div>
-              <p className="text-[12px] text-slate-500 mb-4">{int.description}</p>
-              <button className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-pretzel-pollen text-[#1C1406] font-semibold hover:bg-[#FFD47A] transition-colors">
-                <Plug size={12} /> Connect
-              </button>
-            </motion.div>
-          ))}
-        </div>
-      </motion.div>
-    </div>
-  );
-}
 
 // -------------------------------------------
 // GENERAL SETTINGS
@@ -1181,9 +987,17 @@ export default function SettingsPage() {
       case 'social':
         return <>{renderAgentPanel('social')}<PlannedSection><SocialAgentSettings /></PlannedSection></>;
       case 'leadgen':
-        return <>{renderAgentPanel('leadgen')}<PlannedSection><LeadGenAgentSettings /></PlannedSection></>;
+        return (
+          <>
+            {renderAgentPanel('leadgen')}
+            {drafts && (
+              <OutreachSettingsCard value={drafts.leadgen.outreach} onChange={(outreach) => updateDraft('leadgen', { outreach })} />
+            )}
+            <PlannedSection><LeadGenAgentSettings /></PlannedSection>
+          </>
+        );
       case 'integrations':
-        return <PlannedSection note="Connection status below is sample data. Only the Claude connection is real: see the runtime badge."><IntegrationsSettings /></PlannedSection>;
+        return <ConnectionsPanel />;
       case 'general':
         return <PlannedSection><GeneralSettings /></PlannedSection>;
     }

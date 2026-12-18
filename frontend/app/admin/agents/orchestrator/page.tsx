@@ -125,7 +125,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 const DEFAULT_GOAL: GoalInput = {
   metric: 'signups', target: 50, month: null, autoApply: false, repeat: true,
-  minPostsPerWeek: 3, maxPostsPerWeek: 14, runHourUtc: 13, notes: '',
+  minPostsPerWeek: 3, maxPostsPerWeek: 14, runHourUtc: 13, maxDailyEmails: 50, notes: '',
 };
 
 function GoalForm({ initial, metrics, onSaved, onCancel }: {
@@ -163,7 +163,8 @@ function GoalForm({ initial, metrics, onSaved, onCancel }: {
           {metric && (
             <span className="mt-1 block text-[11px] text-slate-500">
               {metric.source}. {metric.kind === 'level' ? 'Target is the total to reach by month end.' : 'Counted within the month.'}
-              {!metric.socialLever && ' The social autopilot can’t move this one; expect operator tasks, not cadence changes.'}
+              {!metric.socialLever && !metric.outreachLever && ' Neither social nor cold email can move this one directly; expect operator tasks.'}
+              {metric.outreachLever && ' Cold email outreach is a lever for this metric.'}
             </span>
           )}
         </label>
@@ -180,6 +181,10 @@ function GoalForm({ initial, metrics, onSaved, onCancel }: {
           <input type="number" min={1} max={42} className={input} value={g.maxPostsPerWeek} onChange={(e) => set('maxPostsPerWeek', Number(e.target.value))} />
         </label>
         <label className="block">
+          <span className="text-xs text-slate-400">Cold email: max sends/day the orchestrator may ramp to</span>
+          <input type="number" min={1} max={200} className={input} value={g.maxDailyEmails ?? 50} onChange={(e) => set('maxDailyEmails', Number(e.target.value))} />
+        </label>
+        <label className="block">
           <span className="text-xs text-slate-400">Daily run (UTC hour)</span>
           <input type="number" min={0} max={23} className={input} value={g.runHourUtc} onChange={(e) => set('runHourUtc', Number(e.target.value))} />
         </label>
@@ -192,8 +197,8 @@ function GoalForm({ initial, metrics, onSaved, onCancel }: {
       <div className="mt-4 space-y-2">
         <label className="flex items-start gap-2 text-sm text-slate-300">
           <input type="checkbox" className="mt-1 accent-[#FFC857]" checked={g.autoApply} onChange={(e) => set('autoApply', e.target.checked)} />
-          <span>Apply cadence and topic-order changes automatically
-            <span className="block text-[11px] text-slate-500">Within your floor and ceiling. New topics and turning the autopilot on always wait for you, and posts still follow Social’s publish mode.</span>
+          <span>Let the orchestrator pull its levers automatically
+            <span className="block text-[11px] text-slate-500">Cadence, topic order, campaign post drafts and the cold-email ramp, all within your floor, ceiling and email max. Turning engines on and new topics always wait for you; posts and emails still follow their own approval modes.</span>
           </span>
         </label>
         <label className="flex items-start gap-2 text-sm text-slate-300">
@@ -218,7 +223,8 @@ function GoalForm({ initial, metrics, onSaved, onCancel }: {
 
 const ACTION_LABEL: Record<OrchestratorAction['type'], string> = {
   set_cadence: 'Cadence', reorder_topics: 'Topic order', add_topics: 'New topics',
-  enable_autopilot: 'Autopilot', operator_task: 'For you',
+  enable_autopilot: 'Autopilot', operator_task: 'For you', draft_campaign_posts: 'Campaign posts',
+  enable_outreach: 'Cold email', set_outreach_cap: 'Email volume',
 };
 
 function ActionRow({ action, onApply, onDismiss, busy }: {
@@ -365,11 +371,18 @@ export default function OrchestratorPage() {
               <Row k="Cadence" v={`${data.levers.postsPerWeek}/week (${goal.minPostsPerWeek}–${goal.maxPostsPerWeek})`} />
               <Row k="Publish mode" v={data.levers.publishMode === 'approval' ? 'You approve each post' : 'Auto (clean posts)'} />
               <Row k="Topics in rotation" v={String(data.levers.topics)} />
+              <Row k="Active campaigns" v={String(data.levers.activeCampaigns ?? 0)} />
+              <Row k="Cold email" v={data.levers.outreach
+                ? data.levers.outreach.enabled
+                  ? `${data.levers.outreach.sentToday}/${data.levers.outreach.dailyCap} today · ${data.levers.outreach.sendMode === 'auto' ? 'auto-send' : 'you approve'}`
+                  : 'Off'
+                : '—'} warn={!data.levers.outreach?.enabled || (data.levers.outreach?.blockers?.length ?? 0) > 0} />
+              <Row k="Open X mentions" v={String(data.levers.openMentions ?? 0)} />
               <Row k="Changes" v={goal.autoApply ? 'Auto within bounds' : 'Wait for you'} />
               <Row k="Daily run" v={`${String(goal.runHourUtc).padStart(2, '0')}:00 UTC${data.loop ? '' : ' (loop off)'}`} />
               <Row k="Last run" v={when(data.lastRunAt)} />
             </dl>
-            <Link href="/admin/agents/settings" className="mt-4 inline-block text-xs text-amber-300 hover:text-amber-200">Social settings →</Link>
+            <Link href="/admin/agents/settings" className="mt-4 inline-block text-xs text-amber-300 hover:text-amber-200">Agent settings →</Link>
           </div>
         </div>
       )}

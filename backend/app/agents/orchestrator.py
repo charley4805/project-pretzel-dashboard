@@ -944,7 +944,7 @@ async def tick(force: bool = False, at: Optional[dt.datetime] = None) -> Dict[st
 
 def metrics_catalog() -> List[Dict[str, Any]]:
     return [{"key": m.key, "label": m.label, "unit": m.unit, "kind": m.kind, "source": m.source,
-             "socialLever": m.social_lever} for m in METRICS.values()]
+             "socialLever": m.social_lever, "outreachLever": m.outreach_lever} for m in METRICS.values()]
 
 
 async def status() -> Dict[str, Any]:

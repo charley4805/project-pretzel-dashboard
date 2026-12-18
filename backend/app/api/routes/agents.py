@@ -95,13 +95,52 @@ async def get_runtime_status():
 
 @router.get("/overview")
 async def get_agents_overview():
+    """The command center: roster, real counts from every engine, and the activity feed."""
     agents = store.AGENTS
     counts = {s: sum(1 for a in agents if a["status"] == s) for s in ("online", "busy", "warning", "error")}
+    week_ago = (store.now() - dt.timedelta(days=7)).isoformat()
+    posts = store.POSTS
+    sales = sales_ops.status()
+    social_cfg = config_store.get("social")
+    goal = orchestrator.STATE.get("goal")
     return {
         "agents": agents,
         "summary": {"total": len(agents), **counts},
         "recent_activity": [store.serialize_activity(a) for a in store.ACTIVITIES[:20]],
         "runtime": get_llm().status(),
+        "kpis": {
+            "openTickets": sum(1 for c in store.CONVERSATIONS.values() if c.get("status") in ("active", "waiting")),
+            "escalatedTickets": sum(1 for c in store.CONVERSATIONS.values() if c.get("status") == "escalated"),
+            "ticketSource": gmail_tickets.source_status()["source"],
+            "postsAwaitingApproval": sum(1 for p in posts if p.get("status") in ("draft", "needs_review")),
+            "postsScheduled": sum(1 for p in posts if p.get("status") in ("scheduled", "publishing")),
+            "postsPublishedWeek": sum(1 for p in posts if p.get("status") == "published"
+                                      and str(p.get("publishedAt") or "") >= week_ago),
+            "activeCampaigns": sum(1 for c in store.CAMPAIGNS if c.get("status") == "active"),
+            "openMentions": sum(1 for i in store.ENGAGEMENT if i.get("status") in ("new", "drafted")),
+            "leads": sales["leads"],
+            "emailsSentToday": sales["sentToday"],
+            "emailDailyCap": sales["dailyCap"],
+            "emailsAwaitingApproval": sales["messages"].get("draft", 0),
+            "repliesThisMonth": sales["repliesThisMonth"],
+            "replyRate": sales["replyRate"],
+        },
+        "engines": {
+            "socialAutopilot": {"on": social_cfg.enabled and social_cfg.autopilot.enabled,
+                                "detail": f"{social_cfg.autopilot.postsPerWeek}/week, {social_cfg.publishMode} mode",
+                                "publisher": (await get_publisher().status()).get("label")},
+            "outreach": {"on": sales["enabled"], "detail": f"{sales['sentToday']}/{sales['dailyCap']} today, "
+                                                           f"{sales['sendMode']} mode",
+                         "blockers": sales["blockers"]},
+            "orchestrator": {"on": goal is not None,
+                             "detail": (f"{orchestrator.METRICS[goal['metric']].label}: target {goal['target']:g}"
+                                        if goal else "no monthly goal set")},
+            "engagement": {"on": engagement.configured(), "detail": engagement.STATUS.get("lastError")
+                           or (f"@{engagement.STATUS.get('username')}" if engagement.configured()
+                               else "X mentions not connected")},
+            "supportInbox": {"on": gmail_tickets.configured(), "detail": gmail_tickets.STATUS.get("account")
+                             or ("Gmail not connected" if not gmail_tickets.configured() else "waiting for sync")},
+        },
     }
 
 

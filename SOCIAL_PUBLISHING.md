@@ -69,6 +69,25 @@ call; if the call times out or the server dies mid-send, the post is marked fail
 "check LinkedIn before retrying" and is never re-sent automatically. Links get no preview
 card (text with clickable link only).
 
+## Direct X (no Postiz)
+
+`SOCIAL_PUBLISHER=x` posts the X variant through the X API v2 (`POST /2/tweets`) with
+OAuth 1.0a user context. `SOCIAL_PUBLISHER=linkedin,x` (alias `direct`) runs both rails:
+each platform's variant goes to its own API, and a platform that fails or has no keys is
+recorded on the post as skipped/failed instead of blocking the other.
+
+1. In the X developer portal, open the app → **User authentication settings** → set
+   **App permissions = Read and write**. Do this *before* generating tokens: tokens minted
+   while the app was read-only stay read-only, and X answers `403` on every post.
+2. **Keys and tokens** → regenerate the *Access Token and Secret* for the posting account.
+3. On the Railway backend set `TWITTER_API_KEY`, `TWITTER_API_SECRET`,
+   `TWITTER_ACCESS_TOKEN`, `TWITTER_ACCESS_TOKEN_SECRET`, then `SOCIAL_PUBLISHER=linkedin,x`.
+4. Posts and replies count against your X API plan; check its write limits before raising cadence.
+
+The same keys let a person send the Engagement Agent's drafted replies to mentions from
+**Social Hub → Engagement**. Replies are never sent automatically: X's automation rules
+forbid unsolicited automated replies, and accounts that do it lose reach or get suspended.
+
 ## Setup with Postiz (multi-network)
 
 1. **Run Postiz.** Either Postiz Cloud, or self-host on Railway from the Postiz
@@ -122,8 +141,8 @@ and are editable from the Publishing tab.
   next to `AGENT_CONFIG_PATH`, i.e. the `/data` volume on Railway), so redeploys keep the
   queue. It's a JSON file, not Postgres: fine for one replica and a few posts a day.
 - The in-process loop assumes one replica; with more, use the cron endpoint.
-- Engagement (replies/mentions) is still sample data. Postiz exposes comments per
-  post; wiring that into the Engagement tab is the natural follow-up.
+- Engagement reads real X mentions (bearer token) and sends human-approved replies (user
+  keys). LinkedIn comments need the Community Management API, which isn't wired yet.
 
 ## Running costs
 

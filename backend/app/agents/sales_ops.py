@@ -428,7 +428,7 @@ def send_blockers(c: Optional[LeadgenConfig] = None) -> List[str]:
     elif gmail_tickets.STATUS.get("canSend") is False:
         out.append("The Gmail token can only read mail: re-authorize it with the gmail.send scope")
     if not c.outreach.postalAddress.strip():
-        out.append("Add your postal address in Sales settings (required in every commercial email by CAN-SPAM)")
+        out.append("Add your postal address in Settings → Lead Gen Agent → Cold email outreach (required in every commercial email by CAN-SPAM)")
     if not public_base_url():
         out.append("Set PUBLIC_API_URL so unsubscribe links work")
     return out
