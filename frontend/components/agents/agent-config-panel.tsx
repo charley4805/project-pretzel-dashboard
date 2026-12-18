@@ -586,22 +586,3 @@ export function AgentConfigPanel({ kind, draft, savedPrompt, models, efforts, di
     </div>
   );
 }
-
-/** Visually fences off mock controls so nobody mistakes them for live settings. */
-export function PlannedSection({ children, note }: { children: React.ReactNode; note?: string }) {
-  return (
-    <section className="mt-10" data-testid="planned-section">
-      <div className="flex items-center gap-3 mb-4">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-400/90 px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/20">
-          Planned: not yet connected
-        </span>
-        <span className="text-[12px] text-slate-500">
-          {note ?? "Previews of upcoming controls. Changing them doesn't affect the agents yet."}
-        </span>
-      </div>
-      <div className="space-y-6 opacity-60 pointer-events-none select-none [&_input]:bg-slate-950/40 [&_input]:text-slate-400 [&_select]:bg-slate-950/40 [&_select]:text-slate-400" aria-disabled="true">
-        {children}
-      </div>
-    </section>
-  );
-}

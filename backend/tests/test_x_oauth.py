@@ -160,3 +160,50 @@ def test_connections_entry_shows_the_callback(fake):
     assert x["oauth"]["callbackUrl"] == "https://api.example.com/api/hooks/x/oauth/callback"
     assert any("api.example.com/api/hooks/x/oauth/callback" in s for s in x["setup"])
     assert "secret-xyz" not in json.dumps(body)
+
+
+# ── Publishing channels switched from Settings ─────────────────────────────
+
+@pytest.fixture
+def channels_file(monkeypatch, tmp_path):
+    monkeypatch.setenv("SOCIAL_CHANNELS_STATE_PATH", str(tmp_path / "channels.json"))
+    monkeypatch.delenv("SOCIAL_PUBLISHER", raising=False)
+    yield tmp_path / "channels.json"
+    publisher.set_channels(None)
+    publisher._CHANNELS.update(enabled=None)
+    publisher.reset_publisher()
+
+
+def test_channels_list_every_network_with_what_is_missing(channels_file):
+    body = client.get(f"{BASE}/social/publishing-channels").json()
+    by = {c["id"]: c for c in body["channels"]}
+    assert set(by) == {"twitter", "linkedin", "instagram", "facebook"}
+    assert by["twitter"]["ready"] is False and "X_CLIENT_ID" in by["twitter"]["reason"]
+    assert by["instagram"]["managedBy"] == "postiz" and not by["instagram"]["enabled"]
+    assert body["source"] == "env" and body["provider"] == "dry-run"
+
+
+def test_cannot_turn_on_a_channel_without_credentials(channels_file):
+    r = client.put(f"{BASE}/social/publishing-channels", json={"enabled": ["twitter"]})
+    assert r.status_code == 409 and "X (Twitter)" in r.json()["detail"]
+    assert client.put(f"{BASE}/social/publishing-channels", json={"enabled": ["instagram"]}).status_code == 422
+
+
+def test_turning_x_on_from_settings_overrides_env_and_survives_restart(fake, channels_file, monkeypatch):
+    monkeypatch.setenv("SOCIAL_PUBLISHER", "linkedin")
+    _connect(fake)
+    body = client.put(f"{BASE}/social/publishing-channels", json={"enabled": ["twitter"]}).json()
+    x = {c["id"]: c for c in body["channels"]}["twitter"]
+    assert x["enabled"] and x["live"] and x["account"] == "@projectpretzel" and body["source"] == "dashboard"
+    assert isinstance(publisher.get_publisher(), publisher.XPublisher)
+    assert json.loads(channels_file.read_text())["enabled"] == ["twitter"]
+
+    publisher._CHANNELS.update(enabled=None)
+    publisher.restore_channels()
+    assert publisher.publisher_choice() == ["twitter"]
+
+    # Everything off = dry run; null = back to SOCIAL_PUBLISHER.
+    client.put(f"{BASE}/social/publishing-channels", json={"enabled": []})
+    assert publisher.publisher_choice() == ["dryrun"]
+    assert client.put(f"{BASE}/social/publishing-channels", json={"enabled": None}).json()["source"] == "env"
+    assert publisher.publisher_choice() == ["linkedin"]

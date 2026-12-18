@@ -450,6 +450,68 @@ async def get_integrations():
     return await integrations.summary()
 
 
+# ── Publishing channels (Settings → Social Agent) ─────────────────────────
+
+class ChannelsUpdate(BaseModel):
+    # Direct rails to publish to. null hands the choice back to SOCIAL_PUBLISHER.
+    enabled: Optional[List[str]] = Field(None, max_length=4)
+
+
+async def _channels_payload() -> Dict[str, Any]:
+    import os
+
+    from app.agents import publisher as pub_mod
+
+    choice = pub_mod.publisher_choice()
+    ready = pub_mod.channel_readiness()
+    pub = await get_publisher().status()
+    live = set(pub.get("connectedPlatforms") or []) if pub.get("live") else set()
+    postiz = bool(os.getenv("POSTIZ_API_KEY", "").strip())
+    channels = []
+    for pid in ("twitter", "linkedin"):
+        r = ready[pid]
+        channels.append({"id": pid, "name": pub_mod.CHANNEL_NAMES[pid], "managedBy": "dashboard",
+                         "enabled": pid in choice, "live": pid in live,
+                         "ready": r["ready"], "account": r["account"], "reason": r["reason"]})
+    for pid in ("instagram", "facebook"):
+        channels.append({"id": pid, "name": pub_mod.CHANNEL_NAMES[pid], "managedBy": "postiz",
+                         "enabled": pid in live, "live": pid in live, "ready": False, "account": None,
+                         "reason": ("Connected in Postiz" if pid in live else
+                                    "Connect it in Postiz (no direct rail here)" if postiz else
+                                    "Needs Postiz: set POSTIZ_API_KEY and connect it there")})
+    return {"channels": channels, "source": "dashboard" if pub_mod.channel_override() is not None else "env",
+            "envValue": os.getenv("SOCIAL_PUBLISHER", "").strip() or None,
+            "provider": pub.get("provider"), "ok": pub.get("ok", True), "reason": pub.get("reason")}
+
+
+@router.get("/social/publishing-channels")
+async def get_social_channels():
+    """Which networks approved posts actually go to, and what each needs before it can be turned on."""
+    return await _channels_payload()
+
+
+@router.put("/social/publishing-channels")
+async def put_social_channels(payload: ChannelsUpdate, session: dict = Depends(require_admin)):
+    from app.agents import publisher as pub_mod
+
+    if payload.enabled is not None:
+        unknown = [p for p in payload.enabled if p not in pub_mod.DIRECT_CHANNELS]
+        if unknown:
+            raise HTTPException(status_code=422, detail=f"Can't switch {', '.join(unknown)} on here: it publishes through Postiz")
+        ready = pub_mod.channel_readiness()
+        blocked = [f"{pub_mod.CHANNEL_NAMES[p]}: {ready[p]['reason']}" for p in payload.enabled if not ready[p]["ready"]]
+        if blocked:
+            raise HTTPException(status_code=409, detail="; ".join(blocked))
+    before = pub_mod.publisher_choice()
+    who = session.get("sub") or "Operator"
+    pub_mod.set_channels(payload.enabled, by=who)
+    after = pub_mod.publisher_choice()
+    names = lambda ps: ", ".join(pub_mod.CHANNEL_NAMES.get(p, p) for p in ps if p in pub_mod.CHANNEL_NAMES) or "none (dry run)"
+    store.log_activity(store.ROUTING["social_post"], "Publishing channels changed",
+                       f"{names(before)} → {names(after)} by {who}", "Settings", "amber")
+    return await _channels_payload()
+
+
 @router.get("/x/oauth/status")
 async def x_oauth_status():
     return x_oauth.status()
