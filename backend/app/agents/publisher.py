@@ -677,8 +677,70 @@ _publisher = None
 DIRECT_ALIASES = {"linkedin": "linkedin", "x": "twitter", "twitter": "twitter"}
 
 
+# ── Publishing channels switched on from the dashboard ─────────────────────────
+# Settings → Social Agent → Publishing channels writes the direct rails to publish to.
+# Once saved it overrides SOCIAL_PUBLISHER (which stays the default until then), so
+# turning X on is a click, not a Railway variable + redeploy. Kept on the volume.
+
+DIRECT_CHANNELS = ("linkedin", "twitter")
+CHANNEL_NAMES = {"linkedin": "LinkedIn", "twitter": "X (Twitter)", "instagram": "Instagram", "facebook": "Facebook"}
+_CHANNELS: Dict[str, Any] = {"enabled": None, "updatedAt": None, "by": None}  # enabled None = follow env
+
+
+def _channels_file():
+    from app.agents.jsonstate import JsonFile
+
+    return JsonFile("SOCIAL_CHANNELS_STATE_PATH", "social-channels.json")
+
+
+def restore_channels() -> None:
+    data = _channels_file().load()
+    enabled = data.get("enabled")
+    _CHANNELS.update(enabled=[p for p in enabled if p in DIRECT_CHANNELS] if isinstance(enabled, list) else None,
+                     updatedAt=data.get("updatedAt"), by=data.get("by"))
+    reset_publisher()
+
+
+def set_channels(enabled: Optional[List[str]], by: str = "") -> None:
+    """Save the dashboard's channel choice; None hands control back to SOCIAL_PUBLISHER."""
+    clean = None if enabled is None else [p for p in DIRECT_CHANNELS if p in enabled]
+    _CHANNELS.update(enabled=clean, updatedAt=dt.datetime.now(dt.timezone.utc).isoformat(), by=by or None)
+    _channels_file().save(dict(_CHANNELS))
+    reset_publisher()
+
+
+def channel_override() -> Optional[List[str]]:
+    return _CHANNELS["enabled"]
+
+
+def channel_readiness() -> Dict[str, Dict[str, Any]]:
+    """Per direct channel: can it be switched on, as which account, and if not, why."""
+    from app.agents import x_oauth
+
+    li_author = os.getenv("LINKEDIN_AUTHOR_URN", "").strip() or os.getenv("LINKEDIN_PERSON_URN", "").strip()
+    if not os.getenv("LINKEDIN_ACCESS_TOKEN", "").strip():
+        li = {"ready": False, "account": None, "reason": "Add LINKEDIN_ACCESS_TOKEN on the backend (Settings → Connections)"}
+    elif not li_author:
+        li = {"ready": False, "account": None, "reason": "Set LINKEDIN_AUTHOR_URN (company page) or LINKEDIN_PERSON_URN"}
+    else:
+        li = {"ready": True, "reason": None,
+              "account": "Company page" if ":organization:" in li_author else "Personal profile"}
+    handle = x_oauth.TOKENS.get("username") or os.getenv("TWITTER_USERNAME", "").lstrip("@")
+    if x_configured():
+        xs = {"ready": True, "reason": None, "account": f"@{handle}" if handle else None}
+    elif x_oauth.configured():
+        xs = {"ready": False, "account": None, "reason": "Connect the X account first (Connect X account)"}
+    else:
+        xs = {"ready": False, "account": None,
+              "reason": "Add X_CLIENT_ID / X_CLIENT_SECRET, then Connect X account (Settings → Connections)"}
+    return {"linkedin": li, "twitter": xs}
+
+
 def publisher_choice() -> List[str]:
-    """SOCIAL_PUBLISHER parsed: ["postiz"], ["dryrun"], or direct platforms like ["linkedin", "twitter"]."""
+    """Dashboard channel choice if saved, else SOCIAL_PUBLISHER parsed: ["postiz"], ["dryrun"],
+    or direct platforms like ["linkedin", "twitter"]."""
+    if _CHANNELS["enabled"] is not None:
+        return list(_CHANNELS["enabled"]) or ["dryrun"]
     raw = os.getenv("SOCIAL_PUBLISHER", "").strip().lower()
     if raw in ("postiz", "dryrun", "dry-run"):
         return [raw.replace("-", "")]
@@ -716,7 +778,7 @@ def get_publisher():
                     rails.append(xp)
                 else:
                     logger.warning("SOCIAL_PUBLISHER includes x but no X account is connected (Settings → Connections)")
-            if len(rails) == 1 and raw != "direct":
+            if len(rails) == 1 and (raw != "direct" or _CHANNELS["enabled"] is not None):
                 _publisher = rails[0]
             elif rails:
                 _publisher = DirectPublisher(rails)

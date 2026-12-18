@@ -650,6 +650,31 @@ export interface ConnectionsSummary {
 }
 
 export const fetchConnections = () => request<ConnectionsSummary>('/integrations');
+/** Settings → Social Agent → Publishing channels: where approved posts actually go. */
+export interface PublishingChannel {
+  id: 'twitter' | 'linkedin' | 'instagram' | 'facebook';
+  name: string;
+  managedBy: 'dashboard' | 'postiz';
+  enabled: boolean;
+  live: boolean;
+  ready: boolean;
+  account: string | null;
+  reason: string | null;
+}
+
+export interface PublishingChannels {
+  channels: PublishingChannel[];
+  source: 'dashboard' | 'env';
+  envValue: string | null;
+  provider: string;
+  ok: boolean;
+  reason: string | null;
+}
+
+export const fetchPublishingChannels = () => request<PublishingChannels>('/social/publishing-channels');
+/** enabled: direct channels to publish to ([] = dry run); null hands control back to SOCIAL_PUBLISHER. */
+export const savePublishingChannels = (enabled: string[] | null) =>
+  request<PublishingChannels>('/social/publishing-channels', { method: 'PUT', body: JSON.stringify({ enabled }) });
 export const fetchXOAuthStatus = () => request<XOAuthStatus>('/x/oauth/status');
 export const startXOAuth = () => post<{ url: string; callbackUrl: string | null }>('/x/oauth/start', {});
 export const disconnectXOAuth = () => post<XOAuthStatus>('/x/oauth/disconnect', {});

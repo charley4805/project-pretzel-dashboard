@@ -19,6 +19,14 @@ from app.agents.llm import get_llm
 from app.agents.publisher import X_ENV, get_publisher, publisher_choice, x_configured
 
 
+def _choice_label() -> str | None:
+    from app.agents.publisher import channel_override
+
+    if channel_override() is not None:
+        return (",".join("x" if p == "twitter" else p for p in channel_override()) or "dryrun") + " (set in Settings)"
+    return os.getenv("SOCIAL_PUBLISHER", "") or None
+
+
 def _vars(*names: str) -> List[Dict[str, Any]]:
     return [{"name": n, "set": bool(os.getenv(n, "").strip())} for n in names]
 
@@ -100,8 +108,8 @@ async def connections() -> List[Dict[str, Any]]:
     elif not li_author:
         li_status, li_detail = "partial", "Token set, but no author URN to post as"
     elif not li_live:
-        li_status, li_detail = "partial", ("Token and author are set, but publishing is off: add linkedin to "
-                                           "SOCIAL_PUBLISHER (e.g. SOCIAL_PUBLISHER=linkedin,x)")
+        li_status, li_detail = "partial", ("Token and author are set, but publishing to LinkedIn is off: "
+                                           "Settings → Social Agent → Publishing channels")
     else:
         li_status, li_detail = ("error" if pub.get("ok") is False else "connected"), (pub.get("reason") or f"Posting as {li_author}")
     out.append(_entry(
@@ -113,7 +121,7 @@ async def connections() -> List[Dict[str, Any]]:
          "For the company page: also 'Community Management API' (w_organization_social) and "
          "LINKEDIN_AUTHOR_URN=urn:li:organization:<id>",
          "Generate a token (lasts 60 days) and set LINKEDIN_TOKEN_EXPIRES_AT so the dashboard warns you",
-         "SOCIAL_PUBLISHER=linkedin (or linkedin,x) turns publishing on"],
+         "Turn LinkedIn on in Settings → Social Agent → Publishing channels"],
         "https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin",
         publishing=li_live, tokenExpiresAt=os.getenv("LINKEDIN_TOKEN_EXPIRES_AT") or None))
 
@@ -132,7 +140,8 @@ async def connections() -> List[Dict[str, Any]]:
             x_detail = (es.get("lastError") or "Reading mentions works") + \
                 ". Posting needs the account connected (OAuth 2.0 Client ID/Secret, then Connect X account)"
     elif not x_live:
-        x_status, x_detail = "partial", f"@{handle} connected, but publishing is off: add x to SOCIAL_PUBLISHER"
+        x_status, x_detail = "partial", (f"@{handle} connected, but publishing to X is off: "
+                                         "Settings → Social Agent → Publishing channels")
     else:
         x_status = "error" if (xo.get("lastError") or es.get("lastError")) else "connected"
         x_detail = xo.get("lastError") or es.get("lastError") or f"Posting as @{handle}"
@@ -145,7 +154,7 @@ async def connections() -> List[Dict[str, Any]]:
          f"Callback URI: {xo.get('callbackUrl') or '<PUBLIC_API_URL>' + x_oauth.CALLBACK_PATH}; Website URL: your site",
          "Save, then copy the OAuth 2.0 Client ID and Client Secret → X_CLIENT_ID / X_CLIENT_SECRET on the backend",
          "Back here: Connect X account, signed in to x.com as the account that should post",
-         "Add x to SOCIAL_PUBLISHER (e.g. linkedin,x). X bills per request: set a spending limit in the console",
+         "Turn X on in Settings → Social Agent → Publishing channels. X bills per request: set a spending limit in the console",
          "Apps from before Dec 2026 can instead use the four OAuth 1.0a keys: " + " / ".join(X_ENV)],
         "https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code",
         publishing=x_live, canRead=x_read, oauth=xo))
@@ -191,4 +200,4 @@ async def summary() -> Dict[str, Any]:
     for i in items:
         counts[i["status"]] = counts.get(i["status"], 0) + 1
     return {"connections": items, "counts": counts,
-            "publisher": {"choice": os.getenv("SOCIAL_PUBLISHER", "") or None, **await get_publisher().status()}}
+            "publisher": {"choice": _choice_label(), **await get_publisher().status()}}
