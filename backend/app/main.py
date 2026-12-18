@@ -49,15 +49,29 @@ app.include_router(hooks.router, prefix="/api/hooks", tags=["Webhooks"])
 
 @app.on_event("startup")
 async def _start_social_autopilot():
-    from app.agents import social_ops
+    from app.agents import social_ops, vault_state
+    vault_state.load()  # confirmed knowledge-vault answers survive redeploys
     social_ops.restore()  # drafts and scheduled posts survive redeploys (Railway volume)
     social_ops.start_loop()
+
+
+@app.on_event("startup")
+async def _start_orchestrator():
+    from app.agents import orchestrator
+    orchestrator.restore()  # goal, plans and month history (Railway volume)
+    orchestrator.start_loop()
 
 
 @app.on_event("shutdown")
 async def _stop_social_autopilot():
     from app.agents import social_ops
     await social_ops.stop_loop()
+
+
+@app.on_event("shutdown")
+async def _stop_orchestrator():
+    from app.agents import orchestrator
+    await orchestrator.stop_loop()
 
 
 @app.get("/health")

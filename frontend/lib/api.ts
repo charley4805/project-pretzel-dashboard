@@ -130,6 +130,10 @@ export interface SupportReplyResult extends GenerationMeta {
   sentiment: string | null;
   suggestedStatus: string | null;
   sources: string[];
+  /** Vault questions that match this ticket but nobody has confirmed yet (not used in the reply). */
+  unconfirmedTopics?: { id: string; title: string }[];
+  /** Facts the agent needed that the vault doesn't have, phrased as questions for the owner. */
+  knowledgeGaps?: string[];
   sentMessage: Record<string, unknown> | null;
 }
 
@@ -167,9 +171,48 @@ export const fetchRuntimeStatus = () => request<RuntimeStatus>('/runtime');
 export const fetchAgentsOverview = () => request<AgentsOverview>('/overview');
 export const fetchAgentsByType = (type: string) => request<AgentRecord[]>(`/${type}`);
 export const fetchSupportConversations = () => request<unknown[]>('/support/conversations');
+
+/** Where the support console's tickets come from (live Gmail or seeded samples). */
+export interface SupportSource {
+  source: 'gmail' | 'sample';
+  configured: boolean;
+  connected: boolean;
+  account: string | null;
+  query: string | null;
+  lastSyncAt: string | null;
+  lastError: string | null;
+  canSend: boolean | null; // null = not known until Google reports the token's scopes
+  threadCount: number;
+}
+export const fetchSupportSource = () => request<SupportSource>('/support/source');
+export const syncSupportInbox = () => post<SupportSource>('/support/sync', {});
 export const fetchSocialCampaigns = () => request<unknown[]>('/social/campaigns');
 export const fetchLeadsPipeline = () => request<unknown[]>('/leads/pipeline');
-export const fetchKnowledgeVault = () => request<unknown[]>('/vault');
+export type VaultCategory = 'support' | 'social' | 'leadgen' | 'general';
+export type VaultStatus = 'verified' | 'needs_review';
+export interface VaultArticle {
+  id: string;
+  category: VaultCategory;
+  title: string;
+  content: string;
+  tags: string[];
+  status: VaultStatus;
+  question?: string | null;
+  updatedAt?: string | null;
+  verifiedAt?: string | null;
+  /** For the owner only: what to check or decide before confirming. Never shown to the agent. */
+  reviewNotes?: string;
+  /** Files the draft was written from. */
+  sources?: string[];
+}
+export type VaultArticleInput = Partial<Omit<VaultArticle, 'id' | 'updatedAt' | 'verifiedAt' | 'reviewNotes' | 'sources'>>;
+
+export const fetchKnowledgeVault = () => request<VaultArticle[]>('/vault');
+export const createVaultArticle = (body: VaultArticleInput & { title: string }) => post<VaultArticle>('/vault', body);
+export const updateVaultArticle = (id: string, body: VaultArticleInput) =>
+  request<VaultArticle>(`/vault/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) });
+export const deleteVaultArticle = (id: string) =>
+  request<{ deleted: string }>(`/vault/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 // ── Agent actions ───────────────────────────────────────────
 
@@ -193,6 +236,9 @@ export const requestSupportReply = (
 
 export const sendSupportMessage = (conversationId: string, content: string, agentName?: string) =>
   post<TranscriptMessage>(`/support/conversations/${encodeURIComponent(conversationId)}/messages`, { content, agentName });
+
+export const setConversationStatus = (conversationId: string, status: 'active' | 'waiting' | 'resolved' | 'escalated') =>
+  post<Record<string, unknown>>(`/support/conversations/${encodeURIComponent(conversationId)}/status`, { status });
 
 export const escalateConversation = (conversationId: string, reason?: string) =>
   post<{ status: string }>('/support/escalate', { conversation_id: conversationId, reason });
@@ -400,3 +446,118 @@ export const fetchAutopilotStatus = () => request<AutopilotStatus>('/social/auto
 export const runAutopilot = () => post<AutopilotStatus['lastResult']>('/social/autopilot/run?force=true', {});
 export const fetchSocialAttribution = (days = 30) =>
   request<{ connected: boolean; reason?: string; rows: AttributionRow[] }>(`/social/attribution?days=${days}`);
+
+// ── Orchestrator (monthly goal) ─────────────────────────────
+
+export type GoalMetric =
+  | 'signups' | 'social_signups' | 'social_visits' | 'paid_subscriptions'
+  | 'mrr' | 'knot_contractors' | 'knot_active_listings';
+
+export type PaceStatus = 'early' | 'ahead' | 'on_track' | 'behind' | 'at_risk' | 'achieved' | 'missed' | 'unknown';
+
+export interface GoalInput {
+  metric: GoalMetric;
+  target: number;
+  month?: string | null;
+  autoApply: boolean;
+  repeat: boolean;
+  minPostsPerWeek: number;
+  maxPostsPerWeek: number;
+  runHourUtc: number;
+  notes: string;
+}
+
+export interface OrchestratorGoal extends GoalInput {
+  month: string;
+  baseline?: number | null;
+  baselineReason?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GoalPace {
+  metric: GoalMetric;
+  label: string;
+  unit: 'count' | 'usd';
+  kind: 'flow' | 'level';
+  month: string;
+  target: number;
+  value: number | null;
+  baseline?: number;
+  progress: number | null;
+  goalAmount: number | null;
+  expected: number | null;
+  projected: number | null;
+  neededPerDay: number | null;
+  percentComplete: number | null;
+  elapsedFraction: number;
+  daysLeft: number;
+  daysInMonth: number;
+  status: PaceStatus;
+}
+
+export type OrchestratorActionType = 'set_cadence' | 'reorder_topics' | 'add_topics' | 'enable_autopilot' | 'operator_task';
+
+export interface OrchestratorAction {
+  id: string;
+  type: OrchestratorActionType;
+  description: string;
+  change: Record<string, unknown>;
+  autoApplicable: boolean;
+  status: 'proposed' | 'applied' | 'dismissed' | 'failed' | 'todo' | 'done';
+  appliedAt?: string;
+  appliedBy?: string;
+  error?: string | null;
+}
+
+export interface OrchestratorPlan {
+  id: string;
+  createdAt: string;
+  month: string;
+  pace: GoalPace;
+  measureError: string | null;
+  topics: { topic: string; visits: number; signups: number; posts: number }[];
+  topicsError: string | null;
+  brief: { summary: string; risks: string[]; topicIdeas: string[]; operatorActions: string[] };
+  source: 'claude' | 'template';
+  llmError: string | null;
+  actions: OrchestratorAction[];
+  forced: boolean;
+}
+
+export interface GoalMetricOption {
+  key: GoalMetric;
+  label: string;
+  unit: 'count' | 'usd';
+  kind: 'flow' | 'level';
+  source: string;
+  socialLever: boolean;
+}
+
+export interface OrchestratorStatus {
+  goal: OrchestratorGoal | null;
+  pace: GoalPace | null;
+  measureError: string | null;
+  latestPlan: OrchestratorPlan | null;
+  plans: { id: string; createdAt: string; status: PaceStatus; summary: string; actions: number; applied: number }[];
+  history: { month: string; metric: GoalMetric; target: number; value: number | null; progress: number | null;
+    goalAmount: number | null; status: 'achieved' | 'missed' | 'unknown'; reason: string | null }[];
+  metrics: GoalMetricOption[];
+  levers: { autopilotEnabled: boolean; postsPerWeek: number; publishMode: 'approval' | 'auto'; topics: number;
+    lastCadenceChangeAt: string | null };
+  lastRunAt: string | null;
+  loop: boolean;
+  persistent: boolean;
+  runtime: RuntimeStatus;
+}
+
+export const fetchOrchestrator = () => request<OrchestratorStatus>('/orchestrator');
+export const saveGoal = (goal: GoalInput) =>
+  request<OrchestratorStatus>('/orchestrator/goal', { method: 'PUT', body: JSON.stringify(goal) });
+export const clearGoal = () => request<OrchestratorStatus>('/orchestrator/goal', { method: 'DELETE' });
+export const runOrchestrator = () =>
+  post<{ action: string; reason?: string; planId?: string; status?: PaceStatus; actions?: number }>('/orchestrator/run?force=true', {});
+export const applyOrchestratorAction = (planId: string, actionId: string) =>
+  post<OrchestratorAction>(`/orchestrator/plans/${planId}/actions/${actionId}/apply`, {});
+export const dismissOrchestratorAction = (planId: string, actionId: string) =>
+  post<OrchestratorAction>(`/orchestrator/plans/${planId}/actions/${actionId}/dismiss`, {});
