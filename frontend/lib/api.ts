@@ -628,6 +628,19 @@ export interface Connection {
   tokenExpiresAt?: string | null;
   account?: string | null;
   canSend?: boolean | null;
+  oauth?: XOAuthStatus;
+}
+
+/** X account connected through OAuth 2.0 (Settings → Connections → Connect X account). Never holds tokens. */
+export interface XOAuthStatus {
+  configured: boolean;
+  connected: boolean;
+  username: string | null;
+  connectedAt: string | null;
+  scope: string | null;
+  callbackUrl: string | null;
+  persistent: boolean;
+  lastError: string | null;
 }
 
 export interface ConnectionsSummary {
@@ -637,6 +650,9 @@ export interface ConnectionsSummary {
 }
 
 export const fetchConnections = () => request<ConnectionsSummary>('/integrations');
+export const fetchXOAuthStatus = () => request<XOAuthStatus>('/x/oauth/status');
+export const startXOAuth = () => post<{ url: string; callbackUrl: string | null }>('/x/oauth/start', {});
+export const disconnectXOAuth = () => post<XOAuthStatus>('/x/oauth/disconnect', {});
 
 // ── Campaigns ───────────────────────────────────────────────
 

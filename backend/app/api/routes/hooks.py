@@ -63,3 +63,30 @@ async def unsubscribe(e: str = "", t: str = ""):
     from app.agents import store
     store.log_activity(store.ROUTING["lead_outreach"], "Prospect unsubscribed", email, "Opt-out", "slate")
     return HTMLResponse(_PAGE.format(body=f"<h2>Done</h2><p>{email} is unsubscribed. Sorry for the noise.</p>"))
+
+
+# ── X account connect (OAuth 2.0 PKCE) ────────────────────────────────────────
+# x.com sends the browser back here. The one-time `state` (made by the admin-only
+# start endpoint, valid 10 minutes) is what ties this request to an admin.
+
+import html as _html  # noqa: E402
+
+from app.agents import x_oauth  # noqa: E402
+from app.agents.llm import AgentRuntimeError  # noqa: E402
+
+
+@router.get("/x/oauth/callback", response_class=HTMLResponse)  # = x_oauth.CALLBACK_PATH under /api/hooks
+async def x_oauth_callback(code: str = "", state: str = "", error: str = "", error_description: str = ""):
+    back = "<p>Close this tab and refresh Settings → Connections.</p>"
+    if error:
+        msg = _html.escape(error_description or error)
+        return HTMLResponse(_PAGE.format(body=f"<h2>X wasn't connected</h2><p>{msg}</p>{back}"), status_code=400)
+    if not code or not state:
+        return HTMLResponse(_PAGE.format(body=f"<h2>Missing code</h2>{back}"), status_code=400)
+    try:
+        st = await x_oauth.callback(code, state)
+    except AgentRuntimeError as exc:
+        return HTMLResponse(_PAGE.format(body=f"<h2>X wasn't connected</h2><p>{_html.escape(str(exc))}</p>{back}"),
+                            status_code=exc.status_code if exc.status_code < 500 else 502)
+    who = f"@{_html.escape(st['username'])}" if st.get("username") else "your X account"
+    return HTMLResponse(_PAGE.format(body=f"<h2>X connected</h2><p>The agents can now post and reply as {who}.</p>{back}"))

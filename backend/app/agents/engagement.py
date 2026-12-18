@@ -5,7 +5,7 @@ a human click to send it.
     X mentions (GET /2/users/:id/mentions, app bearer token, read-only)
         └─▶ store.ENGAGEMENT  (persisted: engagement-state.json on the volume)
               └─ draft_reply()  social agent writes ≤280 chars in the brand voice
-                    └─ send_reply()  POST /2/tweets as a reply (needs the X user keys)
+                    └─ send_reply()  POST /2/tweets as a reply (needs the X account connected)
 
 Why replies are never sent automatically: X's automation rules forbid automated
 unsolicited replies and mentions, and an account that auto-replies gets
@@ -219,8 +219,7 @@ async def send_reply(item_id: str, text: str, by: str) -> Dict[str, Any]:
         raise AgentRuntimeError("A reply must be 1-280 characters", 422)
     xp = build_x_publisher()
     if xp is None:
-        raise AgentRuntimeError("Posting to X isn't connected: add the four TWITTER_API_KEY/... user keys "
-                                "(Settings → Connections)", 503)
+        raise AgentRuntimeError("Posting to X isn't connected: Settings → Connections → Connect X account", 503)
     try:
         tweet = await xp.reply(text, item["externalId"])
     except PublishError as exc:

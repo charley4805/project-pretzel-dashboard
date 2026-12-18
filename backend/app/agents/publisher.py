@@ -41,7 +41,7 @@ import html
 import logging
 import os
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 import httpx
 
@@ -457,10 +457,12 @@ def oauth1_header(method: str, url: str, *, consumer_key: str, consumer_secret: 
 class XPublisher:
     """Posts straight to X (API v2 POST /2/tweets) as the account the access token belongs to.
 
-    Needs a developer app with Read and Write permission and the four OAuth 1.0a
-    user-context values (TWITTER_API_KEY / _SECRET, TWITTER_ACCESS_TOKEN / _SECRET),
-    generated *after* switching the app to Read and Write. Posting is billed by X
-    per its current API plan. Also sends approved replies to mentions (reply()).
+    Two ways to authenticate as the account:
+      - OAuth 2.0 user context (apps created from Dec 2026 only have this): connect the
+        account once from Settings → Connections; tokens refresh themselves (x_oauth).
+      - OAuth 1.0a: the four TWITTER_API_KEY / _SECRET / ACCESS_TOKEN / _SECRET values,
+        generated *after* switching the app to Read and Write (older apps).
+    Posting is billed per request by X (pay-per-use). Also sends approved replies (reply()).
     """
 
     name = "x"
@@ -469,11 +471,22 @@ class XPublisher:
     remote_scheduling = False
     platforms = {"twitter"}
 
-    def __init__(self, consumer_key: str, consumer_secret: str, token: str, token_secret: str,
-                 username: str = "", transport: Optional[httpx.AsyncBaseTransport] = None) -> None:
+    def __init__(self, consumer_key: str = "", consumer_secret: str = "", token: str = "", token_secret: str = "",
+                 username: str = "", transport: Optional[httpx.AsyncBaseTransport] = None,
+                 bearer: Optional[Callable[[], Awaitable[str]]] = None) -> None:
         self._ck, self._cs, self._t, self._ts = consumer_key, consumer_secret, token, token_secret
+        self._bearer = bearer  # OAuth 2.0: returns a fresh user access token
         self.username = username.lstrip("@")
         self._transport = transport
+
+    async def _auth_header(self, url: str) -> str:
+        if self._bearer is not None:
+            try:
+                return f"Bearer {await self._bearer()}"
+            except Exception as exc:  # token refresh failed: surface it as a publish error
+                raise PublishError(str(exc), getattr(exc, "status_code", 502)) from exc
+        return oauth1_header("POST", url, consumer_key=self._ck, consumer_secret=self._cs,
+                             token=self._t, token_secret=self._ts)
 
     def skipped_for(self, variants: Dict[str, str]) -> Dict[str, str]:
         skipped = {}
@@ -495,9 +508,7 @@ class XPublisher:
 
     async def _post_tweet(self, body: Dict[str, Any]) -> Dict[str, Any]:
         url = f"{X_API}/tweets"
-        headers = {"Authorization": oauth1_header("POST", url, consumer_key=self._ck, consumer_secret=self._cs,
-                                                  token=self._t, token_secret=self._ts),
-                   "Content-Type": "application/json"}
+        headers = {"Authorization": await self._auth_header(url), "Content-Type": "application/json"}
         try:
             async with httpx.AsyncClient(timeout=30, transport=self._transport) as client:
                 resp = await client.post(url, headers=headers, json=body)
@@ -507,8 +518,12 @@ class XPublisher:
             raise PublishError("X did not answer after the post was sent; check the account before retrying "
                                f"so it isn't posted twice ({exc.__class__.__name__})", 504, outcome_unknown=True) from exc
         if resp.status_code == 401:
-            raise PublishError("X rejected the credentials; regenerate the access token and secret and update "
-                               "TWITTER_ACCESS_TOKEN / TWITTER_ACCESS_TOKEN_SECRET", 502)
+            raise PublishError("X rejected the credentials; " + (
+                "reconnect the X account in Settings → Connections" if self._bearer is not None else
+                "regenerate the access token and secret and update TWITTER_ACCESS_TOKEN / TWITTER_ACCESS_TOKEN_SECRET"), 502)
+        if resp.status_code == 402:
+            raise PublishError("X refused the post for billing: the developer account is out of API credits "
+                               "(console.x.com → Billing → Credits)", 402)
         if resp.status_code == 403:
             raise PublishError("X refused the post (app lacks Read and Write permission, the plan doesn't include "
                                f"posting, or the text is a duplicate): {resp.text[:300]}", 502)
@@ -541,14 +556,26 @@ class XPublisher:
         return []
 
 
-def x_configured() -> bool:
+def x_oauth1_configured() -> bool:
     return all(os.getenv(k, "").strip() for k in X_ENV)
 
 
+def x_configured() -> bool:
+    """Can post as the account: a connected OAuth 2.0 account, or the four OAuth 1.0a keys."""
+    from app.agents import x_oauth
+
+    return x_oauth.connected() or x_oauth1_configured()
+
+
 def build_x_publisher() -> Optional[XPublisher]:
-    if not x_configured():
-        return None
-    return XPublisher(*(os.getenv(k, "").strip() for k in X_ENV), username=os.getenv("TWITTER_USERNAME", ""))
+    from app.agents import x_oauth
+
+    if x_oauth.connected():
+        return XPublisher(username=x_oauth.TOKENS.get("username") or os.getenv("TWITTER_USERNAME", ""),
+                          bearer=x_oauth.access_token)
+    if x_oauth1_configured():
+        return XPublisher(*(os.getenv(k, "").strip() for k in X_ENV), username=os.getenv("TWITTER_USERNAME", ""))
+    return None
 
 
 def build_linkedin_publisher() -> Optional[LinkedInPublisher]:
@@ -663,7 +690,7 @@ def publisher_choice() -> List[str]:
 def get_publisher():
     """SOCIAL_PUBLISHER = linkedin | x | linkedin,x | direct | postiz | dryrun.
 
-    direct = every direct rail that has credentials (LinkedIn token, X user keys).
+    direct = every direct rail that has credentials (LinkedIn token, connected X account).
     Unset: Postiz if POSTIZ_API_KEY is set, else dry run. Direct rails are opt-in
     on purpose: LINKEDIN_ACCESS_TOKEN / TWITTER_BEARER_TOKEN may exist only for
     reading, and approving a post must not start publishing for real without a
@@ -688,7 +715,7 @@ def get_publisher():
                 if xp:
                     rails.append(xp)
                 else:
-                    logger.warning("SOCIAL_PUBLISHER includes x but the TWITTER_API_KEY/... user keys are missing")
+                    logger.warning("SOCIAL_PUBLISHER includes x but no X account is connected (Settings → Connections)")
             if len(rails) == 1 and raw != "direct":
                 _publisher = rails[0]
             elif rails:

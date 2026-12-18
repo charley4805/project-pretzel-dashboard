@@ -9,13 +9,16 @@
  * sample data; a missing key shows as missing.
  */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle, CheckCircle2, CircleDashed, ExternalLink, Loader2, RefreshCw, XCircle,
+  AlertTriangle, CheckCircle2, CircleDashed, ExternalLink, Link2, Loader2, RefreshCw, Unlink, XCircle,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { usePolling } from '@/lib/use-polling';
-import { fetchConnections, type Connection, type ConnectionStatus, type ConnectionsSummary } from '@/lib/api';
+import {
+  disconnectXOAuth, fetchConnections, fetchXOAuthStatus, startXOAuth,
+  type Connection, type ConnectionStatus, type ConnectionsSummary,
+} from '@/lib/api';
 
 const STATUS: Record<ConnectionStatus, { label: string; icon: typeof CheckCircle2; tone: string; ring: string }> = {
   connected: { label: 'Connected', icon: CheckCircle2, tone: 'text-emerald-400', ring: 'border-emerald-500/25' },
@@ -30,7 +33,109 @@ const CATEGORY_LABEL: Record<Connection['category'], string> = {
 
 const ORDER: ConnectionStatus[] = ['error', 'partial', 'missing', 'connected'];
 
-function ConnectionCard({ c }: { c: Connection }) {
+/**
+ * X posting account (OAuth 2.0 + PKCE). The tab is opened before the request so
+ * popup blockers allow it; x.com sends the browser back to the backend's callback,
+ * and this card polls status until the account shows up.
+ */
+function XConnect({ c, onChanged }: { c: Connection; onChanged: () => void }) {
+  const o = c.oauth;
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
+
+  if (!o) return null;
+  if (!o.configured) {
+    return (
+      <p className="mt-3 text-[11px] text-slate-500">
+        Set X_CLIENT_ID and X_CLIENT_SECRET on the backend to enable <span className="text-slate-300">Connect X account</span>.
+      </p>
+    );
+  }
+
+  const connect = async () => {
+    setErr(null);
+    setBusy(true);
+    const tab = window.open('', '_blank');
+    try {
+      const { url } = await startXOAuth();
+      if (tab) tab.location.href = url;
+      else window.location.href = url;
+      setWaiting(true);
+      let tries = 0;
+      if (timer.current) clearInterval(timer.current);
+      timer.current = setInterval(async () => {
+        tries += 1;
+        try {
+          const st = await fetchXOAuthStatus();
+          if (st.connected || tries > 100) {
+            if (timer.current) clearInterval(timer.current);
+            setWaiting(false);
+            onChanged();
+          }
+        } catch { /* keep polling */ }
+      }, 3000);
+    } catch (e) {
+      tab?.close();
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const disconnect = async () => {
+    if (!window.confirm(`Disconnect @${o.username ?? 'the X account'}? Agents stop posting to X until you connect again.`)) return;
+    setBusy(true);
+    try {
+      await disconnectXOAuth();
+      onChanged();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 rounded-lg border border-slate-800 bg-slate-900/40 p-3" data-testid="x-oauth">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-[12px] text-slate-300">
+          {o.connected
+            ? <>Posting account: <span className="font-semibold text-slate-100">@{o.username ?? 'unknown'}</span></>
+            : waiting ? 'Waiting for you to approve on x.com…' : 'No X account connected for posting'}
+          {o.connected && !o.persistent && (
+            <div className="text-[11px] text-amber-300">Tokens are in memory only: set AGENT_CONFIG_PATH so a redeploy keeps the connection.</div>
+          )}
+        </div>
+        <div className="flex gap-2">
+          {o.connected && (
+            <button onClick={disconnect} disabled={busy}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50">
+              <Unlink size={12} /> Disconnect
+            </button>
+          )}
+          <button onClick={connect} disabled={busy}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-pretzel-pollen px-3 py-1.5 text-xs font-semibold text-[#1c1406] hover:opacity-90 disabled:opacity-50">
+            {busy || waiting ? <Loader2 size={12} className="animate-spin" /> : <Link2 size={12} />}
+            {o.connected ? 'Reconnect' : 'Connect X account'}
+          </button>
+        </div>
+      </div>
+      {o.callbackUrl && !o.connected && (
+        <p className="mt-2 text-[11px] text-slate-500">
+          Callback URI in the X console must be exactly <code className="font-mono text-slate-300">{o.callbackUrl}</code>.
+          Sign in to x.com as the account that should post before you approve.
+        </p>
+      )}
+      {err && <p className="mt-2 text-[11px] text-red-400">{err}</p>}
+    </div>
+  );
+}
+
+function ConnectionCard({ c, onChanged }: { c: Connection; onChanged: () => void }) {
   const s = STATUS[c.status];
   const [open, setOpen] = useState(c.status !== 'connected');
   const Icon = s.icon;
@@ -48,6 +153,8 @@ function ConnectionCard({ c }: { c: Connection }) {
           <Icon size={13} /> {s.label}
         </span>
       </div>
+
+      {c.id === 'x' && <XConnect c={c} onChanged={onChanged} />}
 
       {c.unlocks.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-1.5">
@@ -149,7 +256,7 @@ export function ConnectionsPanel() {
         variable is set. After changing variables, Railway redeploys and this page reflects it within a minute.
       </p>
       <div className="grid gap-4 lg:grid-cols-2">
-        {sorted.map((c) => <ConnectionCard key={c.id} c={c} />)}
+        {sorted.map((c) => <ConnectionCard key={c.id} c={c} onChanged={load} />)}
       </div>
     </div>
   );
