@@ -95,7 +95,7 @@ function MentionCard({ item, canReply, onChanged }: { item: EngagementItem; canR
               {busy === 'draft' ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} {item.draft ? 'Redraft' : 'Draft reply'}
             </Button>
             <Button onClick={() => run('send')} disabled={!!busy || !text.trim() || !canReply || text.length > 280}
-              title={canReply ? 'Post this reply on X' : 'Replies need the X user access keys on the backend'}
+              title={canReply ? 'Post this reply on X' : 'Connect the X account in Settings → Connections to reply'}
               className="h-8 gap-1.5 bg-pretzel-pollen text-xs font-semibold text-[#1C1406] hover:bg-[#FFD47A]">
               {busy === 'send' ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} Send reply
             </Button>
@@ -178,8 +178,8 @@ export function EngagementPanel() {
       {status?.configured && !status.canReply && (
         <div className="flex items-start gap-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-200">
           <AlertTriangle size={13} className="mt-0.5 shrink-0 text-amber-400" />
-          Mentions are read-only. To send replies from here, add TWITTER_API_KEY, TWITTER_API_SECRET, TWITTER_ACCESS_TOKEN and
-          TWITTER_ACCESS_TOKEN_SECRET (an app with Read and Write permission) on the backend.
+          Mentions are read-only. To send replies from here, connect the posting account: Settings → Connections → X →
+          Connect X account.
         </div>
       )}
       {error && !items && <p className="text-[13px] text-red-400">Couldn&apos;t load mentions: {error}</p>}

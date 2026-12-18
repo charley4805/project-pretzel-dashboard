@@ -34,7 +34,7 @@ def test_connections_report_status_never_values(monkeypatch):
     li = by_id["linkedin"]
     assert li["status"] == "partial"  # token but no author / publishing off: says exactly what's missing
     assert {"name": "LINKEDIN_ACCESS_TOKEN", "set": True} in li["env"]
-    assert by_id["x"]["status"] == "partial" and "user-context" in by_id["x"]["detail"]
+    assert by_id["x"]["status"] == "partial" and "Connect X account" in by_id["x"]["detail"]
 
 
 # ── Publishing rails ────────────────────────────────────────────────────────
@@ -124,7 +124,7 @@ def test_mentions_sync_draft_and_a_reply_needs_x_user_keys(x_mentions):
     item = client.post(f"{BASE}/social/engagement/x-900/draft", json={}).json()
     assert item["status"] == "drafted" and len(item["draft"]) <= 280
     r = client.post(f"{BASE}/social/engagement/x-900/reply", json={"text": "Yes! DM us."})
-    assert r.status_code == 503 and "TWITTER_API_KEY" in r.json()["detail"]
+    assert r.status_code == 503 and "Connect X account" in r.json()["detail"]
     # Syncing again doesn't duplicate.
     engagement._last_sync = 0.0
     assert len(client.post(f"{BASE}/social/engagement/sync").json()["items"]) == 1

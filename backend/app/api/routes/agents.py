@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from pydantic import ValidationError
 
-from app.agents import (campaigns, engagement, gmail_tickets, integrations, orchestrator, runtime, sales_ops,
+from app.agents import (x_oauth, campaigns, engagement, gmail_tickets, integrations, orchestrator, runtime, sales_ops,
                         social_ops, store, vault_state)
 from app.agents.publisher import get_publisher
 from app.auth import require_admin
@@ -448,6 +448,25 @@ async def get_suppressed():
 async def get_integrations():
     """Every outside account the agents use: set / not set, what works, what's missing. Never values."""
     return await integrations.summary()
+
+
+@router.get("/x/oauth/status")
+async def x_oauth_status():
+    return x_oauth.status()
+
+
+@router.post("/x/oauth/start")
+async def x_oauth_start():
+    """A one-time x.com link: open it in the browser signed in as the posting account."""
+    try:
+        return {"url": x_oauth.start(), "callbackUrl": x_oauth.callback_url()}
+    except AgentRuntimeError as exc:
+        _raise(exc)
+
+
+@router.post("/x/oauth/disconnect")
+async def x_oauth_disconnect():
+    return x_oauth.disconnect()
 
 
 # ════════════════════════════════════════════════════════════

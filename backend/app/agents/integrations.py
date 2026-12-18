@@ -14,7 +14,7 @@ from __future__ import annotations
 import os
 from typing import Any, Dict, List
 
-from app.agents import engagement, gmail_tickets
+from app.agents import engagement, gmail_tickets, x_oauth
 from app.agents.llm import get_llm
 from app.agents.publisher import X_ENV, get_publisher, publisher_choice, x_configured
 
@@ -120,28 +120,35 @@ async def connections() -> List[Dict[str, Any]]:
     x_live = "twitter" in publishing_to and pub.get("provider") in ("x", "direct")
     es = engagement.STATUS
     x_read = engagement.configured()
-    if not x_configured() and not x_read:
+    xo = x_oauth.status()
+    handle = xo.get("username") or os.getenv("TWITTER_USERNAME", "").lstrip("@")
+    if not x_configured() and not x_read and not xo["configured"]:
         x_status, x_detail = "missing", "Neither reading mentions nor posting is set up"
     elif not x_configured():
-        x_status = "error" if es.get("lastError") else "partial"
-        x_detail = (es.get("lastError") or "Reading mentions works") + \
-            ". Posting needs the four user-context keys (the bearer token is read-only)"
+        x_status = "error" if (xo.get("lastError") or es.get("lastError")) else "partial"
+        if xo["configured"]:
+            x_detail = xo.get("lastError") or "App keys set: press Connect X account and approve as the posting account"
+        else:
+            x_detail = (es.get("lastError") or "Reading mentions works") + \
+                ". Posting needs the account connected (OAuth 2.0 Client ID/Secret, then Connect X account)"
     elif not x_live:
-        x_status, x_detail = "partial", "User keys set, but publishing is off: add x to SOCIAL_PUBLISHER"
+        x_status, x_detail = "partial", f"@{handle} connected, but publishing is off: add x to SOCIAL_PUBLISHER"
     else:
-        x_status = "error" if es.get("lastError") else "connected"
-        x_detail = es.get("lastError") or f"Posting as @{os.getenv('TWITTER_USERNAME', '').lstrip('@')}"
+        x_status = "error" if (xo.get("lastError") or es.get("lastError")) else "connected"
+        x_detail = xo.get("lastError") or es.get("lastError") or f"Posting as @{handle}"
     out.append(_entry(
         "x", "X (Twitter)", "social", x_status, x_detail,
         ["Mentions inbox + agent-drafted replies (Engagement)", "Publishing posts and campaigns"],
-        _vars("TWITTER_BEARER_TOKEN", "TWITTER_USERNAME", *X_ENV),
-        ["developer.x.com → Projects & Apps → your app → User authentication settings: Read and write",
-         "Keys and tokens: API Key and Secret → TWITTER_API_KEY / TWITTER_API_SECRET",
-         "Then (re)generate the Access Token and Secret for @projectpretzel → TWITTER_ACCESS_TOKEN / "
-         "TWITTER_ACCESS_TOKEN_SECRET (tokens made before switching to Read and write can't post)",
-         "Add x to SOCIAL_PUBLISHER. Posting and reading are billed by X's current API plan"],
-        "https://docs.x.com/x-api/posts/manage-tweets/introduction",
-        publishing=x_live, canRead=x_read))
+        _vars("X_CLIENT_ID", "X_CLIENT_SECRET", "TWITTER_BEARER_TOKEN", "TWITTER_USERNAME", "SOCIAL_PUBLISHER"),
+        ["console.x.com → your app → User authentication settings → Set up: App permissions 'Read and write', "
+         "Type of App 'Web App, Automated App or Bot'",
+         f"Callback URI: {xo.get('callbackUrl') or '<PUBLIC_API_URL>' + x_oauth.CALLBACK_PATH}; Website URL: your site",
+         "Save, then copy the OAuth 2.0 Client ID and Client Secret → X_CLIENT_ID / X_CLIENT_SECRET on the backend",
+         "Back here: Connect X account, signed in to x.com as the account that should post",
+         "Add x to SOCIAL_PUBLISHER (e.g. linkedin,x). X bills per request: set a spending limit in the console",
+         "Apps from before Dec 2026 can instead use the four OAuth 1.0a keys: " + " / ".join(X_ENV)],
+        "https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code",
+        publishing=x_live, canRead=x_read, oauth=xo))
 
     pk = bool(os.getenv("POSTIZ_API_KEY", "").strip())
     out.append(_entry(
