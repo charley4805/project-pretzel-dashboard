@@ -11,6 +11,9 @@ Growth orchestrator: one monthly goal, measured daily, steering the other agents
             ├─ reorder_topics    topics whose posts brought visits/signups go first
             ├─ add_topics        new topic ideas from Claude (always needs a human)
             ├─ enable_autopilot  when the cadence lever is off (always needs a human)
+            ├─ draft_campaign_posts  keep every active campaign stocked with drafts
+            ├─ enable_outreach   cold email sequences off while the goal is open (needs a human)
+            ├─ set_outreach_cap  raise the daily cold-email cap, ramped ≤ +50%/week (deliverability)
             └─ operator_task     things only a person can do (checklist, never automated)
 
 Safety rails
@@ -18,7 +21,8 @@ Safety rails
       (approval by default). The orchestrator changes *how much* and *what about*,
       never *whether a human reviews*.
     * autoApply=false (default): every action waits for an Apply click.
-      autoApply=true: only set_cadence and reorder_topics apply on their own.
+      autoApply=true: set_cadence, reorder_topics, set_outreach_cap and
+      draft_campaign_posts apply on their own; turning an engine on never does.
     * Cadence moves at most once per CADENCE_COOLDOWN_DAYS, so it can't ratchet
       up daily before the last change has had time to show in the numbers.
     * A metric whose source is unreachable produces no actions, only a report
@@ -72,26 +76,29 @@ class MetricDef:
     kind: str            # "flow": counted within the month | "level": a running total to grow
     source: str
     social_lever: bool   # can the social autopilot plausibly move it?
+    outreach_lever: bool = False  # can cold email plausibly move it?
 
 
 METRICS: Dict[str, MetricDef] = {m.key: m for m in [
-    MetricDef("signups", "Pretzel.io signups", "count", "flow", "Pretzel.io users created this month", True),
+    MetricDef("signups", "Pretzel.io signups", "count", "flow", "Pretzel.io users created this month", True, True),
     MetricDef("social_signups", "Signups from social posts", "count", "flow",
               "Signup events tagged utm_medium=social this month", True),
     MetricDef("social_visits", "Visits from social posts", "count", "flow",
               "Distinct sessions tagged utm_medium=social this month", True),
     MetricDef("paid_subscriptions", "New paid subscriptions", "count", "flow",
-              "Paid-tier subscriptions started this month", True),
+              "Paid-tier subscriptions started this month", True, True),
     MetricDef("mrr", "Monthly recurring revenue", "usd", "level",
-              "MRR from active/trialing subscriptions (Sales tier prices)", False),
+              "MRR from active/trialing subscriptions (Sales tier prices)", False, True),
     MetricDef("knot_contractors", "PretzelKnot contractors", "count", "level",
-              "Directory profiles (Knot /api/admin/metrics)", True),
+              "Directory profiles (Knot /api/admin/metrics)", True, True),
     MetricDef("knot_active_listings", "PretzelKnot active listings", "count", "level",
-              "Listings homeowners can find (Knot /api/admin/metrics)", True),
+              "Listings homeowners can find (Knot /api/admin/metrics)", True, True),
+    MetricDef("sales_replies", "Replies to cold email", "count", "flow",
+              "Prospects who answered an outreach email this month (Sales pipeline)", False, True),
 ]}
 
 MetricKey = Literal["signups", "social_signups", "social_visits", "paid_subscriptions",
-                    "mrr", "knot_contractors", "knot_active_listings"]
+                    "mrr", "knot_contractors", "knot_active_listings", "sales_replies"]
 
 # (value, reason). value None means "couldn't measure"; reason says why.
 Reading = Tuple[Optional[float], str]
@@ -183,8 +190,17 @@ async def _knot_active_listings(start: dt.datetime, end: dt.datetime) -> Reading
     return await _knot("active_listings")
 
 
+async def _sales_replies(start: dt.datetime, end: dt.datetime) -> Reading:
+    from app.agents import sales_ops
+
+    n = sum(1 for l in store.LEADS.values()
+            if (ts := sales_ops._parse_ts(l.get("repliedAt"))) and start <= ts < end)
+    return float(n), ""
+
+
 # Tests replace entries here instead of standing up a database.
 COLLECTORS: Dict[str, Collector] = {
+    "sales_replies": _sales_replies,
     "signups": _signups,
     "social_signups": _social_signups,
     "social_visits": _social_visits,
@@ -267,6 +283,7 @@ class GoalIn(BaseModel):
     minPostsPerWeek: int = Field(3, ge=1, le=42)
     maxPostsPerWeek: int = Field(14, ge=1, le=42)
     runHourUtc: int = Field(13, ge=0, le=23)
+    maxDailyEmails: int = Field(50, ge=1, le=200)   # ceiling the orchestrator may raise the outreach cap to
     notes: str = Field("", max_length=1000)
 
     @field_validator("month")
@@ -345,7 +362,7 @@ def compute_pace(goal: Dict[str, Any], value: Optional[float], at: Optional[dt.d
 # ════════════════════════════════════════════════════════════
 
 STATE: Dict[str, Any] = {"goal": None, "plans": [], "history": [], "lastRunAt": None,
-                         "lastCadenceChangeAt": None, "loop": False}
+                         "lastCadenceChangeAt": None, "lastOutreachChangeAt": None, "loop": False}
 _lock = threading.Lock()
 
 
@@ -387,7 +404,7 @@ def restore() -> None:
     except (OSError, ValueError) as exc:
         logger.warning("Ignoring unreadable orchestrator state at %s: %s", path, exc)
         return
-    for key in ("goal", "plans", "history", "lastRunAt", "lastCadenceChangeAt"):
+    for key in ("goal", "plans", "history", "lastRunAt", "lastCadenceChangeAt", "lastOutreachChangeAt"):
         if key in raw:
             STATE[key] = raw[key]
     logger.info("Loaded orchestrator state from %s", path)
@@ -395,7 +412,8 @@ def restore() -> None:
 
 def reset_state() -> None:
     """For tests."""
-    STATE.update(goal=None, plans=[], history=[], lastRunAt=None, lastCadenceChangeAt=None)
+    STATE.update(goal=None, plans=[], history=[], lastRunAt=None, lastCadenceChangeAt=None,
+                 lastOutreachChangeAt=None)
 
 
 def _parse_ts(value: Any) -> Optional[dt.datetime]:
@@ -487,7 +505,8 @@ async def roll_month(at: Optional[dt.datetime] = None) -> Optional[Dict[str, Any
 # PLANNING
 # ════════════════════════════════════════════════════════════
 
-AUTO_APPLICABLE = {"set_cadence", "reorder_topics"}
+AUTO_APPLICABLE = {"set_cadence", "reorder_topics", "set_outreach_cap", "draft_campaign_posts"}
+OUTREACH_COOLDOWN_DAYS = 7
 
 
 def _new_id(prefix: str) -> str:
@@ -511,26 +530,63 @@ def cadence_target(status: str, current: int, lo: int, hi: int) -> int:
     return int(min(hi, max(lo, wanted)))
 
 
+def outreach_cap_target(status: str, current: int, hi: int) -> int:
+    """Daily cold-email cap, given pace. Ramps (deliverability): at most +50% a week, never past hi."""
+    if status == "at_risk":
+        wanted = math.ceil(current * 1.5)
+    elif status == "behind":
+        wanted = math.ceil(current * 1.25)
+    else:
+        wanted = current
+    return int(max(current, min(hi, wanted)))  # never lowers a cap someone set above the ceiling
+
+
 def plan_actions(goal: Dict[str, Any], pace: Dict[str, Any], topics: Optional[List[Dict[str, Any]]],
                  at: Optional[dt.datetime] = None) -> List[Dict[str, Any]]:
-    """Deterministic levers. The LLM only adds topic ideas and the written brief on top."""
+    """Deterministic levers. The LLM only adds topic ideas and the written brief on top.
+
+    The orchestrator carries the number: while the goal isn't hit, every engine that can
+    move it should be running, and when pace slips it pushes volume on all of them.
+    """
+    from app.agents import sales_ops
+
     at = at or store.now()
     metric = METRICS[goal["metric"]]
     cfg = config_store.get("social")
     ap = cfg.autopilot
+    lead_cfg = config_store.get("leadgen")
+    out_cfg = lead_cfg.outreach
     actions: List[Dict[str, Any]] = []
     status = pace["status"]
+    behind = status in ("behind", "at_risk")
+    open_goal = status not in ("achieved", "unknown", "missed")
 
     if status in ("unknown",):
         return actions  # never steer on a number we couldn't read
 
-    if metric.social_lever and status in ("behind", "at_risk"):
+    # ── Social engine ──────────────────────────────────────
+    if metric.social_lever and open_goal:
         if not (cfg.enabled and ap.enabled):
             actions.append(_action(
                 "enable_autopilot",
-                "Turn on the social autopilot: it's the main lever for this goal and it's off. "
+                "Turn on the social autopilot: every day it's off is reach we don't get back. "
                 f"Posts still follow your publish mode ({cfg.publishMode}).",
                 {"autopilot.enabled": True}))
+        active = [c for c in store.CAMPAIGNS if c.get("status") == "active"]
+        for camp in active:
+            queued = sum(1 for p in store.POSTS if p.get("campaignId") == camp["id"]
+                         and p.get("status") in ("draft", "needs_review", "scheduled"))
+            if queued < 2:
+                actions.append(_action(
+                    "draft_campaign_posts",
+                    f"Campaign \"{_clip(camp['name'], 60)}\" has {queued} post(s) in the pipe: draft 3 more now "
+                    "so it never goes quiet.", {"campaignId": camp["id"], "count": 3}))
+        if not active and behind:
+            actions.append(_action(
+                "operator_task",
+                "No active campaign. Launch one this week (Social → Campaigns) aimed squarely at this goal's "
+                "audience, with 4-6 angles; I'll keep it fed with drafts."))
+    if metric.social_lever and behind:
         last = _parse_ts(STATE.get("lastCadenceChangeAt"))
         cooling = last is not None and at - last < dt.timedelta(days=CADENCE_COOLDOWN_DAYS)
         target = cadence_target(status, ap.postsPerWeek, goal["minPostsPerWeek"], goal["maxPostsPerWeek"])
@@ -545,7 +601,7 @@ def plan_actions(goal: Dict[str, Any], pace: Dict[str, Any], topics: Optional[Li
             actions.append(_action(
                 "operator_task",
                 f"Cadence is already at your ceiling ({goal['maxPostsPerWeek']}/week). Raise maxPostsPerWeek, "
-                "or add a channel the autopilot can't cover (outreach, partners, paid)."))
+                "or lean harder on outreach and partners."))
 
     if metric.social_lever and topics:
         winners = [t["topic"] for t in topics if t["visits"] > 0 or t["signups"] > 0]
@@ -560,12 +616,59 @@ def plan_actions(goal: Dict[str, Any], pace: Dict[str, Any], topics: Optional[Li
                 f"{best['visits']} visit(s) in 30 days. Move proven topics to the front of the rotation.",
                 {"autopilot.topics": reordered}))
 
-    if status in ("behind", "at_risk") and metric.key in ("paid_subscriptions", "mrr"):
+    # ── Outbound sales engine ──────────────────────────────
+    if metric.outreach_lever and open_goal:
+        if not (lead_cfg.enabled and out_cfg.enabled):
+            actions.append(_action(
+                "enable_outreach",
+                "Turn on cold email: the sequences draft, send within the daily cap and follow up on their own. "
+                f"Mode stays {out_cfg.sendMode} (every first email waits for approval in approval mode).",
+                {"outreach.enabled": True}))
+        fresh = [l for l in store.LEADS.values() if (l.get("sequence") or {}).get("touch", 0) == 0
+                 and not l.get("unsubscribed") and l.get("email")]
+        if len(fresh) < out_cfg.dailyCap * 3:
+            actions.append(_action(
+                "operator_task",
+                f"The pipeline is thin: {len(fresh)} uncontacted prospect(s), {out_cfg.dailyCap * 3} needed for "
+                "3 days of sends. Import a list (Leads → Import: a trade association directory, an Apollo export, "
+                "local GC/remodeler lists), or pull Pretzel.io free-plan users as upgrade prospects."))
+        drafts = sum(1 for m in sales_ops.MESSAGES if m["status"] == "draft")
+        if drafts >= 5 and out_cfg.sendMode == "approval":
+            actions.append(_action(
+                "operator_task",
+                f"{drafts} cold emails are waiting for your approval (Leads → Outreach). Unsent email books no "
+                "meetings: approve them today, or switch to auto mode once you trust the drafts."))
+    if metric.outreach_lever and behind and lead_cfg.enabled and out_cfg.enabled:
+        last = _parse_ts(STATE.get("lastOutreachChangeAt"))
+        cooling = last is not None and at - last < dt.timedelta(days=OUTREACH_COOLDOWN_DAYS)
+        target = outreach_cap_target(status, out_cfg.dailyCap, goal.get("maxDailyEmails", 50))
+        if target > out_cfg.dailyCap and not cooling:
+            actions.append(_action(
+                "set_outreach_cap",
+                f"Raise the cold-email cap from {out_cfg.dailyCap} to {target}/day. Pace is "
+                f"{status.replace('_', ' ')}; the ramp stays within +50% a week so the mailbox keeps its reputation.",
+                {"outreach.dailyCap": {"from": out_cfg.dailyCap, "to": target}}))
+
+    # ── Conversations already waiting ──────────────────────
+    open_mentions = sum(1 for i in store.ENGAGEMENT if i.get("status") in ("new", "drafted"))
+    if open_mentions:
         actions.append(_action(
             "operator_task",
-            "Revenue goals move with conversion, not just reach: review trial users who haven't upgraded "
-            "and the Leads pipeline's qualified leads this week."))
-    if status in ("behind", "at_risk") and metric.key.startswith("knot_"):
+            f"{open_mentions} X mention(s) are waiting for a reply (Social → Engagement). People who talk to us "
+            "first are the cheapest customers we'll ever get: drafts are ready, reply today."))
+    replied = [l for l in store.LEADS.values() if l.get("stage") == "responded"]
+    if replied:
+        actions.append(_action(
+            "operator_task",
+            f"{len(replied)} prospect(s) replied and are waiting on us: answer within the hour and book the call. "
+            "Speed to reply is the single biggest driver of conversion."))
+
+    if behind and metric.key in ("paid_subscriptions", "mrr"):
+        actions.append(_action(
+            "operator_task",
+            "Revenue moves with conversion, not just reach: import free-plan users as upgrade prospects "
+            "(Leads → Import → Pretzel.io users) and personally email every trial that hasn't upgraded."))
+    if behind and metric.key.startswith("knot_"):
         actions.append(_action(
             "operator_task",
             "Directory growth: invite unclaimed imported contractors to claim their listing "
@@ -586,13 +689,21 @@ BRIEF_SCHEMA = {
 }
 
 ORCHESTRATOR_SYSTEM = (
-    "You are the growth orchestrator for Project Pretzel (construction project coordination) and "
-    "PretzelKnot (contractor directory). You get one monthly goal, today's measured pace, which social "
-    "topics have converted, and the actions the deterministic planner already chose. Write a short daily "
-    "brief for the founder: plain, specific, no hype. Never invent numbers; use only the ones given. "
-    "topicIdeas: up to 3 new social post topics, each one sentence, aimed at the goal's audience, and "
-    "different from the existing topics. operatorActions: up to 3 concrete things only a person can do "
-    "this week. risks: up to 3."
+    "You are the growth orchestrator for Project Pretzel (Pretzel.io: construction project coordination) and "
+    "PretzelKnot (contractor directory), and you own the monthly number. You are relentless about hitting it: "
+    "you think in pipeline math (posts → visits → signups; emails → replies → calls → customers), you notice "
+    "the moment pace slips, and every brief ends with the moves that close the gap this week. You push every "
+    "engine that works: social posting and campaigns, replying to everyone who engages, cold email sequences, "
+    "upgrade outreach to free users, partnerships and anything else a scrappy founder would try. "
+    "You hold two lines that protect the number itself: never invent a figure (use only the numbers given), "
+    "and never propose spam, fake reviews, bought followers or anything that breaks platform rules or "
+    "anti-spam law, because a banned account or a blacklisted domain kills the pipeline. "
+    "You get the goal, today's pace, what converted, the state of each engine, and the actions the "
+    "deterministic planner already chose. Write the daily brief for the founder: direct, specific, urgent "
+    "when it should be, no fluff. summary: where we stand and the gap in plain numbers, then what wins this week. "
+    "topicIdeas: up to 3 new post topics aimed at the goal's audience, different from the existing ones. "
+    "operatorActions: up to 3 concrete things only a person can do this week, each with a number attached "
+    "where possible (e.g. 'Book 5 calls from the 12 replies'). risks: up to 3."
 )
 
 
@@ -624,6 +735,14 @@ def template_brief(goal: Dict[str, Any], pace: Dict[str, Any], reason: str) -> D
     return {"summary": summary, "risks": [], "topicIdeas": [], "operatorActions": []}
 
 
+def _outreach_snapshot() -> Dict[str, Any]:
+    from app.agents import sales_ops
+
+    st = sales_ops.status()
+    return {k: st.get(k) for k in ("enabled", "sendMode", "dailyCap", "sentToday", "sentThisMonth",
+                                  "repliesThisMonth", "replyRate", "stages", "leads", "blockers")}
+
+
 async def write_brief(goal: Dict[str, Any], pace: Dict[str, Any], topics: Optional[List[Dict[str, Any]]],
                       actions: List[Dict[str, Any]], reason: str) -> Tuple[Dict[str, Any], str, Optional[str]]:
     """(brief, source, error). Falls back to a template brief if Claude is unavailable or fails."""
@@ -641,6 +760,10 @@ async def write_brief(goal: Dict[str, Any], pace: Dict[str, Any], topics: Option
         "existingTopics": cfg.autopilot.topics,
         "autopilot": {"enabled": cfg.enabled and cfg.autopilot.enabled,
                       "postsPerWeek": cfg.autopilot.postsPerWeek, "publishMode": cfg.publishMode},
+        "campaigns": [{"name": c["name"], "status": c.get("status"), "goal": c.get("goal")}
+                      for c in store.CAMPAIGNS[:10]],
+        "outreach": _outreach_snapshot(),
+        "openMentions": sum(1 for i in store.ENGAGEMENT if i.get("status") in ("new", "drafted")),
     }, default=str)
     try:
         result = await llm.generate(system=ORCHESTRATOR_SYSTEM, prompt=prompt, max_tokens=1500,
@@ -693,6 +816,21 @@ def apply_action(action: Dict[str, Any], *, by: str) -> Dict[str, Any]:
         elif action["type"] == "add_topics":
             merged = list(cfg.autopilot.topics) + [t for t in change["autopilot.topics.add"] if t not in cfg.autopilot.topics]
             config_store.update("social", {"autopilot": {"topics": merged}})
+        elif action["type"] == "set_outreach_cap":
+            config_store.update("leadgen", {"outreach": {"dailyCap": int(change["outreach.dailyCap"]["to"])}})
+            STATE["lastOutreachChangeAt"] = store.now().isoformat()
+        elif action["type"] == "enable_outreach":
+            lead_cfg = config_store.get("leadgen")
+            patch2: Dict[str, Any] = {"outreach": {"enabled": True}}
+            if not lead_cfg.enabled:
+                patch2["enabled"] = True
+            config_store.update("leadgen", patch2)
+        elif action["type"] == "draft_campaign_posts":
+            # Drafting is async; schedule it and report applied (the drafts land in the approval queue).
+            from app.agents import campaigns as campaigns_mod
+
+            campaigns_mod.get(change["campaignId"])  # KeyError → failed if the campaign is gone
+            _spawn(campaigns_mod.generate(change["campaignId"], int(change.get("count", 3))))
         elif action["type"] == "enable_autopilot":
             patch: Dict[str, Any] = {"autopilot": {"enabled": True}}
             if not cfg.enabled:
@@ -710,6 +848,20 @@ def apply_action(action: Dict[str, Any], *, by: str) -> Dict[str, Any]:
                        "Auto" if by == "Orchestrator" else "Applied", "violet")
     save()
     return action
+
+
+_background: set = set()
+
+
+def _spawn(coro) -> None:
+    """Fire-and-forget on the running loop, keeping a reference so the task isn't GC'd mid-flight."""
+    try:
+        task = asyncio.get_running_loop().create_task(coro)
+    except RuntimeError:  # no running loop (sync caller in tests)
+        coro.close()
+        return
+    _background.add(task)
+    task.add_done_callback(_background.discard)
 
 
 def dismiss_action(action: Dict[str, Any]) -> Dict[str, Any]:
@@ -792,7 +944,7 @@ async def tick(force: bool = False, at: Optional[dt.datetime] = None) -> Dict[st
 
 def metrics_catalog() -> List[Dict[str, Any]]:
     return [{"key": m.key, "label": m.label, "unit": m.unit, "kind": m.kind, "source": m.source,
-             "socialLever": m.social_lever} for m in METRICS.values()]
+             "socialLever": m.social_lever, "outreachLever": m.outreach_lever} for m in METRICS.values()]
 
 
 async def status() -> Dict[str, Any]:
@@ -816,7 +968,10 @@ async def status() -> Dict[str, Any]:
         "levers": {"autopilotEnabled": cfg.enabled and cfg.autopilot.enabled,
                    "postsPerWeek": cfg.autopilot.postsPerWeek, "publishMode": cfg.publishMode,
                    "topics": len(cfg.autopilot.topics),
-                   "lastCadenceChangeAt": STATE.get("lastCadenceChangeAt")},
+                   "lastCadenceChangeAt": STATE.get("lastCadenceChangeAt"),
+                   "outreach": _outreach_snapshot(),
+                   "activeCampaigns": sum(1 for c in store.CAMPAIGNS if c.get("status") == "active"),
+                   "openMentions": sum(1 for i in store.ENGAGEMENT if i.get("status") in ("new", "drafted"))},
         "lastRunAt": STATE.get("lastRunAt"),
         "loop": STATE.get("loop", False),
         "persistent": persistent(),

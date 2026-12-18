@@ -17,3 +17,15 @@ os.environ.update(
 os.environ["SOCIAL_AUTOPILOT_LOOP"] = "false"
 os.environ["ORCHESTRATOR_LOOP"] = "false"
 os.environ.pop("ORCHESTRATOR_STATE_PATH", None)
+
+
+def make_conversation(cid: str, text: str, priority: str = "medium", name: str = "Test Customer"):
+    """Nothing is seeded any more; tests that need a ticket create one."""
+    from app.agents import store
+
+    store.CONVERSATIONS[cid] = {
+        "id": cid, "userName": name, "email": f"{cid}@example.com", "plan": "Pro", "status": "active",
+        "priority": priority, "tags": [], "unread": 1, "ticketNumber": f"#{cid}", "lastMessage": text[:80],
+        "updatedAt": store.now(), "messages": [{"id": f"m-{cid}", "type": "customer", "content": text}],
+    }
+    return store.CONVERSATIONS[cid]

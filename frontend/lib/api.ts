@@ -92,7 +92,7 @@ export interface RuntimeStatus {
 export interface AgentRecord {
   id: string;
   name: string;
-  type: 'support' | 'social' | 'leadgen';
+  type: 'support' | 'social' | 'leadgen' | 'orchestrator';
   status: 'online' | 'busy' | 'warning' | 'error' | 'offline' | 'idle';
   description?: string;
   handle?: string;
@@ -101,7 +101,7 @@ export interface AgentRecord {
 export interface ActivityRecord {
   id: string;
   agentId?: string;
-  agentType: 'support' | 'social' | 'leadgen';
+  agentType: 'support' | 'social' | 'leadgen' | 'orchestrator';
   agentName: string;
   action: string;
   detail: string;
@@ -110,11 +110,35 @@ export interface ActivityRecord {
   badgeColor?: string;
 }
 
+export interface EngineStatus {
+  on: boolean;
+  detail: string | null;
+  publisher?: string;
+  blockers?: string[];
+}
+
 export interface AgentsOverview {
   agents: AgentRecord[];
   summary: { total: number; online: number; busy: number; warning: number; error: number };
   recent_activity: ActivityRecord[];
   runtime: RuntimeStatus;
+  kpis: {
+    openTickets: number;
+    escalatedTickets: number;
+    ticketSource: 'gmail' | 'none';
+    postsAwaitingApproval: number;
+    postsScheduled: number;
+    postsPublishedWeek: number;
+    activeCampaigns: number;
+    openMentions: number;
+    leads: number;
+    emailsSentToday: number;
+    emailDailyCap: number;
+    emailsAwaitingApproval: number;
+    repliesThisMonth: number;
+    replyRate: number | null;
+  };
+  engines: Record<'socialAutopilot' | 'outreach' | 'orchestrator' | 'engagement' | 'supportInbox', EngineStatus>;
 }
 
 export interface GenerationMeta {
@@ -174,7 +198,7 @@ export const fetchSupportConversations = () => request<unknown[]>('/support/conv
 
 /** Where the support console's tickets come from (live Gmail or seeded samples). */
 export interface SupportSource {
-  source: 'gmail' | 'sample';
+  source: 'gmail' | 'none';
   configured: boolean;
   connected: boolean;
   account: string | null;
@@ -307,11 +331,27 @@ export interface ScoringWeights {
   accessibility: number;
 }
 
+export interface OutreachConfig {
+  enabled: boolean;
+  sendMode: 'approval' | 'auto';
+  dailyCap: number;
+  sendHoursUtc: number[];
+  sendDays: number[];
+  followUpDays: number[];
+  autoDraft: boolean;
+  autoScore: boolean;
+  fromName: string;
+  signature: string;
+  postalAddress: string;
+  offer: string;
+}
+
 export interface LeadgenConfig extends BaseAgentConfig {
   kind: 'leadgen';
   idealCustomerProfile: string;
   scoringWeights: ScoringWeights;
   qualifyThreshold: number;
+  outreach?: OutreachConfig;
 }
 
 export interface AgentConfigMap {
@@ -389,7 +429,7 @@ export interface SocialPostRecord {
 }
 
 export interface PublisherStatus {
-  provider: 'linkedin' | 'postiz' | 'dry-run';
+  provider: 'linkedin' | 'x' | 'direct' | 'postiz' | 'dry-run';
   label: string;
   live: boolean;
   canSync: boolean;
@@ -451,7 +491,7 @@ export const fetchSocialAttribution = (days = 30) =>
 
 export type GoalMetric =
   | 'signups' | 'social_signups' | 'social_visits' | 'paid_subscriptions'
-  | 'mrr' | 'knot_contractors' | 'knot_active_listings';
+  | 'mrr' | 'knot_contractors' | 'knot_active_listings' | 'sales_replies';
 
 export type PaceStatus = 'early' | 'ahead' | 'on_track' | 'behind' | 'at_risk' | 'achieved' | 'missed' | 'unknown';
 
@@ -464,6 +504,7 @@ export interface GoalInput {
   minPostsPerWeek: number;
   maxPostsPerWeek: number;
   runHourUtc: number;
+  maxDailyEmails?: number;
   notes: string;
 }
 
@@ -496,7 +537,9 @@ export interface GoalPace {
   status: PaceStatus;
 }
 
-export type OrchestratorActionType = 'set_cadence' | 'reorder_topics' | 'add_topics' | 'enable_autopilot' | 'operator_task';
+export type OrchestratorActionType =
+  | 'set_cadence' | 'reorder_topics' | 'add_topics' | 'enable_autopilot' | 'operator_task'
+  | 'draft_campaign_posts' | 'enable_outreach' | 'set_outreach_cap';
 
 export interface OrchestratorAction {
   id: string;
@@ -532,6 +575,7 @@ export interface GoalMetricOption {
   kind: 'flow' | 'level';
   source: string;
   socialLever: boolean;
+  outreachLever?: boolean;
 }
 
 export interface OrchestratorStatus {
@@ -544,7 +588,10 @@ export interface OrchestratorStatus {
     goalAmount: number | null; status: 'achieved' | 'missed' | 'unknown'; reason: string | null }[];
   metrics: GoalMetricOption[];
   levers: { autopilotEnabled: boolean; postsPerWeek: number; publishMode: 'approval' | 'auto'; topics: number;
-    lastCadenceChangeAt: string | null };
+    lastCadenceChangeAt: string | null;
+    outreach?: { enabled: boolean; sendMode: 'approval' | 'auto'; dailyCap: number; sentToday: number; sentThisMonth: number;
+      repliesThisMonth: number; replyRate: number | null; leads: number; blockers: string[] };
+    activeCampaigns?: number; openMentions?: number };
   lastRunAt: string | null;
   loop: boolean;
   persistent: boolean;
@@ -561,3 +608,206 @@ export const applyOrchestratorAction = (planId: string, actionId: string) =>
   post<OrchestratorAction>(`/orchestrator/plans/${planId}/actions/${actionId}/apply`, {});
 export const dismissOrchestratorAction = (planId: string, actionId: string) =>
   post<OrchestratorAction>(`/orchestrator/plans/${planId}/actions/${actionId}/dismiss`, {});
+
+
+// ── Connections (Settings → Connections) ────────────────────
+
+export type ConnectionStatus = 'connected' | 'partial' | 'error' | 'missing';
+
+export interface Connection {
+  id: string;
+  name: string;
+  category: 'ai' | 'email' | 'social' | 'data';
+  status: ConnectionStatus;
+  detail: string;
+  unlocks: string[];
+  env: { name: string; set: boolean }[];
+  setup: string[];
+  docs: string;
+  publishing?: boolean;
+  tokenExpiresAt?: string | null;
+  account?: string | null;
+  canSend?: boolean | null;
+}
+
+export interface ConnectionsSummary {
+  connections: Connection[];
+  counts: Partial<Record<ConnectionStatus, number>>;
+  publisher: PublisherStatus & { choice: string | null };
+}
+
+export const fetchConnections = () => request<ConnectionsSummary>('/integrations');
+
+// ── Campaigns ───────────────────────────────────────────────
+
+export type CampaignStatus = 'draft' | 'active' | 'paused' | 'completed';
+
+export interface CampaignInput {
+  name: string;
+  description: string;
+  goal: string;
+  audience: string;
+  status: CampaignStatus;
+  platforms: string[];
+  startDate: string | null;
+  endDate: string | null;
+  angles: string[];
+  landingUrl: string;
+  postsPerWeek: number;
+}
+
+export interface CampaignRecord extends CampaignInput {
+  id: string;
+  createdAt: string;
+  posts: number;
+  published: number;
+  scheduled: number;
+  awaitingApproval: number;
+  failed: number;
+  visits: number | null;
+  signups: number | null;
+}
+
+export const fetchCampaigns = () => request<CampaignRecord[]>('/social/campaigns');
+export const createCampaign = (body: CampaignInput) => post<CampaignRecord>('/social/campaigns', body);
+export const updateCampaign = (id: string, body: Partial<CampaignInput>) =>
+  request<CampaignRecord>(`/social/campaigns/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) });
+export const deleteCampaign = (id: string) =>
+  request<{ deleted: string }>(`/social/campaigns/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const generateCampaignPosts = (id: string, count = 3) =>
+  post<{ posts: SocialPostRecord[]; campaign: CampaignRecord }>(`/social/campaigns/${encodeURIComponent(id)}/generate`, { count });
+
+// ── Engagement (X mentions) ─────────────────────────────────
+
+export interface EngagementItem {
+  id: string;
+  externalId: string;
+  platform: 'twitter';
+  actionType: 'mention';
+  userName: string;
+  userHandle: string;
+  content: string;
+  createdAt: string | null;
+  url: string;
+  likes: number;
+  replies: number;
+  status: 'new' | 'drafted' | 'replied' | 'dismissed';
+  draft: string | null;
+  intent?: string;
+  worthReplying?: boolean;
+  flaggedWords?: string[];
+  draftSource?: 'claude' | 'template';
+  reply: { text: string; url: string; by: string; at: string } | null;
+  error?: string | null;
+}
+
+export interface EngagementStatus {
+  configured: boolean;
+  connected: boolean;
+  username: string | null;
+  lastSyncAt: string | null;
+  lastError: string | null;
+  canReply: boolean;
+  total: number;
+  open: number;
+  replied: number;
+}
+
+export const fetchEngagement = () => request<{ items: EngagementItem[]; status: EngagementStatus }>('/social/engagement');
+export const syncEngagement = () => post<{ items: EngagementItem[]; status: EngagementStatus }>('/social/engagement/sync', {});
+export const draftEngagementReply = (id: string, instructions?: string) =>
+  post<EngagementItem>(`/social/engagement/${encodeURIComponent(id)}/draft`, { instructions: instructions || null });
+export const sendEngagementReply = (id: string, text: string) =>
+  post<EngagementItem>(`/social/engagement/${encodeURIComponent(id)}/reply`, { text });
+export const dismissEngagement = (id: string) =>
+  post<EngagementItem>(`/social/engagement/${encodeURIComponent(id)}/dismiss`, {});
+
+// ── Sales outreach (cold email) ─────────────────────────────
+
+export type LeadStage = 'discovered' | 'qualified' | 'contacted' | 'responded' | 'meeting_scheduled' | 'converted' | 'lost';
+
+export interface LeadRecord {
+  id: string;
+  name: string;
+  email?: string;
+  company?: string;
+  role?: string;
+  website?: string;
+  location?: string;
+  industry?: string;
+  source?: string;
+  painPoint?: string;
+  notes?: string;
+  tags?: string[];
+  score: number | null;
+  stage: LeadStage;
+  createdAt?: string;
+  lastContactedAt?: string | null;
+  repliedAt?: string | null;
+  lastReply?: string;
+  unsubscribed?: boolean;
+  sequence?: { touch: number; nextAt: string | null; threadId: string | null; stoppedReason?: string };
+}
+
+export type OutreachStatus = 'draft' | 'approved' | 'sending' | 'sent' | 'failed' | 'cancelled';
+
+export interface OutreachMessage {
+  id: string;
+  leadId: string;
+  to: string;
+  toName?: string;
+  touch: number;
+  subject: string;
+  body: string;
+  status: OutreachStatus;
+  source: 'claude' | 'template';
+  createdAt: string;
+  approvedBy?: string;
+  sentAt?: string;
+  error?: string | null;
+}
+
+export interface SalesStatus {
+  enabled: boolean;
+  sendMode: 'approval' | 'auto';
+  dailyCap: number;
+  sentToday: number;
+  sentThisMonth: number;
+  repliesThisMonth: number;
+  replyRate: number | null;
+  messages: Partial<Record<OutreachStatus, number>>;
+  stages: Partial<Record<LeadStage, number>>;
+  leads: number;
+  suppressed: number;
+  blockers: string[];
+  inSendWindow: boolean;
+  unsubscribeBase: string | null;
+  gmail: { configured: boolean; account: string | null; canSend: boolean | null };
+  lastRunAt: string | null;
+  lastResult: Record<string, unknown> | null;
+  loop: boolean;
+}
+
+export interface ImportResult {
+  added: number;
+  updated: number;
+  skippedCount: number;
+  skipped: { row: string; reason: string }[];
+}
+
+export const fetchLeads = () => request<LeadRecord[]>('/leads/pipeline');
+export const importLeads = (body: { source: string; csv?: string; leads?: Record<string, unknown>[]; tags?: string[] }) =>
+  post<ImportResult>('/leads/import', body);
+export const importPretzelUsers = (limit = 200) => post<ImportResult>('/leads/import/pretzel-users', { limit });
+export const deleteLead = (id: string) =>
+  request<{ deleted: string }>(`/leads/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const fetchSalesStatus = () => request<SalesStatus>('/sales/status');
+export const runSales = () => post<Record<string, unknown>>('/sales/run?force=true', {});
+export const fetchSalesMessages = (status?: OutreachStatus) =>
+  request<OutreachMessage[]>(`/sales/messages${status ? `?status=${status}` : ''}`);
+export const draftSalesEmail = (leadId: string, instructions?: string) =>
+  post<OutreachMessage>(`/sales/leads/${encodeURIComponent(leadId)}/draft`, { instructions: instructions || null });
+export const approveSalesEmail = (id: string, body: { subject?: string; body?: string; sendNow?: boolean }) =>
+  post<OutreachMessage>(`/sales/messages/${encodeURIComponent(id)}/approve`, body);
+export const rejectSalesEmail = (id: string) => post<OutreachMessage>(`/sales/messages/${encodeURIComponent(id)}/reject`, {});
+export const suppressEmail = (email: string) => post<{ suppressed: string }>('/sales/suppress', { email });

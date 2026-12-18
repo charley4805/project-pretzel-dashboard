@@ -2,8 +2,8 @@
 Gmail as the support console's ticket source.
 
 Each Gmail thread that matches GMAIL_SUPPORT_QUERY becomes one conversation in
-store.CONVERSATIONS (id "gm-<threadId>"). Once a sync succeeds, the seeded sample
-conversations are removed, so the console shows only real tickets.
+store.CONVERSATIONS (id "gm-<threadId>"). Gmail is the only ticket source: with
+it unconfigured or failing, the console is empty and says why.
 
     sync     threads.list (one call) -> threads.get only for threads whose
              historyId changed -> parsed off the event loop, applied on it
@@ -50,8 +50,13 @@ logger = logging.getLogger(__name__)
 REQUIRED_ENV = ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN")
 SEND_SCOPES = {"https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/gmail.modify",
                "https://www.googleapis.com/auth/gmail.compose", "https://mail.google.com/"}
+# Mail to the support alias is always a ticket; elsewhere in the inbox only mail
+# whose subject reads like a support request. Override with GMAIL_SUPPORT_QUERY.
+# Threads the sales agent started are never tickets (see outreach_threads).
 _DEFAULT_QUERY = ("in:inbox newer_than:30d "
-                  "(subject:support OR subject:help OR subject:issue OR subject:bug OR subject:problem)")
+                  "(to:support@projectpretzel.org OR subject:support OR subject:help OR subject:issue "
+                  "OR subject:bug OR subject:problem OR subject:refund OR subject:cancel OR subject:billing "
+                  "OR subject:login OR subject:password)")
 ID_PREFIX = "gm-"
 MAX_MESSAGE_CHARS = 4000  # long emails stay readable and keep the agent's prompt bounded
 
@@ -74,6 +79,9 @@ STATUS: Dict[str, Any] = {
 }
 
 _META: Dict[str, Dict[str, Any]] = {}      # threadId -> parsed thread (headers we need to reply)
+# Gmail thread ids of cold-outreach emails (set by sales_ops): replies to those
+# are sales conversations and stay out of the support console.
+outreach_threads: set = set()
 _SENT_BY: Dict[str, str] = {}              # Gmail message id -> console agent name, for replies we sent
 _state: Dict[str, Dict[str, Any]] = {}     # threadId -> {"status", "since"}; persisted
 _state_loaded = False
@@ -409,13 +417,13 @@ def apply(result: Dict[str, Any]) -> None:
             _META.pop(tid, None)
         else:
             _META[tid] = meta
-    keep = {tid for tid in result["order"] if tid in _META}
+    keep = {tid for tid in result["order"] if tid in _META and tid not in outreach_threads}
     for tid in list(_META):
         if tid not in keep:
             _META.pop(tid)
 
-    # Real tickets replace the seeded samples, and threads that left the query leave the console.
-    for cid in [cid for cid, c in store.CONVERSATIONS.items() if c.get("sample") or is_gmail(cid)]:
+    # Threads that left the query leave the console.
+    for cid in [cid for cid in store.CONVERSATIONS if is_gmail(cid)]:
         if not (is_gmail(cid) and _thread_id(cid) in keep):
             store.CONVERSATIONS.pop(cid)
     for tid in keep:
@@ -462,7 +470,7 @@ async def sync(force: bool = False) -> Dict[str, Any]:
 
 def source_status() -> Dict[str, Any]:
     live = STATUS["configured"] and STATUS["connected"]
-    return {**STATUS, "source": "gmail" if live else "sample"}
+    return {**STATUS, "source": "gmail" if live else "none"}
 
 
 # ── Status changes from the console ───────────────────────
