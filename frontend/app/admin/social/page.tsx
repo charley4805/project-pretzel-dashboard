@@ -13,8 +13,8 @@ interface Post {
 
 function Disconnected({ label = 'Disconnected — data unavailable' }: { label?: string }) {
   return (
-    <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/40 px-4 py-3 text-sm text-slate-500">
-      <WifiOff size={14} className="text-red-500/60 shrink-0" />
+    <div className="flex items-center gap-2 rounded-lg border border-line bg-surface/60 px-4 py-3 text-sm text-slate-400">
+      <WifiOff size={14} className="text-pretzel-coral/80 shrink-0" />
       {label}
     </div>
   );
@@ -37,18 +37,18 @@ function LinkedInIcon() {
 function PostCard({ post }: { post: Post }) {
   const isX = post.platform === 'twitter';
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+    <div className="rounded-xl border border-slate-800 bg-surface p-4 space-y-3">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           <div className={`h-7 w-7 rounded-full flex items-center justify-center shrink-0 ${isX ? 'bg-black border border-slate-700' : 'bg-white'}`}>
             {isX ? <XIcon /> : <LinkedInIcon />}
           </div>
           <div>
-            <p className="text-xs font-medium text-white leading-tight">{post.author}</p>
-            <p className="text-[10px] text-slate-600">{fmtDate(post.created_at)}</p>
+            <p className="text-xs font-medium text-slate-50 leading-tight">{post.author}</p>
+            <p className="text-[10px] text-slate-500">{fmtDate(post.created_at)}</p>
           </div>
         </div>
-        <a href={post.url} target="_blank" rel="noopener noreferrer" className="text-[10px] text-slate-600 hover:text-slate-400 transition-colors">View →</a>
+        <a href={post.url} target="_blank" rel="noopener noreferrer" className="text-[10px] text-slate-500 hover:text-slate-400 transition-colors">View →</a>
       </div>
       <p className="text-sm text-slate-300 leading-relaxed">{post.text}</p>
       <div className="flex items-center gap-4 text-xs text-slate-500 pt-1 border-t border-slate-800/60">
@@ -86,24 +86,24 @@ export default function SocialPage() {
   const filtered = feed === null ? [] : (filter === 'all' ? feed : feed.filter(p => p.platform === filter));
 
   return (
-    <div className="p-4 md:p-6 space-y-6 text-white min-h-screen">
+    <div className="px-4 py-5 md:p-6 space-y-6 text-slate-100 min-h-screen">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">Social Feed</h1>
-        <p className="text-sm text-slate-500 mt-0.5">Latest posts from @projectpretzel on X and LinkedIn</p>
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-50">Social Feed</h1>
+        <p className="text-sm text-slate-400 mt-0.5">Latest posts from @projectpretzel on X and LinkedIn</p>
       </div>
 
       {feed === null ? (
         <Disconnected label="Social feed unavailable — check Twitter and LinkedIn credentials" />
       ) : (
         <>
-          <div className="flex gap-2">
+          <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0">
             {([
               { key: 'all',      label: `All (${feed.length})` },
               { key: 'twitter',  label: `X / Twitter (${feed.filter(p => p.platform === 'twitter').length})` },
               { key: 'linkedin', label: `LinkedIn (${feed.filter(p => p.platform === 'linkedin').length})` },
             ] as const).map(({ key, label }) => (
               <button key={key} onClick={() => setFilter(key)}
-                className={`px-4 py-1.5 rounded-lg text-sm font-medium border transition-colors ${
+                className={`shrink-0 whitespace-nowrap px-4 py-1.5 rounded-lg text-sm font-medium border transition-colors ${
                   filter === key ? 'bg-amber-500/10 border-amber-500/30 text-amber-300' : 'border-slate-700 text-slate-500 hover:text-slate-300 hover:border-slate-600'
                 }`}>
                 {label}
@@ -114,7 +114,7 @@ export default function SocialPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filtered.map(post => <PostCard key={post.id} post={post} />)}
           </div>
-          {filtered.length === 0 && <p className="text-center py-12 text-slate-600 text-sm">No posts to display</p>}
+          {filtered.length === 0 && <p className="text-center py-12 text-slate-400 text-sm">No posts to display</p>}
         </>
       )}
     </div>

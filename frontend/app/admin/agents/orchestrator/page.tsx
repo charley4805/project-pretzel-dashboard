@@ -46,7 +46,7 @@ function when(iso: string | null | undefined) {
 }
 
 const card = 'bg-slate-900/60 border border-slate-800 rounded-xl p-5';
-const input = 'w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-violet-500';
+const input = 'w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-pretzel-pollen';
 
 function StatusPill({ status }: { status: PaceStatus }) {
   const s = STATUS_STYLE[status] ?? STATUS_STYLE.unknown;
@@ -125,7 +125,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 const DEFAULT_GOAL: GoalInput = {
   metric: 'signups', target: 50, month: null, autoApply: false, repeat: true,
-  minPostsPerWeek: 3, maxPostsPerWeek: 14, runHourUtc: 13, notes: '',
+  minPostsPerWeek: 3, maxPostsPerWeek: 14, runHourUtc: 13, maxDailyEmails: 50, notes: '',
 };
 
 function GoalForm({ initial, metrics, onSaved, onCancel }: {
@@ -151,7 +151,7 @@ function GoalForm({ initial, metrics, onSaved, onCancel }: {
 
   return (
     <div className={card}>
-      <h2 className="text-base font-semibold text-slate-100 flex items-center gap-2"><Target size={16} className="text-violet-400" /> Monthly goal</h2>
+      <h2 className="text-base font-semibold text-slate-100 flex items-center gap-2"><Target size={16} className="text-amber-400" /> Monthly goal</h2>
       <p className="text-sm text-slate-400 mt-1">One number for this month. The orchestrator measures it daily, works out the pace, and adjusts the other agents.</p>
 
       <div className="mt-5 grid gap-4 md:grid-cols-2">
@@ -163,7 +163,8 @@ function GoalForm({ initial, metrics, onSaved, onCancel }: {
           {metric && (
             <span className="mt-1 block text-[11px] text-slate-500">
               {metric.source}. {metric.kind === 'level' ? 'Target is the total to reach by month end.' : 'Counted within the month.'}
-              {!metric.socialLever && ' The social autopilot can’t move this one; expect operator tasks, not cadence changes.'}
+              {!metric.socialLever && !metric.outreachLever && ' Neither social nor cold email can move this one directly; expect operator tasks.'}
+              {metric.outreachLever && ' Cold email outreach is a lever for this metric.'}
             </span>
           )}
         </label>
@@ -180,6 +181,10 @@ function GoalForm({ initial, metrics, onSaved, onCancel }: {
           <input type="number" min={1} max={42} className={input} value={g.maxPostsPerWeek} onChange={(e) => set('maxPostsPerWeek', Number(e.target.value))} />
         </label>
         <label className="block">
+          <span className="text-xs text-slate-400">Cold email: max sends/day the orchestrator may ramp to</span>
+          <input type="number" min={1} max={200} className={input} value={g.maxDailyEmails ?? 50} onChange={(e) => set('maxDailyEmails', Number(e.target.value))} />
+        </label>
+        <label className="block">
           <span className="text-xs text-slate-400">Daily run (UTC hour)</span>
           <input type="number" min={0} max={23} className={input} value={g.runHourUtc} onChange={(e) => set('runHourUtc', Number(e.target.value))} />
         </label>
@@ -191,13 +196,13 @@ function GoalForm({ initial, metrics, onSaved, onCancel }: {
 
       <div className="mt-4 space-y-2">
         <label className="flex items-start gap-2 text-sm text-slate-300">
-          <input type="checkbox" className="mt-1 accent-violet-500" checked={g.autoApply} onChange={(e) => set('autoApply', e.target.checked)} />
-          <span>Apply cadence and topic-order changes automatically
-            <span className="block text-[11px] text-slate-500">Within your floor and ceiling. New topics and turning the autopilot on always wait for you, and posts still follow Social’s publish mode.</span>
+          <input type="checkbox" className="mt-1 accent-[#FFC857]" checked={g.autoApply} onChange={(e) => set('autoApply', e.target.checked)} />
+          <span>Let the orchestrator pull its levers automatically
+            <span className="block text-[11px] text-slate-500">Cadence, topic order, campaign post drafts and the cold-email ramp, all within your floor, ceiling and email max. Turning engines on and new topics always wait for you; posts and emails still follow their own approval modes.</span>
           </span>
         </label>
         <label className="flex items-start gap-2 text-sm text-slate-300">
-          <input type="checkbox" className="mt-1 accent-violet-500" checked={g.repeat} onChange={(e) => set('repeat', e.target.checked)} />
+          <input type="checkbox" className="mt-1 accent-[#FFC857]" checked={g.repeat} onChange={(e) => set('repeat', e.target.checked)} />
           <span>Carry this goal into next month</span>
         </label>
       </div>
@@ -205,7 +210,7 @@ function GoalForm({ initial, metrics, onSaved, onCancel }: {
       {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
       <div className="mt-5 flex gap-2">
         <button onClick={submit} disabled={saving || !(g.target > 0)}
-          className="inline-flex items-center gap-2 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-4 py-2 text-sm font-medium text-white">
+          className="inline-flex items-center gap-2 rounded-lg bg-pretzel-pollen hover:bg-[#FFD47A] disabled:opacity-50 px-4 py-2 text-sm font-semibold text-[#1C1406]">
           {saving && <Loader2 size={14} className="animate-spin" />} Save goal
         </button>
         {onCancel && <button onClick={onCancel} className="rounded-lg px-4 py-2 text-sm text-slate-300 hover:bg-slate-800">Cancel</button>}
@@ -218,7 +223,8 @@ function GoalForm({ initial, metrics, onSaved, onCancel }: {
 
 const ACTION_LABEL: Record<OrchestratorAction['type'], string> = {
   set_cadence: 'Cadence', reorder_topics: 'Topic order', add_topics: 'New topics',
-  enable_autopilot: 'Autopilot', operator_task: 'For you',
+  enable_autopilot: 'Autopilot', operator_task: 'For you', draft_campaign_posts: 'Campaign posts',
+  enable_outreach: 'Cold email', set_outreach_cap: 'Email volume',
 };
 
 function ActionRow({ action, onApply, onDismiss, busy }: {
@@ -227,7 +233,7 @@ function ActionRow({ action, onApply, onDismiss, busy }: {
   const open = action.status === 'proposed' || action.status === 'todo' || action.status === 'failed';
   return (
     <div className="flex items-start gap-3 rounded-lg border border-slate-800 bg-slate-950/40 px-4 py-3">
-      <span className="mt-0.5 shrink-0 rounded-md bg-violet-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-violet-300">
+      <span className="mt-0.5 shrink-0 rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
         {ACTION_LABEL[action.type]}
       </span>
       <div className="flex-1 min-w-0">
@@ -313,10 +319,10 @@ export default function OrchestratorPage() {
   const goal = data?.goal;
 
   return (
-    <div className="p-6 lg:p-8 max-w-6xl mx-auto space-y-6">
+    <div className="px-4 py-5 md:p-6 lg:p-8 max-w-6xl mx-auto space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-50 flex items-center gap-2"><Gauge className="text-violet-400" /> Growth Orchestrator</h1>
+          <h1 className="text-2xl font-bold text-slate-50 flex items-center gap-2"><Gauge className="text-amber-400" /> Growth Orchestrator</h1>
           <p className="text-sm text-slate-400 mt-1">Sets the pace for one monthly goal and steers the social autopilot toward it. You stay the approval gate.</p>
         </div>
         <div className="flex items-center gap-2">
@@ -337,7 +343,7 @@ export default function OrchestratorPage() {
       )}
       {notice && <div className="rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-sm text-slate-300">{notice}</div>}
       {data && !data.persistent && (
-        <div className="flex items-center gap-2 rounded-lg border border-amber-400/40 bg-amber-100 px-4 py-2 text-sm text-amber-900">
+        <div className="flex items-center gap-2 rounded-lg border border-amber-400/40 bg-amber-500/10 px-4 py-2 text-sm text-amber-200">
           <AlertTriangle size={14} /> No volume configured (AGENT_CONFIG_PATH): the goal and plans reset on every deploy.
         </div>
       )}
@@ -359,17 +365,24 @@ export default function OrchestratorPage() {
             <PaceCard pace={data.pace} measureError={data.measureError} onEdit={() => setEditing(true)} onClear={onClear} />
           </div>
           <div className={card}>
-            <h3 className="text-sm font-medium text-slate-300 flex items-center gap-2"><Settings2 size={14} className="text-violet-400" /> Levers</h3>
+            <h3 className="text-sm font-medium text-slate-300 flex items-center gap-2"><Settings2 size={14} className="text-amber-400" /> Levers</h3>
             <dl className="mt-3 space-y-2.5 text-sm">
               <Row k="Social autopilot" v={data.levers.autopilotEnabled ? 'On' : 'Off'} warn={!data.levers.autopilotEnabled} />
               <Row k="Cadence" v={`${data.levers.postsPerWeek}/week (${goal.minPostsPerWeek}–${goal.maxPostsPerWeek})`} />
               <Row k="Publish mode" v={data.levers.publishMode === 'approval' ? 'You approve each post' : 'Auto (clean posts)'} />
               <Row k="Topics in rotation" v={String(data.levers.topics)} />
+              <Row k="Active campaigns" v={String(data.levers.activeCampaigns ?? 0)} />
+              <Row k="Cold email" v={data.levers.outreach
+                ? data.levers.outreach.enabled
+                  ? `${data.levers.outreach.sentToday}/${data.levers.outreach.dailyCap} today · ${data.levers.outreach.sendMode === 'auto' ? 'auto-send' : 'you approve'}`
+                  : 'Off'
+                : '—'} warn={!data.levers.outreach?.enabled || (data.levers.outreach?.blockers?.length ?? 0) > 0} />
+              <Row k="Open X mentions" v={String(data.levers.openMentions ?? 0)} />
               <Row k="Changes" v={goal.autoApply ? 'Auto within bounds' : 'Wait for you'} />
               <Row k="Daily run" v={`${String(goal.runHourUtc).padStart(2, '0')}:00 UTC${data.loop ? '' : ' (loop off)'}`} />
               <Row k="Last run" v={when(data.lastRunAt)} />
             </dl>
-            <Link href="/admin/agents/settings" className="mt-4 inline-block text-xs text-violet-300 hover:text-violet-200">Social settings →</Link>
+            <Link href="/admin/agents/settings" className="mt-4 inline-block text-xs text-amber-300 hover:text-amber-200">Agent settings →</Link>
           </div>
         </div>
       )}
@@ -377,7 +390,7 @@ export default function OrchestratorPage() {
       {data && goal && !editing && (
         <div className={card}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-medium text-slate-300 flex items-center gap-2"><ListChecks size={14} className="text-violet-400" /> Today’s plan</h3>
+            <h3 className="text-sm font-medium text-slate-300 flex items-center gap-2"><ListChecks size={14} className="text-amber-400" /> Today’s plan</h3>
             {plan && (
               <span className="text-[11px] text-slate-500 flex items-center gap-1.5">
                 <Clock size={11} /> {when(plan.createdAt)} ·
@@ -434,7 +447,7 @@ export default function OrchestratorPage() {
       {data && (data.history.length > 0 || data.plans.length > 1) && (
         <div className="grid gap-6 lg:grid-cols-2">
           <div className={card}>
-            <h3 className="text-sm font-medium text-slate-300 flex items-center gap-2"><History size={14} className="text-violet-400" /> Past months</h3>
+            <h3 className="text-sm font-medium text-slate-300 flex items-center gap-2"><History size={14} className="text-amber-400" /> Past months</h3>
             {data.history.length === 0 ? <p className="mt-3 text-sm text-slate-500">The first month closes on the 1st.</p> : (
               <ul className="mt-3 space-y-2">
                 {data.history.map((h) => {
@@ -453,7 +466,7 @@ export default function OrchestratorPage() {
             )}
           </div>
           <div className={card}>
-            <h3 className="text-sm font-medium text-slate-300 flex items-center gap-2"><Clock size={14} className="text-violet-400" /> Recent runs</h3>
+            <h3 className="text-sm font-medium text-slate-300 flex items-center gap-2"><Clock size={14} className="text-amber-400" /> Recent runs</h3>
             <ul className="mt-3 space-y-2">
               {data.plans.slice(0, 8).map((p) => (
                 <li key={p.id} className="flex items-center justify-between gap-3 text-sm">

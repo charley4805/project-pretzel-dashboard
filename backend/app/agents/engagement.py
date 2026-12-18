@@ -1,0 +1,252 @@
+"""
+Engagement: real mentions of our X account, an agent-drafted reply for each, and
+a human click to send it.
+
+    X mentions (GET /2/users/:id/mentions, app bearer token, read-only)
+        └─▶ store.ENGAGEMENT  (persisted: engagement-state.json on the volume)
+              └─ draft_reply()  social agent writes ≤280 chars in the brand voice
+                    └─ send_reply()  POST /2/tweets as a reply (needs the X account connected)
+
+Why replies are never sent automatically: X's automation rules forbid automated
+unsolicited replies and mentions, and an account that auto-replies gets
+restricted. Replying to people who mentioned *us* is allowed; we still keep a
+person on the send button so one bad draft can't cost the account.
+
+LinkedIn: reading comments on our posts needs the Community Management API
+(r_member_social / r_organization_social_feed), which self-serve apps don't get.
+Until it is approved, LinkedIn engagement is done on LinkedIn itself.
+
+Reads cost money on X's API plans, so mentions are fetched at most every
+ENGAGEMENT_SYNC_SECONDS (default 900) and only the newest page (since_id).
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+from typing import Any, Dict, List, Optional
+
+import httpx
+
+from app.agents import store
+from app.agents.jsonstate import JsonFile
+from app.agents.llm import AgentRuntimeError, get_llm
+
+logger = logging.getLogger(__name__)
+
+X_API = "https://api.x.com/2"
+MAX_ITEMS = 300
+_file = JsonFile("ENGAGEMENT_STATE_PATH", "engagement-state.json")
+
+STATUS: Dict[str, Any] = {"configured": False, "connected": False, "username": None, "userId": None,
+                          "lastSyncAt": None, "lastError": None, "sinceId": None, "canReply": False}
+_last_sync = 0.0
+_lock: Optional[asyncio.Lock] = None
+_transport: Optional[httpx.AsyncBaseTransport] = None  # tests
+
+
+def configured() -> bool:
+    return bool(os.getenv("TWITTER_BEARER_TOKEN", "").strip() and os.getenv("TWITTER_USERNAME", "").strip())
+
+
+def _interval() -> float:
+    try:
+        return max(60.0, float(os.getenv("ENGAGEMENT_SYNC_SECONDS", "900")))
+    except ValueError:
+        return 900.0
+
+
+def persist() -> None:
+    _file.save({"items": store.ENGAGEMENT[:MAX_ITEMS],
+                "status": {k: STATUS[k] for k in ("userId", "sinceId", "lastSyncAt")}})
+
+
+def restore() -> None:
+    raw = _file.load()
+    known = {i["id"] for i in store.ENGAGEMENT}
+    store.ENGAGEMENT.extend(i for i in raw.get("items", []) if isinstance(i, dict) and i.get("id") not in known)
+    for k, v in (raw.get("status") or {}).items():
+        if k in STATUS:
+            STATUS[k] = v
+
+
+async def _get(path: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    token = os.getenv("TWITTER_BEARER_TOKEN", "").strip()
+    try:
+        async with httpx.AsyncClient(timeout=20, transport=_transport) as client:
+            resp = await client.get(f"{X_API}{path}", params=params, headers={"Authorization": f"Bearer {token}"})
+    except httpx.HTTPError as exc:
+        raise AgentRuntimeError(f"X unreachable ({type(exc).__name__})", 502) from exc
+    if resp.status_code == 401:
+        raise AgentRuntimeError("X rejected TWITTER_BEARER_TOKEN (revoked or wrong); regenerate it", 502)
+    if resp.status_code == 403:
+        raise AgentRuntimeError(f"X refused the read (your API plan may not include it): {resp.text[:200]}", 502)
+    if resp.status_code == 429:
+        raise AgentRuntimeError("X read limit reached; mentions will refresh later", 429)
+    if resp.status_code >= 400:
+        raise AgentRuntimeError(f"X {resp.status_code}: {resp.text[:200]}", 502)
+    return resp.json() or {}
+
+
+def _item(tweet: Dict[str, Any], users: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    author = users.get(str(tweet.get("author_id")), {})
+    m = tweet.get("public_metrics") or {}
+    handle = author.get("username") or "unknown"
+    return {
+        "id": f"x-{tweet['id']}",
+        "externalId": str(tweet["id"]),
+        "platform": "twitter",
+        "actionType": "mention",
+        "userName": author.get("name") or handle,
+        "userHandle": f"@{handle}",
+        "content": tweet.get("text", ""),
+        "createdAt": tweet.get("created_at"),
+        "url": f"https://x.com/{handle}/status/{tweet['id']}",
+        "likes": m.get("like_count", 0),
+        "replies": m.get("reply_count", 0),
+        "status": "new",        # new | drafted | replied | dismissed
+        "draft": None,
+        "reply": None,
+    }
+
+
+async def sync(force: bool = False) -> Dict[str, Any]:
+    """Pull new mentions if due. Never raises: errors land in STATUS."""
+    global _last_sync, _lock
+    from app.agents.publisher import x_configured
+
+    STATUS.update(configured=configured(), username=os.getenv("TWITTER_USERNAME", "").lstrip("@") or None,
+                  canReply=x_configured())
+    if not STATUS["configured"]:
+        return STATUS
+    _lock = _lock or asyncio.Lock()
+    async with _lock:
+        if not force and time.monotonic() - _last_sync < _interval():
+            return STATUS
+        _last_sync = time.monotonic()
+        try:
+            if not STATUS["userId"]:
+                user = await _get(f"/users/by/username/{STATUS['username']}")
+                STATUS["userId"] = (user.get("data") or {}).get("id")
+                if not STATUS["userId"]:
+                    raise AgentRuntimeError(f"X user @{STATUS['username']} not found", 404)
+            params = {"max_results": 50, "tweet.fields": "created_at,author_id,public_metrics,conversation_id",
+                      "expansions": "author_id", "user.fields": "username,name"}
+            if STATUS["sinceId"]:
+                params["since_id"] = STATUS["sinceId"]
+            data = await _get(f"/users/{STATUS['userId']}/mentions", params)
+        except AgentRuntimeError as exc:
+            STATUS.update(lastError=str(exc))
+            return STATUS
+        users = {str(u["id"]): u for u in (data.get("includes") or {}).get("users", [])}
+        known = {i["id"] for i in store.ENGAGEMENT}
+        fresh = [_item(t, users) for t in data.get("data") or [] if f"x-{t['id']}" not in known]
+        store.ENGAGEMENT[:0] = fresh
+        del store.ENGAGEMENT[MAX_ITEMS:]
+        newest = (data.get("meta") or {}).get("newest_id")
+        STATUS.update(connected=True, lastError=None, lastSyncAt=store.now().isoformat(),
+                      sinceId=newest or STATUS["sinceId"])
+        if fresh:
+            store.log_activity(store.ROUTING["engagement"], f"{len(fresh)} new mention(s) on X",
+                               ", ".join(i["userHandle"] for i in fresh[:3]), "Engage", "sky")
+        persist()
+    return STATUS
+
+
+def get_item(item_id: str) -> Dict[str, Any]:
+    item = next((i for i in store.ENGAGEMENT if i["id"] == item_id), None)
+    if item is None:
+        raise KeyError(item_id)
+    return item
+
+
+REPLY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "reply": {"type": "string", "description": "The reply, at most 270 characters"},
+        "intent": {"type": "string", "enum": ["question", "praise", "complaint", "lead", "spam", "other"]},
+        "worthReplying": {"type": "boolean"},
+    },
+    "required": ["reply", "intent", "worthReplying"],
+    "additionalProperties": False,
+}
+
+
+async def draft_reply(item_id: str, instructions: Optional[str] = None) -> Dict[str, Any]:
+    from app.agents.config import store as config_store
+    from app.agents.prompts import social_system
+    from app.agents.runtime import _require_enabled, find_prohibited, working
+
+    item = get_item(item_id)
+    cfg = config_store.get("social")
+    _require_enabled(cfg, "social")
+    llm = get_llm()
+    async with working(store.ROUTING["engagement"]):
+        if llm.available:
+            system = social_system(cfg) + (
+                "\nYou are replying to someone who mentioned our account. Be genuinely helpful and human, "
+                "answer what they asked, and invite a next step only if it fits (a link, a DM, a demo). "
+                "Never argue; for complaints, acknowledge and move it to support@projectpretzel.org.")
+            result = await llm.generate(
+                system=system,
+                prompt=f"Mention from {item['userHandle']} ({item['userName']}):\n{item['content']}\n"
+                       + (f"\nOperator guidance: {instructions}\n" if instructions else "")
+                       + "\nWrite our reply.",
+                max_tokens=1000, model=cfg.model, effort=cfg.effort, json_schema=REPLY_SCHEMA)
+            data = result.data or {}
+            source, model = result.source, result.model
+        else:
+            data = {"reply": f"{item['userHandle']} thanks for the mention! What are you building right now?",
+                    "intent": "other", "worthReplying": True}
+            source, model = "template", None
+    text = (data.get("reply") or "")[:280]
+    item.update(draft=text, intent=data.get("intent"), worthReplying=bool(data.get("worthReplying", True)),
+                flaggedWords=find_prohibited(text, cfg.prohibitedWords), status="drafted",
+                draftSource=source, draftModel=model)
+    persist()
+    return item
+
+
+async def send_reply(item_id: str, text: str, by: str) -> Dict[str, Any]:
+    from app.agents.publisher import PublishError, build_x_publisher
+
+    item = get_item(item_id)
+    if item.get("status") == "replied":
+        raise AgentRuntimeError("Already replied", 409)
+    text = text.strip()
+    if not text or len(text) > 280:
+        raise AgentRuntimeError("A reply must be 1-280 characters", 422)
+    from app.agents.config import store as config_store
+    from app.agents.social_ops import strip_links
+
+    if getattr(config_store.get("social"), "xNoLinks", False) and strip_links(text)[1]:
+        raise AgentRuntimeError("This reply has a link, and 'No links on X' is on (X bills a post with a link "
+                                "about 13x a plain one). Remove the link, or turn the setting off.", 422)
+    xp = build_x_publisher()
+    if xp is None:
+        raise AgentRuntimeError("Posting to X isn't connected: Settings → Connections → Connect X account", 503)
+    try:
+        tweet = await xp.reply(text, item["externalId"])
+    except PublishError as exc:
+        item["error"] = str(exc)
+        persist()
+        raise
+    item.update(status="replied", reply={"text": text, "id": tweet["id"], "url": tweet["url"],
+                                         "by": by, "at": store.now().isoformat()}, error=None)
+    store.log_activity(store.ROUTING["engagement"], f"Replied to {item['userHandle']}", text[:80], "Live", "emerald")
+    persist()
+    return item
+
+
+def dismiss(item_id: str) -> Dict[str, Any]:
+    item = get_item(item_id)
+    item["status"] = "dismissed"
+    persist()
+    return item
+
+
+def summary() -> Dict[str, Any]:
+    items = store.ENGAGEMENT
+    return {**STATUS, "total": len(items), "open": sum(1 for i in items if i["status"] in ("new", "drafted")),
+            "replied": sum(1 for i in items if i["status"] == "replied"), "persistent": _file.persistent()}

@@ -13,7 +13,7 @@ app = FastAPI(
         "- **Pretzel.io** (FastAPI + Supabase/PostgreSQL): users, projects, contracts, analytics events\n"
         "- **PretzelKnot** (.NET + PostgreSQL): contractor profiles, billing, reviews\n"
         "- **Gmail** (Google Workspace `admin@projectpretzel.org`): support & sales inbox\n"
-        "- **Twitter/X** API v2: posts from @projectpretzel\n"
+        "- **Twitter/X** API v2: mentions (bearer token) and publishing (user keys)\n"
         "- **LinkedIn** API: posts from Project Pretzel company page"
     ),
     version="3.0.0",
@@ -49,9 +49,28 @@ app.include_router(hooks.router, prefix="/api/hooks", tags=["Webhooks"])
 
 @app.on_event("startup")
 async def _start_social_autopilot():
-    from app.agents import social_ops
+    from app.agents import campaigns, engagement, social_ops, vault_state, x_oauth
+    x_oauth.restore()  # connected X account (OAuth 2.0 tokens rotate, so they live on the volume)
+    from app.agents.publisher import restore_channels
+    restore_channels()  # publishing channels switched on from Settings
+    vault_state.load()  # confirmed knowledge-vault answers survive redeploys
     social_ops.restore()  # drafts and scheduled posts survive redeploys (Railway volume)
+    campaigns.restore()
+    engagement.restore()
     social_ops.start_loop()
+
+
+@app.on_event("startup")
+async def _start_sales_outreach():
+    from app.agents import sales_ops
+    sales_ops.restore()  # leads, sequences, opt-outs (Railway volume)
+    sales_ops.start_loop()
+
+
+@app.on_event("shutdown")
+async def _stop_sales_outreach():
+    from app.agents import sales_ops
+    await sales_ops.stop_loop()
 
 
 @app.on_event("startup")

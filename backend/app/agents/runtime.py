@@ -92,8 +92,14 @@ SUPPORT_SCHEMA = {
         "escalation_reason": {"type": "string"},
         "sentiment": {"type": "string", "enum": ["positive", "neutral", "negative", "very_negative"]},
         "suggested_status": {"type": "string", "enum": ["active", "waiting", "resolved", "escalated"]},
+        "knowledge_gaps": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Questions about company policy or product facts you needed but the knowledge base "
+                           "did not answer, phrased for the owner (e.g. 'What is the max upload size?'). Empty if none.",
+        },
     },
-    "required": ["reply", "needs_escalation", "escalation_reason", "sentiment", "suggested_status"],
+    "required": ["reply", "needs_escalation", "escalation_reason", "sentiment", "suggested_status", "knowledge_gaps"],
     "additionalProperties": False,
 }
 
@@ -131,8 +137,13 @@ async def support_reply(
     agent_id = store.ROUTING["support_reply"]
     history = conv["messages"]
     last_customer = next((m["content"] for m in reversed(history) if m["type"] == "customer"), conv["lastMessage"])
-    articles = store.search_vault(last_customer, "support")
-    kb = "\n\n".join(f"[{a['title']}]\n{a['content']}" for a in articles) or "(no matching articles)"
+    topic = f"{conv.get('subject', '')} {last_customer}"
+    articles = store.search_vault(topic, "support")  # confirmed answers only
+    unconfirmed = store.search_vault(topic, "support", status="needs_review")
+    kb = "\n\n".join(f"[{a['title']}]\n{a['content']}" for a in articles) or (
+        "(No confirmed article covers this. Do not state any policy, price, limit, timeline or product "
+        "behaviour: say you are confirming with the team and will follow up.)"
+    )
     system = support_system(cfg)
 
     llm = get_llm()
@@ -154,12 +165,14 @@ async def support_reply(
             data = {
                 "reply": (
                     f"Hi {conv['userName'].split()[0]}, thanks for reaching out about this. "
-                    f"I'm looking into it now. {articles[0]['content'] if articles else ''}".strip()
+                    + (articles[0]["content"] if articles
+                       else "I'm confirming the details with the team and will follow up shortly.")
                 ),
                 "needs_escalation": conv["priority"] == "critical",
                 "escalation_reason": "Critical priority" if conv["priority"] == "critical" else "",
                 "sentiment": "neutral",
                 "suggested_status": "active",
+                "knowledge_gaps": [],
             }
             meta = dict(TEMPLATE_META)
 
@@ -194,6 +207,9 @@ async def support_reply(
         "sentiment": data.get("sentiment"),
         "suggestedStatus": data.get("suggested_status"),
         "sources": [a["title"] for a in articles],
+        # Unconfirmed vault questions that match this ticket: confirming them lets the agent use them.
+        "unconfirmedTopics": [{"id": a["id"], "title": a["title"]} for a in unconfirmed],
+        "knowledgeGaps": [g.strip() for g in (data.get("knowledge_gaps") or []) if isinstance(g, str) and g.strip()][:5],
         "sentMessage": sent_message,
         "systemPrompt": system if dry_run else None,
         **meta,

@@ -69,6 +69,46 @@ call; if the call times out or the server dies mid-send, the post is marked fail
 "check LinkedIn before retrying" and is never re-sent automatically. Links get no preview
 card (text with clickable link only).
 
+## Direct X (no Postiz)
+
+`SOCIAL_PUBLISHER=x` posts the X variant through the X API v2 (`POST /2/tweets`) as the
+connected account. `SOCIAL_PUBLISHER=linkedin,x` (alias `direct`) runs both rails: each
+platform's variant goes to its own API, and a platform that fails or has no credentials is
+recorded on the post as skipped/failed instead of blocking the other.
+
+**OAuth 2.0 (all apps; the only option for apps created on or after 1 Dec 2026)**
+
+1. console.x.com → the app → **User authentication settings → Set up**:
+   - App permissions: **Read and write**
+   - Type of App: **Web App, Automated App or Bot** (confidential client)
+   - Callback URI: `https://<backend>/api/hooks/x/oauth/callback` (exact match;
+     Settings → Connections shows the one this deploy expects)
+   - Website URL: your site
+2. Save, then copy the **OAuth 2.0 Client ID and Client Secret** (shown once; regenerate
+   under Keys and tokens if lost) into `X_CLIENT_ID` / `X_CLIENT_SECRET` on the backend.
+3. Dashboard → Settings → Connections → X → **Connect X account**, signed in to x.com as the
+   account that should post, and approve. Scopes: `tweet.read tweet.write users.read offline.access`.
+4. Set `SOCIAL_PUBLISHER=linkedin,x`.
+
+Access tokens last ~2 hours and the backend refreshes them itself. X rotates the refresh
+token on every refresh, so the pair lives in `x-oauth-state.json` on the volume (next to
+`AGENT_CONFIG_PATH`), never in an env var. If the file is lost or X revokes access, the
+card turns red with "Reconnect the X account": press Connect again.
+
+**OAuth 1.0a (apps created before Dec 2026)**: set App permissions = Read and write
+*before* generating the Access Token and Secret (tokens minted while read-only stay
+read-only: `403` on every post), then set `TWITTER_API_KEY`, `TWITTER_API_SECRET`,
+`TWITTER_ACCESS_TOKEN`, `TWITTER_ACCESS_TOKEN_SECRET`. A connected OAuth 2.0 account wins
+when both are present.
+
+**Cost.** X API is pay-per-use: about $0.015 per post, $0.20 per post containing a URL,
+$0.01 per reply. Set a spending limit in the console (Billing → Credits); out of credits,
+X answers `402` and the post shows that reason.
+
+The same connection lets a person send the Engagement Agent's drafted replies to mentions from
+**Social Hub → Engagement**. Replies are never sent automatically: X's automation rules
+forbid unsolicited automated replies, and accounts that do it lose reach or get suspended.
+
 ## Setup with Postiz (multi-network)
 
 1. **Run Postiz.** Either Postiz Cloud, or self-host on Railway from the Postiz
@@ -122,8 +162,8 @@ and are editable from the Publishing tab.
   next to `AGENT_CONFIG_PATH`, i.e. the `/data` volume on Railway), so redeploys keep the
   queue. It's a JSON file, not Postgres: fine for one replica and a few posts a day.
 - The in-process loop assumes one replica; with more, use the cron endpoint.
-- Engagement (replies/mentions) is still sample data. Postiz exposes comments per
-  post; wiring that into the Engagement tab is the natural follow-up.
+- Engagement reads real X mentions (bearer token) and sends human-approved replies (user
+  keys). LinkedIn comments need the Community Management API, which isn't wired yet.
 
 ## Running costs
 

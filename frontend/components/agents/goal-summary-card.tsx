@@ -33,18 +33,18 @@ export function GoalSummaryCard() {
 
   return (
     <Link href="/admin/agents/orchestrator"
-      className="mb-6 flex items-center gap-4 rounded-xl border border-violet-500/25 bg-violet-500/[0.06] px-5 py-4 hover:border-violet-400/50 transition-colors">
-      <Gauge className="text-violet-400 shrink-0" size={22} />
+      className="mb-6 flex items-center gap-4 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-5 py-4 hover:border-amber-400/50 transition-colors">
+      <Gauge className="text-amber-400 shrink-0" size={22} />
       {goal && pace ? (
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
             <span className="font-semibold text-slate-100">Monthly goal: {n(pace.target)} {pace.label}</span>
             <span className="text-slate-400">· {n(pace.progress)} of {n(pace.goalAmount)}</span>
             <span className={TONE[pace.status] ?? 'text-slate-400'}>· {LABEL[pace.status]}</span>
-            {pending > 0 && <span className="text-violet-300">· {pending} action{pending > 1 ? 's' : ''} waiting for you</span>}
+            {pending > 0 && <span className="text-amber-300">· {pending} action{pending > 1 ? 's' : ''} waiting for you</span>}
           </div>
           <div className="mt-2 h-1.5 rounded-full bg-slate-800 overflow-hidden">
-            <div className="h-full bg-violet-500" style={{ width: `${pct}%` }} />
+            <div className="h-full bg-pretzel-pollen" style={{ width: `${pct}%` }} />
           </div>
         </div>
       ) : (

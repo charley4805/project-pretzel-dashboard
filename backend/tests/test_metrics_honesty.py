@@ -69,14 +69,15 @@ def test_knot_success_passes_data_and_secret(monkeypatch):
     assert seen == {"url": "http://knot.test/api/admin/metrics", "secret": "shh"}
 
 
-def test_seeded_support_and_lead_records_are_flagged_sample():
-    convs = client.get("/api/admin/agents/support/conversations").json()
-    leads = client.get("/api/admin/agents/leads/pipeline").json()
-    # Other tests add real records to the shared in-memory store; check the seeds.
-    seeded_convs = [c for c in convs if c["id"] in {str(i) for i in range(1, 16)}]
-    seeded_leads = [l for l in leads if l["id"] in {"l1", "l2", "l3"}]
-    assert len(seeded_convs) == 15 and all(c.get("sample") is True for c in seeded_convs)
-    assert len(seeded_leads) == 3 and all(l.get("sample") is True for l in seeded_leads)
+def test_nothing_is_seeded():
+    from app.agents import store
+
+    # Support tickets, leads, campaigns and engagement only come from real sources.
+    assert not any(c.get("sample") for c in store.CONVERSATIONS.values())
+    assert not any(l.get("sample") for l in store.LEADS.values())
+    assert not any(c["id"].startswith("camp") and c.get("reach") for c in store.CAMPAIGNS)
+    assert not any(i["id"] in ("e1", "e2") for i in store.ENGAGEMENT)
+    assert {a["id"] for a in store.AGENTS} == {"sa-3", "ma-1", "ma-2", "lg-2", "lg-3", "or-1"}
 
 
 def test_health_is_measured_not_hardcoded(monkeypatch):

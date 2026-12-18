@@ -7,7 +7,7 @@ Every field here is honored by runtime.py; nothing is decorative:
     customInstructions   → appended to the agent's system prompt
     support.autoEscalation / escalationTriggers
     social.brandVoice / brandedHashtags / prohibitedWords
-    leadgen.idealCustomerProfile / scoringWeights / qualifyThreshold
+    leadgen.idealCustomerProfile / scoringWeights / qualifyThreshold / outreach (cold email)
 
 Storage: in memory, optionally mirrored to a JSON file when AGENT_CONFIG_PATH
 is set (point it at a mounted volume on Railway so settings survive deploys).
@@ -43,9 +43,11 @@ _ENV_EFFORT = os.getenv("AGENT_EFFORT", "low")
 DEFAULT_EFFORT = _ENV_EFFORT if _ENV_EFFORT in EFFORTS else "low"
 
 DEFAULT_ICP = (
-    "Construction and trades businesses (general contractors, specialty contractors, project owners, "
-    "property developers) and teams who coordinate contractors, roughly 5–500 people, who feel pain "
-    "around project communication, document sprawl, contractor coordination, or billing between parties."
+    "Residential renovation and construction. Primary: general contractors, remodelers and specialty "
+    "trades (roughly 1-50 people) running several jobs at once, who lose time to scattered texts, "
+    "change orders, documents and budgets, and want verified reviews on PretzelKnot to win work. "
+    "Secondary: homeowners in the middle of a renovation. Pain: communication sprawl, lost change "
+    "orders, slow payments, hiring without trustworthy reviews."
 )
 DEFAULT_BRAND_VOICE = (
     "Practical, confident, a little dry-witted; written for builders and operators, not marketers. "
@@ -150,6 +152,9 @@ class SocialConfig(BaseAgentConfig):
     # Links to these hosts get utm_* params so signups are attributable per post.
     trackedDomains: List[str] = Field(default_factory=lambda: ["projectpretzel.org", "pretzelknot.com"])
     utmCampaign: str = Field("always-on", max_length=100, pattern=r"^[A-Za-z0-9_\-]*$")
+    # X bills a post that contains a link about 13x a plain one ($0.20 vs $0.015), so
+    # links (and bare domains X would auto-link) are kept out of the X variant.
+    xNoLinks: bool = True
     autopilot: AutopilotConfig = Field(default_factory=AutopilotConfig)
 
     @field_validator("brandedHashtags")
@@ -182,12 +187,59 @@ class ScoringWeights(BaseModel):
         return round(sum(parts.get(k, 0) * v for k, v in w.items()) / total)
 
 
+class OutreachConfig(BaseModel):
+    """Cold email sequences (sales_ops). Sending is off until a person turns it on.
+
+    Deliverability, not politeness, sets these defaults: a fresh Google Workspace
+    mailbox that jumps to hundreds of cold emails a day gets throttled or
+    suspended, and the whole domain's mail (support included) lands in spam.
+    """
+    model_config = {"extra": "forbid"}
+
+    enabled: bool = False                 # the sender loop drafts, sends and follows up
+    sendMode: Literal["approval", "auto"] = "approval"
+    dailyCap: int = Field(25, ge=1, le=200)
+    sendHoursUtc: List[int] = Field(default_factory=lambda: list(range(14, 22)))  # ~9am-5pm US Eastern
+    sendDays: List[int] = Field(default_factory=lambda: [0, 1, 2, 3, 4])           # Mon-Fri (0 = Monday)
+    followUpDays: List[int] = Field(default_factory=lambda: [3, 5])                # gap before touch 2, 3
+    autoDraft: bool = True                # draft first touches for qualified leads automatically
+    autoScore: bool = True                # score newly imported leads automatically
+    fromName: str = Field("Project Pretzel", max_length=100)
+    signature: str = Field("", max_length=1000)
+    # Required by CAN-SPAM in every commercial email; sending refuses without it.
+    postalAddress: str = Field("", max_length=300)
+    offer: str = Field("A free Lite Renovation workspace, or a 14-day trial of Pro for contractors.",
+                       max_length=1000)
+
+    @field_validator("sendHoursUtc")
+    @classmethod
+    def _hours(cls, v: List[int]) -> List[int]:
+        out = sorted({int(h) for h in v if 0 <= int(h) <= 23})
+        if not out:
+            raise ValueError("sendHoursUtc needs at least one hour between 0 and 23")
+        return out
+
+    @field_validator("sendDays")
+    @classmethod
+    def _days(cls, v: List[int]) -> List[int]:
+        out = sorted({int(d) for d in v if 0 <= int(d) <= 6})
+        if not out:
+            raise ValueError("sendDays needs at least one day (0 = Monday)")
+        return out
+
+    @field_validator("followUpDays")
+    @classmethod
+    def _followups(cls, v: List[int]) -> List[int]:
+        return [max(1, min(int(d), 30)) for d in v][:4]
+
+
 class LeadgenConfig(BaseAgentConfig):
     kind: Literal["leadgen"] = "leadgen"
     effort: Literal["low", "medium", "high"] = "medium"
     idealCustomerProfile: str = Field(DEFAULT_ICP, max_length=3000)
     scoringWeights: ScoringWeights = Field(default_factory=ScoringWeights)
-    qualifyThreshold: int = Field(80, ge=0, le=100)
+    qualifyThreshold: int = Field(70, ge=0, le=100)
+    outreach: OutreachConfig = Field(default_factory=OutreachConfig)
 
 
 AnyConfig = Union[SupportConfig, SocialConfig, LeadgenConfig]
@@ -238,7 +290,7 @@ class ConfigStore:
         """Validate `patch` merged onto the current config without saving (for tests/previews)."""
         current = self._configs[kind].model_dump()
         merged = {**current, **{k: v for k, v in patch.items() if k != "kind"}, "kind": kind}
-        for nested in ("scoringWeights", "autopilot"):
+        for nested in ("scoringWeights", "autopilot", "outreach"):
             if isinstance(patch.get(nested), dict) and isinstance(current.get(nested), dict):
                 merged[nested] = {**current[nested], **patch[nested]}
         return _CLASSES[kind](**merged)

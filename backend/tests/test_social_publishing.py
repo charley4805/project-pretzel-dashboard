@@ -98,8 +98,8 @@ def test_utm_tags_only_our_domains_and_is_idempotent():
 
 
 def test_generated_posts_carry_tracked_links_and_metadata():
-    post = _draft({"twitter": "New guide: https://projectpretzel.org/guide"})
-    assert "utm_content=" + post["id"] in post["variants"]["twitter"]
+    post = _draft({"linkedin": "New guide: https://projectpretzel.org/guide"})
+    assert "utm_content=" + post["id"] in post["variants"]["linkedin"]
     assert post["origin"] == "operator" and post["createdAt"] and post["trackedLinks"]
 
 
@@ -252,7 +252,9 @@ def test_autopilot_auto_mode_schedules_clean_model_posts(postiz, monkeypatch):
     assert r["action"] == "scheduled", r
     sent = next(c[2] for c in postiz.calls if c[0] == "POST")
     assert sent["type"] == "schedule"
-    assert "utm_source=twitter" in json.dumps(sent)
+    assert "utm_source=linkedin" in json.dumps(sent)
+    x_posts = [p for p in sent["posts"] if p["settings"]["__type"] == "x"]
+    assert x_posts and "projectpretzel.org" not in json.dumps(x_posts)  # No links on X
 
 
 def test_next_slot_skips_taken_hours():

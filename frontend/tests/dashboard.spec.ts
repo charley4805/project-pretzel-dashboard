@@ -43,10 +43,10 @@ test.describe('Pretzel Dashboard', () => {
     test('should display agent management sections', async ({ page }) => {
         await page.goto('/admin/agents');
 
-        // Check for different agent types
-        await expect(page.locator('text=Support Agent')).toBeVisible();
-        await expect(page.locator('text=Lead Generation')).toBeVisible();
-        await expect(page.locator('text=Social Media')).toBeVisible();
+        // The engines panel is static; its live status comes from the backend.
+        await expect(page.locator('text=Support inbox (Gmail)')).toBeVisible();
+        await expect(page.locator('text=Cold email outreach')).toBeVisible();
+        await expect(page.locator('text=Social autopilot')).toBeVisible();
     });
 
     test('should load traffic data visualization', async ({ page }) => {

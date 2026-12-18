@@ -1,101 +1,35 @@
 import type { Config } from 'tailwindcss'
-import defaultColors from 'tailwindcss/colors'
 
 /**
  * Pretzel design tokens.
  *
- * One cohesive dark palette for the whole dashboard. Pages were written with
- * stock Tailwind hues (slate, emerald, violet, sky, ...), so instead of
- * rewriting ~1,500 class names we remap those families onto the palette.
- * `bg-slate-900` now means "card surface", `text-violet-400` means "iris
- * accent", and so on. New code should prefer the semantic names below
- * (`ink`, `brand`, `accent`, `iris`, `success`, `danger`, `coral`).
+ * One dark theme for the whole dashboard: warm charcoal neutrals, pollen gold
+ * as the primary accent, teal as the secondary accent, coral for alerts.
  *
- *   ink      cool blue-grey neutrals (from brand indigo #141B41)
- *   brand    teal (#177E89)   primary actions, links, agent ops
- *   accent   pollen (#FFC857) highlights, active nav, warnings
- *   coral    (#FC814A)        secondary accent, Pretzel.io marks
- *   iris     periwinkle       info, AI/insight surfaces
- *   success  emerald          healthy, positive trends
- *   danger   rose             errors, negative trends
- *
- * Text contrast (on ink-900 card surface): ink-300 9:1, ink-400 6.7:1,
- * ink-500 4.7:1. Keep body text at ink-400 or lighter.
+ * `slate` is remapped to the warm neutral ramp on purpose: every page already
+ * uses slate-* for text, borders and surfaces, so the whole app moves onto the
+ * new palette from this one place. Use `slate-*` (or the semantic tokens
+ * below) for neutrals, never raw hex.
  */
-const ink = {
-  50: '#F4F6FA',
-  100: '#E7EBF3',
-  200: '#CDD4E1',
-  300: '#B8C0D0',
-  400: '#9AA4B8',
-  500: '#7C88A0',
-  600: '#515C74',
-  700: '#374159',
-  800: '#252D42',
-  900: '#171D2E',
-  950: '#0E1322',
+const neutral = {
+  50: '#F8F6F3',
+  100: '#F1EDE7',
+  200: '#E2DCD3',
+  300: '#C9C1B5',
+  400: '#ABA295',
+  500: '#8C8478',
+  600: '#675F55',
+  700: '#463F38',
+  800: '#2F2A25',
+  900: '#201C19',
+  950: '#161311',
 }
 
-const brand = {
-  50: '#ECFBFC',
-  100: '#CFF4F6',
-  200: '#A3E8EC',
-  300: '#67D3DB',
-  400: '#34BAC4',
-  500: '#1E9DA8',
-  600: '#177E89',
-  700: '#15656F',
-  800: '#154F58',
-  900: '#13424A',
-  950: '#082A31',
-}
-
-const accent = {
-  50: '#FFF9EB',
-  100: '#FFEFC7',
-  200: '#FFE08F',
-  300: '#FFD266',
-  400: '#FFC857',
-  500: '#F5A524',
-  600: '#D9820F',
-  700: '#B4600C',
-  800: '#924A10',
-  900: '#783D11',
-  950: '#451F04',
-}
-
-const coral = {
-  50: '#FFF4EE',
-  100: '#FFE5D6',
-  200: '#FECBAD',
-  300: '#FDA97A',
-  400: '#FC814A',
-  500: '#F86425',
-  600: '#E04A14',
-  700: '#B93913',
-  800: '#933017',
-  900: '#772A16',
-  950: '#401209',
-}
-
-const iris = {
-  50: '#F0F1FE',
-  100: '#E2E4FD',
-  200: '#C9CCFB',
-  300: '#A7ACF7',
-  400: '#8B90F1',
-  500: '#6F72E8',
-  600: '#5A57DB',
-  700: '#4A46BF',
-  800: '#3D3A9A',
-  900: '#35347A',
-  950: '#1F1E47',
-}
-
-const success = defaultColors.emerald
-const danger = defaultColors.rose
+/** shadcn/ui tokens, backed by the CSS variables in app/globals.css. */
+const token = (name: string) => `rgb(var(--${name}) / <alpha-value>)`
 
 const config: Config = {
+  darkMode: 'class',
   content: [
     './pages/**/*.{js,ts,jsx,tsx,mdx}',
     './components/**/*.{js,ts,jsx,tsx,mdx}',
@@ -103,52 +37,67 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      screens: {
+        xs: '420px',
+      },
       colors: {
-        // Semantic palette
-        ink,
-        brand,
-        accent,
-        coral,
-        iris,
-        success,
-        danger,
+        slate: neutral,
+        gray: neutral,
 
-        // Stock hue families folded into the palette
-        slate: ink,
-        gray: ink,
-        zinc: ink,
-        neutral: ink,
-        stone: ink,
-        teal: brand,
-        cyan: brand,
-        sky: brand,
-        amber: accent,
-        yellow: accent,
-        orange: coral,
-        blue: iris,
-        indigo: iris,
-        violet: iris,
-        purple: iris,
-        green: success,
-        emerald: success,
-        lime: success,
-        red: danger,
-        rose: danger,
-        pink: danger,
-        fuchsia: danger,
-
-        // Legacy brand names, kept so existing classes still resolve
-        pretzel: {
-          ...accent,
-          walnut: ink[900],
-          teal: brand[600],
-          pollen: accent[400],
-          coral: coral[400],
-          indigo: ink[900],
-          tan: ink[300],
-          'tan-light': ink[200],
-          'tan-dark': ink[400],
+        canvas: '#100E0C',
+        surface: {
+          DEFAULT: '#1A1714',
+          raised: '#221E1A',
         },
+        line: {
+          DEFAULT: '#2F2A25',
+          strong: '#463F38',
+        },
+
+        background: token('background'),
+        foreground: token('foreground'),
+        card: { DEFAULT: token('card'), foreground: token('card-foreground') },
+        popover: { DEFAULT: token('popover'), foreground: token('popover-foreground') },
+        primary: { DEFAULT: token('primary'), foreground: token('primary-foreground') },
+        secondary: { DEFAULT: token('secondary'), foreground: token('secondary-foreground') },
+        muted: { DEFAULT: token('muted'), foreground: token('muted-foreground') },
+        accent: { DEFAULT: token('accent'), foreground: token('accent-foreground') },
+        destructive: { DEFAULT: token('destructive'), foreground: token('destructive-foreground') },
+        border: token('border'),
+        input: token('input'),
+        ring: token('ring'),
+
+        pretzel: {
+          50: '#fef9ee',
+          100: '#fef0d3',
+          200: '#fddea6',
+          300: '#fcc869',
+          400: '#fbbf24',
+          500: '#f59e0b',
+          600: '#d97706',
+          700: '#b45309',
+          800: '#92400e',
+          900: '#78350f',
+          950: '#451a03',
+          // Brand accents
+          pollen: '#FFC857',
+          teal: '#177E89',
+          'teal-light': '#3FB0BB',
+          coral: '#FC814A',
+          // Legacy names, now pointing at the neutral surfaces
+          walnut: '#1A1714',
+          indigo: '#1A1714',
+          tan: '#C9C1B5',
+          'tan-light': '#E2DCD3',
+          'tan-dark': '#ABA295',
+        },
+      },
+      borderColor: {
+        DEFAULT: token('border'),
+      },
+      boxShadow: {
+        card: '0 1px 2px rgb(0 0 0 / 0.3), 0 0 0 1px rgb(255 255 255 / 0.02) inset',
+        xs: '0 1px 2px rgb(0 0 0 / 0.25)',
       },
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],

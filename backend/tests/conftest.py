@@ -4,6 +4,9 @@ import os
 os.environ["AGENT_ENABLE_LLM"] = "false"
 os.environ.pop("DATABASE_URL", None)
 os.environ.pop("AGENT_CONFIG_PATH", None)
+for _k in ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN", "SUPPORT_STATE_PATH",
+           "X_CLIENT_ID", "X_CLIENT_SECRET", "X_OAUTH_STATE_PATH", "PUBLIC_API_URL"):
+    os.environ.pop(_k, None)  # tests opt in to Gmail with a fake service
 os.environ.update(
     ADMIN_EMAIL="Admin@Example.com",
     ADMIN_PASSWORD="correct horse",
@@ -15,3 +18,15 @@ os.environ.update(
 os.environ["SOCIAL_AUTOPILOT_LOOP"] = "false"
 os.environ["ORCHESTRATOR_LOOP"] = "false"
 os.environ.pop("ORCHESTRATOR_STATE_PATH", None)
+
+
+def make_conversation(cid: str, text: str, priority: str = "medium", name: str = "Test Customer"):
+    """Nothing is seeded any more; tests that need a ticket create one."""
+    from app.agents import store
+
+    store.CONVERSATIONS[cid] = {
+        "id": cid, "userName": name, "email": f"{cid}@example.com", "plan": "Pro", "status": "active",
+        "priority": priority, "tags": [], "unread": 1, "ticketNumber": f"#{cid}", "lastMessage": text[:80],
+        "updatedAt": store.now(), "messages": [{"id": f"m-{cid}", "type": "customer", "content": text}],
+    }
+    return store.CONVERSATIONS[cid]

@@ -4,6 +4,8 @@ Publishing rails for the social agent.
 The agent writes posts; a publisher gets them onto the networks. Three rails,
 picked by SOCIAL_PUBLISHER (see get_publisher):
 
+    linkedin / x  one direct rail; "linkedin,x" or "direct" = DirectPublisher (both)
+
     dryrun    default. Posts move through every state; nothing is sent.
     linkedin  LinkedInPublisher: posts straight to the LinkedIn REST Posts API with
               our own token. No third-party service to host or pay for. LinkedIn
@@ -39,7 +41,7 @@ import html
 import logging
 import os
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 import httpx
 
@@ -412,33 +414,377 @@ def _parse_pins(raw: str) -> Dict[str, str]:
     return pins
 
 
+# ════════════════════════════════════════════════════════════
+# DIRECT X (TWITTER)
+# ════════════════════════════════════════════════════════════
+
+X_API = "https://api.x.com/2"
+X_ENV = ("TWITTER_API_KEY", "TWITTER_API_SECRET", "TWITTER_ACCESS_TOKEN", "TWITTER_ACCESS_TOKEN_SECRET")
+
+
+def oauth1_header(method: str, url: str, *, consumer_key: str, consumer_secret: str, token: str,
+                  token_secret: str, params: Optional[Dict[str, str]] = None,
+                  nonce: Optional[str] = None, timestamp: Optional[str] = None) -> str:
+    """OAuth 1.0a HMAC-SHA1 Authorization header (RFC 5849).
+
+    A JSON body is not part of the signature; only query params are. The read-only
+    TWITTER_BEARER_TOKEN can't post: writing needs this user context.
+    """
+    import base64
+    import hashlib
+    import hmac
+    import secrets
+    from urllib.parse import quote
+
+    def enc(v: str) -> str:
+        return quote(str(v), safe="~-._")
+
+    oauth = {
+        "oauth_consumer_key": consumer_key,
+        "oauth_nonce": nonce or secrets.token_hex(16),
+        "oauth_signature_method": "HMAC-SHA1",
+        "oauth_timestamp": timestamp or str(int(time.time())),
+        "oauth_token": token,
+        "oauth_version": "1.0",
+    }
+    pairs = sorted((enc(k), enc(v)) for k, v in {**(params or {}), **oauth}.items())
+    base = "&".join([method.upper(), enc(url), enc("&".join(f"{k}={v}" for k, v in pairs))])
+    key = f"{enc(consumer_secret)}&{enc(token_secret)}"
+    oauth["oauth_signature"] = base64.b64encode(hmac.new(key.encode(), base.encode(), hashlib.sha1).digest()).decode()
+    return "OAuth " + ", ".join(f'{enc(k)}="{enc(v)}"' for k, v in sorted(oauth.items()))
+
+
+class XPublisher:
+    """Posts straight to X (API v2 POST /2/tweets) as the account the access token belongs to.
+
+    Two ways to authenticate as the account:
+      - OAuth 2.0 user context (apps created from Dec 2026 only have this): connect the
+        account once from Settings → Connections; tokens refresh themselves (x_oauth).
+      - OAuth 1.0a: the four TWITTER_API_KEY / _SECRET / ACCESS_TOKEN / _SECRET values,
+        generated *after* switching the app to Read and Write (older apps).
+    Posting is billed per request by X (pay-per-use). Also sends approved replies (reply()).
+    """
+
+    name = "x"
+    label = "X (direct)"
+    live = True
+    remote_scheduling = False
+    platforms = {"twitter"}
+
+    def __init__(self, consumer_key: str = "", consumer_secret: str = "", token: str = "", token_secret: str = "",
+                 username: str = "", transport: Optional[httpx.AsyncBaseTransport] = None,
+                 bearer: Optional[Callable[[], Awaitable[str]]] = None) -> None:
+        self._ck, self._cs, self._t, self._ts = consumer_key, consumer_secret, token, token_secret
+        self._bearer = bearer  # OAuth 2.0: returns a fresh user access token
+        self.username = username.lstrip("@")
+        self._transport = transport
+
+    async def _auth_header(self, url: str) -> str:
+        if self._bearer is not None:
+            try:
+                return f"Bearer {await self._bearer()}"
+            except Exception as exc:  # token refresh failed: surface it as a publish error
+                raise PublishError(str(exc), getattr(exc, "status_code", 502)) from exc
+        return oauth1_header("POST", url, consumer_key=self._ck, consumer_secret=self._cs,
+                             token=self._t, token_secret=self._ts)
+
+    def skipped_for(self, variants: Dict[str, str]) -> Dict[str, str]:
+        skipped = {}
+        for platform, text in variants.items():
+            if platform not in self.platforms:
+                skipped[platform] = "the X publisher only posts to X"
+            elif not text.strip():
+                skipped[platform] = "empty variant"
+        return skipped
+
+    async def status(self) -> Dict[str, Any]:
+        return {"provider": self.name, "label": self.label, "live": True, "canSync": False, "ok": True,
+                "reason": None, "author": f"@{self.username}" if self.username else None,
+                "connectedPlatforms": ["twitter"]}
+
+    async def channels(self, refresh: bool = False) -> List[Dict[str, Any]]:
+        return [{"id": self.username or "x", "name": f"X @{self.username}" if self.username else "X account",
+                 "provider": "x", "platform": "twitter", "disabled": False}]
+
+    async def _post_tweet(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        url = f"{X_API}/tweets"
+        headers = {"Authorization": await self._auth_header(url), "Content-Type": "application/json"}
+        try:
+            async with httpx.AsyncClient(timeout=30, transport=self._transport) as client:
+                resp = await client.post(url, headers=headers, json=body)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            raise PublishError(f"Could not reach X: {exc}", 502) from exc
+        except httpx.HTTPError as exc:
+            raise PublishError("X did not answer after the post was sent; check the account before retrying "
+                               f"so it isn't posted twice ({exc.__class__.__name__})", 504, outcome_unknown=True) from exc
+        if resp.status_code == 401:
+            raise PublishError("X rejected the credentials; " + (
+                "reconnect the X account in Settings → Connections" if self._bearer is not None else
+                "regenerate the access token and secret and update TWITTER_ACCESS_TOKEN / TWITTER_ACCESS_TOKEN_SECRET"), 502)
+        if resp.status_code == 402:
+            raise PublishError("X refused the post for billing: the developer account is out of API credits "
+                               "(console.x.com → Billing → Credits)", 402)
+        if resp.status_code == 403:
+            raise PublishError("X refused the post (app lacks Read and Write permission, the plan doesn't include "
+                               f"posting, or the text is a duplicate): {resp.text[:300]}", 502)
+        if resp.status_code == 429:
+            raise PublishError("X rate limit or monthly post cap reached; try again later", 429)
+        if resp.status_code >= 400:
+            raise PublishError(f"X {resp.status_code}: {resp.text[:400]}", 502)
+        tweet_id = str(((resp.json() or {}).get("data") or {}).get("id") or "")
+        if not tweet_id:
+            raise PublishError("X accepted the post but returned no id; check the account", 502, outcome_unknown=True)
+        return {"id": tweet_id, "url": f"https://x.com/{self.username or 'i/web'}/status/{tweet_id}"}
+
+    async def publish(self, variants: Dict[str, str], when: Optional[dt.datetime], now: bool,
+                      media: Optional[List[Dict[str, str]]] = None) -> Dict[str, Any]:
+        skipped = self.skipped_for(variants)
+        if "twitter" in skipped or "twitter" not in variants:
+            raise PublishError("Nothing to publish: " + ("; ".join(f"{k}: {v}" for k, v in skipped.items())
+                                                         or "no X variant"), 422)
+        tweet = await self._post_tweet({"text": variants["twitter"]})
+        return {"externalIds": {"twitter": tweet["id"]}, "skipped": skipped, "dryRun": False,
+                "published": True, "releaseUrls": {"twitter": tweet["url"]}}
+
+    async def reply(self, text: str, in_reply_to: str) -> Dict[str, Any]:
+        return await self._post_tweet({"text": text, "reply": {"in_reply_to_tweet_id": in_reply_to}})
+
+    async def cancel(self, external_ids: Dict[str, str]) -> None:
+        return None
+
+    async def fetch_states(self, start: dt.datetime, end: dt.datetime) -> List[Dict[str, Any]]:
+        return []
+
+
+def x_oauth1_configured() -> bool:
+    return all(os.getenv(k, "").strip() for k in X_ENV)
+
+
+def x_configured() -> bool:
+    """Can post as the account: a connected OAuth 2.0 account, or the four OAuth 1.0a keys."""
+    from app.agents import x_oauth
+
+    return x_oauth.connected() or x_oauth1_configured()
+
+
+def build_x_publisher() -> Optional[XPublisher]:
+    from app.agents import x_oauth
+
+    if x_oauth.connected():
+        return XPublisher(username=x_oauth.TOKENS.get("username") or os.getenv("TWITTER_USERNAME", ""),
+                          bearer=x_oauth.access_token)
+    if x_oauth1_configured():
+        return XPublisher(*(os.getenv(k, "").strip() for k in X_ENV), username=os.getenv("TWITTER_USERNAME", ""))
+    return None
+
+
+def build_linkedin_publisher() -> Optional[LinkedInPublisher]:
+    token = os.getenv("LINKEDIN_ACCESS_TOKEN", "").strip()
+    if not token:
+        return None
+    return LinkedInPublisher(
+        token=token,
+        author=os.getenv("LINKEDIN_AUTHOR_URN", "") or os.getenv("LINKEDIN_PERSON_URN", ""),
+        version=os.getenv("LINKEDIN_API_VERSION", "").strip() or LINKEDIN_DEFAULT_VERSION,
+        expires_at=_parse_expiry(os.getenv("LINKEDIN_TOKEN_EXPIRES_AT", "")),
+    )
+
+
+# ════════════════════════════════════════════════════════════
+# SEVERAL DIRECT RAILS AT ONCE
+# ════════════════════════════════════════════════════════════
+
+class DirectPublisher:
+    """LinkedIn and X together, each through its own API. Posts wait here until due.
+
+    A post goes to every platform it has a rail for. If one network fails and
+    another succeeds the post counts as published, and the failure is recorded on
+    it per platform (never retried automatically: the other half is already live).
+    """
+
+    name = "direct"
+    live = True
+    remote_scheduling = False
+
+    def __init__(self, rails: List[Any]) -> None:
+        self.rails = {p: r for r in rails for p in r.platforms}
+        self.label = " + ".join(r.label.replace(" (direct)", "") for r in rails) + " (direct)"
+        self.platforms = set(self.rails)
+
+    def skipped_for(self, variants: Dict[str, str]) -> Dict[str, str]:
+        skipped = {}
+        for platform, text in variants.items():
+            if platform not in self.rails:
+                skipped[platform] = f"no direct {platform} connection (connect it in Settings → Connections)"
+            elif not text.strip():
+                skipped[platform] = "empty variant"
+        return skipped
+
+    async def status(self) -> Dict[str, Any]:
+        parts = [await r.status() for r in dict.fromkeys(self.rails.values())]
+        problems = [p["reason"] for p in parts if p.get("reason")]
+        return {"provider": self.name, "label": self.label, "live": True, "canSync": False,
+                "ok": all(p.get("ok", True) for p in parts), "reason": "; ".join(problems) or None,
+                "connectedPlatforms": sorted(self.rails), "rails": parts,
+                "author": ", ".join(p["author"] for p in parts if p.get("author")),
+                "tokenExpiresAt": next((p.get("tokenExpiresAt") for p in parts if p.get("tokenExpiresAt")), None)}
+
+    async def channels(self, refresh: bool = False) -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        for r in dict.fromkeys(self.rails.values()):
+            out += await r.channels(refresh)
+        return out
+
+    async def publish(self, variants: Dict[str, str], when: Optional[dt.datetime], now: bool,
+                      media: Optional[List[Dict[str, str]]] = None) -> Dict[str, Any]:
+        skipped = self.skipped_for(variants)
+        targets = [p for p in variants if p not in skipped]
+        if not targets:
+            raise PublishError("Nothing to publish: " + "; ".join(f"{k}: {v}" for k, v in skipped.items()), 422)
+        external, urls, errors = {}, {}, {}
+        for platform in targets:
+            try:
+                res = await self.rails[platform].publish({platform: variants[platform]}, when, now, media)
+            except PublishError as exc:
+                errors[platform] = exc
+                continue
+            external.update(res["externalIds"])
+            urls.update(res.get("releaseUrls", {}))
+        if not external:
+            first = next(iter(errors.values()))
+            msg = "; ".join(f"{p}: {e}" for p, e in errors.items())
+            raise PublishError(msg, first.status_code, outcome_unknown=any(e.outcome_unknown for e in errors.values()))
+        for platform, exc in errors.items():
+            skipped[platform] = f"failed: {exc}"
+        return {"externalIds": external, "skipped": skipped, "dryRun": False, "published": True,
+                "releaseUrls": urls}
+
+    async def reply(self, text: str, in_reply_to: str) -> Dict[str, Any]:
+        rail = self.rails.get("twitter")
+        if rail is None:
+            raise PublishError("X is not connected for posting", 503)
+        return await rail.reply(text, in_reply_to)
+
+    async def cancel(self, external_ids: Dict[str, str]) -> None:
+        return None
+
+    async def fetch_states(self, start: dt.datetime, end: dt.datetime) -> List[Dict[str, Any]]:
+        return []
+
+
 _publisher = None
+
+DIRECT_ALIASES = {"linkedin": "linkedin", "x": "twitter", "twitter": "twitter"}
+
+
+# ── Publishing channels switched on from the dashboard ─────────────────────────
+# Settings → Social Agent → Publishing channels writes the direct rails to publish to.
+# Once saved it overrides SOCIAL_PUBLISHER (which stays the default until then), so
+# turning X on is a click, not a Railway variable + redeploy. Kept on the volume.
+
+DIRECT_CHANNELS = ("linkedin", "twitter")
+CHANNEL_NAMES = {"linkedin": "LinkedIn", "twitter": "X (Twitter)", "instagram": "Instagram", "facebook": "Facebook"}
+_CHANNELS: Dict[str, Any] = {"enabled": None, "updatedAt": None, "by": None}  # enabled None = follow env
+
+
+def _channels_file():
+    from app.agents.jsonstate import JsonFile
+
+    return JsonFile("SOCIAL_CHANNELS_STATE_PATH", "social-channels.json")
+
+
+def restore_channels() -> None:
+    data = _channels_file().load()
+    enabled = data.get("enabled")
+    _CHANNELS.update(enabled=[p for p in enabled if p in DIRECT_CHANNELS] if isinstance(enabled, list) else None,
+                     updatedAt=data.get("updatedAt"), by=data.get("by"))
+    reset_publisher()
+
+
+def set_channels(enabled: Optional[List[str]], by: str = "") -> None:
+    """Save the dashboard's channel choice; None hands control back to SOCIAL_PUBLISHER."""
+    clean = None if enabled is None else [p for p in DIRECT_CHANNELS if p in enabled]
+    _CHANNELS.update(enabled=clean, updatedAt=dt.datetime.now(dt.timezone.utc).isoformat(), by=by or None)
+    _channels_file().save(dict(_CHANNELS))
+    reset_publisher()
+
+
+def channel_override() -> Optional[List[str]]:
+    return _CHANNELS["enabled"]
+
+
+def channel_readiness() -> Dict[str, Dict[str, Any]]:
+    """Per direct channel: can it be switched on, as which account, and if not, why."""
+    from app.agents import x_oauth
+
+    li_author = os.getenv("LINKEDIN_AUTHOR_URN", "").strip() or os.getenv("LINKEDIN_PERSON_URN", "").strip()
+    if not os.getenv("LINKEDIN_ACCESS_TOKEN", "").strip():
+        li = {"ready": False, "account": None, "reason": "Add LINKEDIN_ACCESS_TOKEN on the backend (Settings → Connections)"}
+    elif not li_author:
+        li = {"ready": False, "account": None, "reason": "Set LINKEDIN_AUTHOR_URN (company page) or LINKEDIN_PERSON_URN"}
+    else:
+        li = {"ready": True, "reason": None,
+              "account": "Company page" if ":organization:" in li_author else "Personal profile"}
+    handle = x_oauth.TOKENS.get("username") or os.getenv("TWITTER_USERNAME", "").lstrip("@")
+    if x_configured():
+        xs = {"ready": True, "reason": None, "account": f"@{handle}" if handle else None}
+    elif x_oauth.configured():
+        xs = {"ready": False, "account": None, "reason": "Connect the X account first (Connect X account)"}
+    else:
+        xs = {"ready": False, "account": None,
+              "reason": "Add X_CLIENT_ID / X_CLIENT_SECRET, then Connect X account (Settings → Connections)"}
+    return {"linkedin": li, "twitter": xs}
+
+
+def publisher_choice() -> List[str]:
+    """Dashboard channel choice if saved, else SOCIAL_PUBLISHER parsed: ["postiz"], ["dryrun"],
+    or direct platforms like ["linkedin", "twitter"]."""
+    if _CHANNELS["enabled"] is not None:
+        return list(_CHANNELS["enabled"]) or ["dryrun"]
+    raw = os.getenv("SOCIAL_PUBLISHER", "").strip().lower()
+    if raw in ("postiz", "dryrun", "dry-run"):
+        return [raw.replace("-", "")]
+    if raw == "direct":
+        return ["linkedin", "twitter"]
+    return [DIRECT_ALIASES[p.strip()] for p in raw.split(",") if p.strip() in DIRECT_ALIASES]
 
 
 def get_publisher():
-    """SOCIAL_PUBLISHER = linkedin | postiz | dryrun.
+    """SOCIAL_PUBLISHER = linkedin | x | linkedin,x | direct | postiz | dryrun.
 
-    Unset: Postiz if POSTIZ_API_KEY is set, else dry run. LinkedIn is opt-in on
-    purpose: LINKEDIN_ACCESS_TOKEN may already exist for the read-only feed, and
-    approving a post must not start publishing for real without a deliberate switch.
+    direct = every direct rail that has credentials (LinkedIn token, connected X account).
+    Unset: Postiz if POSTIZ_API_KEY is set, else dry run. Direct rails are opt-in
+    on purpose: LINKEDIN_ACCESS_TOKEN / TWITTER_BEARER_TOKEN may exist only for
+    reading, and approving a post must not start publishing for real without a
+    deliberate switch.
     """
     global _publisher
     if _publisher is None:
-        choice = os.getenv("SOCIAL_PUBLISHER", "").strip().lower()
+        choice = publisher_choice()
         key = os.getenv("POSTIZ_API_KEY", "").strip()
-        if choice == "linkedin":
-            token = os.getenv("LINKEDIN_ACCESS_TOKEN", "").strip()
-            if token:
-                _publisher = LinkedInPublisher(
-                    token=token,
-                    author=os.getenv("LINKEDIN_AUTHOR_URN", "") or os.getenv("LINKEDIN_PERSON_URN", ""),
-                    version=os.getenv("LINKEDIN_API_VERSION", "").strip() or LINKEDIN_DEFAULT_VERSION,
-                    expires_at=_parse_expiry(os.getenv("LINKEDIN_TOKEN_EXPIRES_AT", "")),
-                )
+        raw = os.getenv("SOCIAL_PUBLISHER", "").strip().lower()
+        direct = [p for p in choice if p in ("linkedin", "twitter")]
+        if direct:
+            rails = []
+            if "linkedin" in direct:
+                li = build_linkedin_publisher()
+                if li:
+                    rails.append(li)
+                else:
+                    logger.warning("SOCIAL_PUBLISHER includes linkedin but LINKEDIN_ACCESS_TOKEN is empty")
+            if "twitter" in direct:
+                xp = build_x_publisher()
+                if xp:
+                    rails.append(xp)
+                else:
+                    logger.warning("SOCIAL_PUBLISHER includes x but no X account is connected (Settings → Connections)")
+            if len(rails) == 1 and (raw != "direct" or _CHANNELS["enabled"] is not None):
+                _publisher = rails[0]
+            elif rails:
+                _publisher = DirectPublisher(rails)
             else:
-                logger.warning("SOCIAL_PUBLISHER=linkedin but LINKEDIN_ACCESS_TOKEN is empty; using dry run")
                 _publisher = DryRunPublisher()
-        elif key and choice in ("", "postiz"):
+        elif key and choice in ([], ["postiz"]):
             _publisher = PostizPublisher(
                 api_key=key,
                 base_url=os.getenv("POSTIZ_API_URL", "https://api.postiz.com/public/v1"),
@@ -448,6 +794,12 @@ def get_publisher():
         else:
             _publisher = DryRunPublisher()
     return _publisher
+
+
+def reset_publisher() -> None:
+    """Rebuild from env on next use (after Settings → Connections changes, and in tests)."""
+    global _publisher
+    _publisher = None
 
 
 def set_publisher(publisher) -> None:

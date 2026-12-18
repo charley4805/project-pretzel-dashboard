@@ -46,7 +46,7 @@ export interface TestState {
   error: string | null;
 }
 
-const ACCENT: Record<AgentKind, string> = { support: '#34d399', social: '#34BAC4', leadgen: '#34d399' };
+const ACCENT: Record<AgentKind, string> = { support: '#34d399', social: '#38bdf8', leadgen: '#34d399' };
 
 const EFFORT_HELP: Record<Effort, string> = {
   low: 'Fastest and cheapest. Fine for short, routine replies.',
@@ -62,9 +62,9 @@ const TEST_PLACEHOLDER: Record<AgentKind, string> = {
 
 const WEIGHT_LABELS: { key: keyof ScoringWeights; label: string; help: string; color: string }[] = [
   { key: 'problemFit', label: 'Problem fit', help: 'Do they have the problem we solve?', color: '#34d399' },
-  { key: 'intentSignals', label: 'Intent signals', help: 'Are they actively looking for a fix?', color: '#34BAC4' },
-  { key: 'profileFit', label: 'Profile fit', help: 'Do they match the ideal customer profile?', color: '#A7ACF7' },
-  { key: 'accessibility', label: 'Accessibility', help: 'Can we actually reach a decision maker?', color: '#FFC857' },
+  { key: 'intentSignals', label: 'Intent signals', help: 'Are they actively looking for a fix?', color: '#38bdf8' },
+  { key: 'profileFit', label: 'Profile fit', help: 'Do they match the ideal customer profile?', color: '#a78bfa' },
+  { key: 'accessibility', label: 'Accessibility', help: 'Can we actually reach a decision maker?', color: '#fbbf24' },
 ];
 
 // ── Small building blocks ───────────────────────────────────
@@ -83,9 +83,9 @@ function Card({ icon: Icon, title, subtitle, accent, children, delay = 0, right 
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3, delay }}
-      className="bg-slate-900/40 rounded-xl border border-slate-800 p-6 shadow-sm"
+      className="bg-surface rounded-xl border border-slate-800 p-6 shadow-sm"
     >
-      <div className="flex items-start justify-between mb-5 gap-4">
+      <div className="flex flex-wrap items-start justify-between mb-5 gap-4">
         <div>
           <div className="flex items-center gap-2">
             <Icon size={18} style={{ color: accent }} />
@@ -111,7 +111,7 @@ function Label({ children, hint }: { children: React.ReactNode; hint?: string })
 
 const textareaCls =
   'w-full p-3 rounded-lg border border-slate-800 bg-slate-950/40 text-[13px] text-slate-200 leading-relaxed ' +
-  'focus:outline-none focus:ring-2 focus:ring-emerald-500/60 resize-y placeholder:text-slate-600';
+  'focus:outline-none focus:ring-2 focus:ring-pretzel-pollen/40 resize-y placeholder:text-slate-500';
 
 /** Chip list with an add box. Enter or comma adds; pasting "a, b, c" adds all three. */
 export function ListEditor({ values, onChange, placeholder, prefix, max = 30, testId }: {
@@ -139,7 +139,7 @@ export function ListEditor({ values, onChange, placeholder, prefix, max = 30, te
   return (
     <div data-testid={testId}>
       <div className="flex flex-wrap gap-1.5 mb-2">
-        {values.length === 0 && <span className="text-[12px] text-slate-600 italic">None yet</span>}
+        {values.length === 0 && <span className="text-[12px] text-slate-500 italic">None yet</span>}
         {values.map((v) => (
           <span
             key={v}
@@ -169,7 +169,7 @@ export function ListEditor({ values, onChange, placeholder, prefix, max = 30, te
           }}
           placeholder={values.length >= max ? `Limit of ${max} reached` : placeholder}
           disabled={values.length >= max}
-          className="flex-1 min-w-0 h-9 px-3 rounded-lg border border-slate-800 bg-slate-950/40 text-[13px] text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/60 placeholder:text-slate-600"
+          className="flex-1 h-9 px-3 rounded-lg border border-slate-800 bg-slate-950/40 text-[13px] text-slate-200 focus:outline-none focus:ring-2 focus:ring-pretzel-pollen/40 placeholder:text-slate-500"
         />
         <button
           type="button"
@@ -290,7 +290,7 @@ function RuntimeCard({ kind, draft, models, efforts, onChange, onReset, resettin
             placeholder="e.g. Always offer a 15-minute onboarding call to new accounts."
             className={textareaCls}
           />
-          <p className="text-[11px] text-slate-600 text-right">{draft.customInstructions.length}/4000</p>
+          <p className="text-[11px] text-slate-500 text-right">{draft.customInstructions.length}/4000</p>
         </div>
       </div>
     </Card>
@@ -309,7 +309,7 @@ function SupportCard({ draft, onChange }: { draft: SupportConfig; onChange: (p: 
       delay={0.05}
     >
       <div className="space-y-5">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-[13px] font-medium text-slate-300">Auto-escalate</p>
             <p className="text-[11px] text-slate-500">
@@ -495,7 +495,7 @@ function TestCard({ kind, test, dirty, savedPrompt, onInput, onRun }: {
             onKeyDown={(e) => e.key === 'Enter' && !test.running && onRun()}
             placeholder={TEST_PLACEHOLDER[kind]}
             maxLength={4000}
-            className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-slate-800 bg-slate-950/40 text-[13px] text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/60 placeholder:text-slate-600"
+            className="flex-1 h-10 px-3 rounded-lg border border-slate-800 bg-slate-950/40 text-[13px] text-slate-200 focus:outline-none focus:ring-2 focus:ring-pretzel-pollen/40 placeholder:text-slate-500"
           />
           <button
             type="button"
@@ -584,24 +584,5 @@ export function AgentConfigPanel({ kind, draft, savedPrompt, models, efforts, di
       {draft.kind === 'leadgen' && <LeadgenCard draft={draft} onChange={onChange} />}
       <TestCard kind={kind} test={test} dirty={dirty} savedPrompt={savedPrompt} onInput={onTestInput} onRun={onRunTest} />
     </div>
-  );
-}
-
-/** Visually fences off mock controls so nobody mistakes them for live settings. */
-export function PlannedSection({ children, note }: { children: React.ReactNode; note?: string }) {
-  return (
-    <section className="mt-10" data-testid="planned-section">
-      <div className="flex items-center gap-3 mb-4">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-400/90 px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/20">
-          Planned: not yet connected
-        </span>
-        <span className="text-[12px] text-slate-500">
-          {note ?? "Previews of upcoming controls. Changing them doesn't affect the agents yet."}
-        </span>
-      </div>
-      <div className="space-y-6 opacity-60 pointer-events-none select-none [&_input]:bg-slate-950/40 [&_input]:text-slate-400 [&_select]:bg-slate-950/40 [&_select]:text-slate-400" aria-disabled="true">
-        {children}
-      </div>
-    </section>
   );
 }
