@@ -84,6 +84,7 @@ Rules:
 {f"- Never use these words or phrases: {banned}." if banned else ""}
 {f"- Branded hashtags to include where they fit: {tags}." if tags else ""}
 {f"- When a post points readers somewhere, use {cfg.landingUrl} (write the bare URL; tracking is added later)." if cfg.landingUrl else ""}
+{"- The X (twitter) variant must contain no links and no domain names (X charges far more for posts with links). Make it stand alone, or send readers to the link in our bio." if cfg.xNoLinks else ""}
 {_custom(cfg.customInstructions)}"""
 
 

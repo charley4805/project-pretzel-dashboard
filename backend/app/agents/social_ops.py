@@ -26,7 +26,7 @@ import datetime as dt
 import logging
 import os
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from app.agents import runtime, social_state, store
@@ -94,7 +94,46 @@ def counted_length(platform: str, text: str) -> int:
     return len(text)
 
 
+# Bare domains X turns into links on its own (projectpretzel.org, pretzelknot.com/pricing).
+BARE_DOMAIN_RE = re.compile(
+    r"(?<![@\w./-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|org|net|io|co|app|dev|ai|us|ly|me|so|xyz|biz|info)"
+    r"(?:/[^\s<>\"')\]]*)?(?![\w-])", re.IGNORECASE)
+# Words left dangling when a link is cut: "Try it free at <link>", "Read more here: <link>".
+_LEAD_IN = r"(?:\s*(?:\bat\b|\bhere\b|\bvia\b|\bon\b|→|👉|⬇️|👇|:|-|—|\|))*\s*"
+
+
+def strip_links(text: str) -> Tuple[str, List[str]]:
+    """Remove URLs and bare domains (and the 'at'/'here:' leading into them). Returns (text, removed)."""
+    removed: List[str] = []
+
+    def cut(m: re.Match) -> str:
+        removed.append(m.group("url").rstrip(".,;:!?"))
+        tail = m.group("url")[len(removed[-1]):]
+        return tail
+
+    for rx in (URL_RE, BARE_DOMAIN_RE):
+        text = re.sub(_LEAD_IN + "(?P<url>" + rx.pattern + ")", cut, text, flags=rx.flags)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    text = re.sub(r"[ \t]+([.,;:!?])", r"\1", text)
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip(), removed
+
+
+def apply_x_link_rule(post: Dict[str, Any], cfg: SocialConfig) -> Dict[str, Any]:
+    """With xNoLinks on, the X variant goes out without links (X bills them at ~13x)."""
+    variants = post.get("variants") or {}
+    if not getattr(cfg, "xNoLinks", False) or not variants.get("twitter"):
+        return post
+    text, removed = strip_links(variants["twitter"])
+    if removed:
+        variants["twitter"] = text
+        post["xLinksRemoved"] = sorted(set(post.get("xLinksRemoved") or []) | set(removed))
+    return post
+
+
 def track_post(post: Dict[str, Any], cfg: SocialConfig) -> Dict[str, Any]:
+    apply_x_link_rule(post, cfg)
     campaign = post.get("campaignId") or cfg.utmCampaign
     post["variants"] = {
         p: tag_links(v, platform=p, post_id=post["id"], campaign=campaign, domains=cfg.trackedDomains)
@@ -249,7 +288,9 @@ async def publish_due() -> int:
     if publisher.remote_scheduling:
         return 0
     sent = 0
+    cfg: SocialConfig = config_store.get("social")
     for post in sorted(_due_local_posts(), key=lambda p: p.get("scheduledFor") or ""):
+        apply_x_link_rule(post, cfg)  # also covers posts scheduled before the setting was turned on
         post["status"] = "publishing"
         persist()  # on disk before the network call: a crash now can't lead to a second send
         try:

@@ -480,6 +480,7 @@ async def _channels_payload() -> Dict[str, Any]:
                                     "Connect it in Postiz (no direct rail here)" if postiz else
                                     "Needs Postiz: set POSTIZ_API_KEY and connect it there")})
     return {"channels": channels, "source": "dashboard" if pub_mod.channel_override() is not None else "env",
+            "xNoLinks": bool(getattr(config_store.get("social"), "xNoLinks", False)),
             "envValue": os.getenv("SOCIAL_PUBLISHER", "").strip() or None,
             "provider": pub.get("provider"), "ok": pub.get("ok", True), "reason": pub.get("reason")}
 
@@ -509,6 +510,19 @@ async def put_social_channels(payload: ChannelsUpdate, session: dict = Depends(r
     names = lambda ps: ", ".join(pub_mod.CHANNEL_NAMES.get(p, p) for p in ps if p in pub_mod.CHANNEL_NAMES) or "none (dry run)"
     store.log_activity(store.ROUTING["social_post"], "Publishing channels changed",
                        f"{names(before)} → {names(after)} by {who}", "Settings", "amber")
+    return await _channels_payload()
+
+
+class XLinksUpdate(BaseModel):
+    noLinks: bool
+
+
+@router.put("/social/publishing-channels/x-links")
+async def put_x_links(payload: XLinksUpdate, session: dict = Depends(require_admin)):
+    """'No links on X': keep URLs out of X posts and replies (X bills a post with a link ~13x)."""
+    config_store.update("social", {"xNoLinks": payload.noLinks})
+    store.log_activity(store.ROUTING["social_post"], f"No links on X turned {'on' if payload.noLinks else 'off'}",
+                       f"by {session.get('sub') or 'Operator'}", "Settings", "amber")
     return await _channels_payload()
 
 
