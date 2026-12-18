@@ -386,7 +386,8 @@ def build_conversation(meta: Dict[str, Any], current_status: Optional[str] = Non
     }]
     for m in msgs:
         entry = {"id": m["id"], "type": "agent" if m["ours"] else "customer", "content": m["body"],
-                 "timestamp": _stamp(m["ms"])}
+                 "timestamp": _stamp(m["ms"]),
+                 "at": dt.datetime.fromtimestamp(m["ms"] / 1000, tz=dt.timezone.utc).isoformat()}
         if m["ours"]:
             entry["agentName"] = _SENT_BY.get(m["id"], m["name"] or "Support")
         messages.append(entry)

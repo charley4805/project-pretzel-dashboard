@@ -606,6 +606,45 @@ export const saveGoal = (goal: GoalInput) =>
 export const clearGoal = () => request<OrchestratorStatus>('/orchestrator/goal', { method: 'DELETE' });
 export const runOrchestrator = () =>
   post<{ action: string; reason?: string; planId?: string; status?: PaceStatus; actions?: number }>('/orchestrator/run?force=true', {});
+// ── Daily check-in: what every agent finished today ─────────
+
+export interface CheckinMetric { label: string; value: number; tone?: 'amber' | 'red' }
+
+export interface CheckinAgentReport {
+  agentId: string;
+  name: string;
+  type: string;
+  status: 'worked' | 'idle' | 'blocked';
+  done: CheckinMetric[];
+  open: CheckinMetric[];
+  blockers: string[];
+  activity: { action: string; detail: string; at: string }[];
+}
+
+export interface Checkin {
+  id: string;
+  createdAt: string;
+  date: string;
+  timezone: string;
+  auto: boolean;
+  source: 'claude' | 'template';
+  llmError: string | null;
+  summary: { headline: string; wins: string[]; gaps: string[]; nextMoves: { agentId: string; move: string }[] };
+  pace: { status: PaceStatus; percentComplete: number; progress: number | null; goalAmount: number | null } | null;
+  agents: CheckinAgentReport[];
+}
+
+export interface CheckinOverview {
+  latest: Checkin | null;
+  history: { id: string; date: string; createdAt: string; auto: boolean; headline: string }[];
+  timezone: string;
+  autoHour: number;
+  auto: boolean;
+}
+
+export const fetchCheckins = () => request<CheckinOverview>('/orchestrator/checkin');
+export const fetchCheckin = (id: string) => request<Checkin>(`/orchestrator/checkin/${encodeURIComponent(id)}`);
+export const runCheckin = (timezone: string) => post<Checkin>('/orchestrator/checkin', { timezone });
 export const applyOrchestratorAction = (planId: string, actionId: string) =>
   post<OrchestratorAction>(`/orchestrator/plans/${planId}/actions/${actionId}/apply`, {});
 export const dismissOrchestratorAction = (planId: string, actionId: string) =>

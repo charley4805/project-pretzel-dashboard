@@ -14,6 +14,7 @@ import {
   type OrchestratorAction, type GoalMetricOption,
 } from '@/lib/api';
 import { RuntimeBadge } from '@/components/agents/runtime-badge';
+import { DailyCheckin } from '@/components/agents/daily-checkin';
 
 // ── Formatting ───────────────────────────────────────────────
 
@@ -386,6 +387,8 @@ export default function OrchestratorPage() {
           </div>
         </div>
       )}
+
+      {data && !editing && <DailyCheckin />}
 
       {data && goal && !editing && (
         <div className={card}>

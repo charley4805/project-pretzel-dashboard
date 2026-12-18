@@ -839,6 +839,37 @@ async def run_orchestrator(force: bool = True):
         _raise(exc)
 
 
+# ── Daily check-in: what every agent got done today ──────────────────────
+
+class CheckinRequest(BaseModel):
+    timezone: Optional[str] = Field(None, max_length=64)  # IANA zone from the browser; "today" is that day
+
+
+@router.get("/orchestrator/checkin")
+async def get_checkins():
+    from app.agents import checkin
+
+    return checkin.latest()
+
+
+@router.post("/orchestrator/checkin")
+async def run_checkin(payload: CheckinRequest):
+    """The orchestrator asks each agent what it finished today, then writes the stand-up."""
+    from app.agents import checkin
+
+    return await checkin.run(payload.timezone)
+
+
+@router.get("/orchestrator/checkin/{checkin_id}")
+async def get_checkin(checkin_id: str):
+    from app.agents import checkin
+
+    try:
+        return checkin.get(checkin_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Check-in not found")
+
+
 def _orchestrator_action(plan_id: str, action_id: str):
     try:
         return orchestrator.find_action(plan_id, action_id)
