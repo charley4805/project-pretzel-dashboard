@@ -423,6 +423,14 @@ def send_blockers(c: Optional[LeadgenConfig] = None) -> List[str]:
     """Reasons nothing can be sent right now (empty = good to go)."""
     c = c or cfg()
     out = []
+    # The opt-out list and daily send cap live in this file. Without persistent storage
+    # a redeploy forgets who unsubscribed and resets the cap, so people who opted out would
+    # be emailed again (a CAN-SPAM violation). Refuse to send rather than risk it.
+    if not _file.persistent() and os.getenv("ALLOW_EPHEMERAL_SALES_STATE", "").lower() not in ("1", "true", "yes"):
+        out.append(
+            "Sales state isn't on persistent storage: mount a volume and set AGENT_CONFIG_PATH (or SALES_STATE_PATH) "
+            "so opt-outs and the daily send cap survive redeploys"
+        )
     if not gmail_tickets.configured():
         out.append("Gmail isn't connected (GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET / GMAIL_REFRESH_TOKEN)")
     elif gmail_tickets.STATUS.get("canSend") is False:
@@ -590,6 +598,17 @@ async def check_replies(limit: int = MAX_REPLY_CHECKS_PER_TICK) -> int:
         return 0
     own = (gmail_tickets.STATUS.get("account") or "").lower()
     sender = os.getenv("OUTREACH_FROM", "").lower()
+    if not own and not sender:
+        # The first tick after a restart runs before anything has told us which Gmail account
+        # we send from. Learn it now; without it our own sent message looks like a reply and
+        # every contacted lead would be marked "responded" (sequences stop, follow-ups cancel).
+        try:
+            await gmail_tickets.sync(force=True)
+        except Exception as exc:  # noqa: BLE001 - best effort, we bail out below if still unknown
+            logger.info("could not learn the Gmail account for reply checks: %s", exc)
+        own = (gmail_tickets.STATUS.get("account") or "").lower()
+        if not own:
+            return 0
     active = [l for l in store.LEADS.values()
               if l.get("stage") == "contacted" and (l.get("sequence") or {}).get("threadId")]
     active.sort(key=lambda l: l.get("lastContactedAt") or "", reverse=True)

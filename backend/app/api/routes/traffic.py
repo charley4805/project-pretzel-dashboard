@@ -3,15 +3,9 @@ from sqlalchemy import select, func, text
 from app.models.database import AsyncSessionLocal
 from app.models.analytics_events import AnalyticsEvent
 import datetime
-import os
-import httpx
+from app.knot import knot_get
 
 router = APIRouter()
-
-
-def _knot_headers() -> dict:
-    secret = os.getenv("KNOT_ANALYTICS_SECRET", "")
-    return {"X-Dashboard-Secret": secret} if secret else {}
 
 
 @router.get("/overview")
@@ -42,21 +36,10 @@ async def traffic_overview():
             )
             active_now = active_q.scalar() or 0
 
-        knot_url = os.getenv("KNOT_API_URL", "")
-        knot: dict = {}
-        knot_connected = False
-        if knot_url:
-            try:
-                async with httpx.AsyncClient(timeout=5) as client:
-                    r = await client.get(
-                        f"{knot_url}/api/analytics/overview",
-                        headers=_knot_headers(),
-                    )
-                    if r.status_code == 200:
-                        knot = r.json()
-                        knot_connected = True
-            except Exception:
-                pass
+        # One shared Knot client (app/knot.py): same URL/secret handling and honest failure reasons.
+        knot_data, _reason = await knot_get("/api/analytics/overview")
+        knot: dict = knot_data if isinstance(knot_data, dict) else {}
+        knot_connected = isinstance(knot_data, dict)
 
         return {
             "page_views_today": page_views_today + knot.get("page_views_today", 0),
@@ -100,20 +83,11 @@ async def traffic_daily_trend():
                 for r in rows.fetchall()
             }
 
-        knot_url = os.getenv("KNOT_API_URL", "")
         knot_by_date: dict = {}
-        if knot_url:
-            try:
-                async with httpx.AsyncClient(timeout=5) as client:
-                    r = await client.get(
-                        f"{knot_url}/api/analytics/daily-trend",
-                        headers=_knot_headers(),
-                    )
-                    if r.status_code == 200:
-                        for row in r.json():
-                            knot_by_date[row["date"]] = row
-            except Exception:
-                pass
+        trend, _reason = await knot_get("/api/analytics/daily-trend")
+        if isinstance(trend, list):
+            for row in trend:
+                knot_by_date[row["date"]] = row
 
         all_dates = sorted(set(list(pretzel_by_date.keys()) + list(knot_by_date.keys())))
         merged = []
@@ -156,19 +130,10 @@ async def traffic_top_pages():
                 for r in rows.fetchall()
             }
 
-        knot_url = os.getenv("KNOT_API_URL", "")
         knot_pages: dict = {}
-        if knot_url:
-            try:
-                async with httpx.AsyncClient(timeout=5) as client:
-                    r = await client.get(
-                        f"{knot_url}/api/analytics/top-pages",
-                        headers=_knot_headers(),
-                    )
-                    if r.status_code == 200:
-                        knot_pages = {row["path"]: row for row in r.json()}
-            except Exception:
-                pass
+        pages, _reason = await knot_get("/api/analytics/top-pages")
+        if isinstance(pages, list):
+            knot_pages = {row["path"]: row for row in pages}
 
         combined: dict = {}
         for path, p in pretzel_pages.items():

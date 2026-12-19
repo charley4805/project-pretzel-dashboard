@@ -312,3 +312,33 @@ def test_state_survives_restart(outbound):
     sales_ops.SUPPRESSED.clear()
     sales_ops.restore()
     assert set(store.LEADS) == set(saved) and sales_ops.is_suppressed("gone@me.com")
+
+
+def test_sending_is_blocked_when_sales_state_is_not_persistent(outbound, monkeypatch):
+    """Opt-outs and the daily cap live in the state file: no volume means no sending."""
+    monkeypatch.delenv("SALES_STATE_PATH", raising=False)
+    monkeypatch.delenv("AGENT_CONFIG_PATH", raising=False)
+    monkeypatch.delenv("ALLOW_EPHEMERAL_SALES_STATE", raising=False)
+    assert any("persistent storage" in b for b in sales_ops.send_blockers())
+    # explicit dev/test escape hatch
+    monkeypatch.setenv("ALLOW_EPHEMERAL_SALES_STATE", "true")
+    assert not any("persistent storage" in b for b in sales_ops.send_blockers())
+
+
+def test_reply_check_waits_until_our_own_gmail_account_is_known(outbound, monkeypatch):
+    """After a restart our own sent message must not be mistaken for a prospect's reply."""
+    import asyncio as _asyncio
+
+    gmail_tickets.STATUS.update(account=None)
+    monkeypatch.delenv("OUTREACH_FROM", raising=False)
+
+    async def still_unknown(force=False):
+        return gmail_tickets.STATUS
+
+    monkeypatch.setattr(gmail_tickets, "sync", still_unknown)
+    store.LEADS["l1"] = {"id": "l1", "email": "a@b.co", "stage": "contacted",
+                         "sequence": {"threadId": "t1"}, "lastContactedAt": "2026-01-01T00:00:00"}
+    monkeypatch.setattr(sales_ops, "_thread_inbound_blocking",
+                        lambda tid, own: [{"from": "Us <admin@projectpretzel.org>", "snippet": "hello", "id": "m"}])
+    assert _asyncio.run(sales_ops.check_replies()) == 0
+    assert store.LEADS["l1"]["stage"] == "contacted"
