@@ -76,8 +76,9 @@ async def _stop_sales_outreach():
 
 @app.on_event("startup")
 async def _start_orchestrator():
-    from app.agents import orchestrator
+    from app.agents import notify, orchestrator
     orchestrator.restore()  # goal, plans and month history (Railway volume)
+    notify.restore()  # alert history + cooldowns
     orchestrator.start_loop()
 
 

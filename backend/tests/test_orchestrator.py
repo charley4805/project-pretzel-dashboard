@@ -202,8 +202,18 @@ def test_outreach_cap_ramps_within_bounds(status, current, hi, expected):
     assert orc.outreach_cap_target(status, current, hi) == expected
 
 
+def _healthy_mailbox(per_day=20):
+    """A week of sends with no bounces or opt-outs, so mailbox health allows a higher cap."""
+    from app.agents import sales_ops
+
+    for ref in (MID_DEC, store.now()):
+        for d in range(7):
+            sales_ops.STATE["sentByDay"][(ref - dt.timedelta(days=d)).date().isoformat()] = per_day
+
+
 def test_behind_raises_the_email_cap_once_per_cooldown(clean):
     config_store.update("leadgen", {"outreach": {"enabled": True, "dailyCap": 20}})
+    _healthy_mailbox()
     _set(autoApply=True, maxDailyEmails=60)
     clean["value"] = 10
     run(orc.tick(at=MID_DEC))

@@ -452,7 +452,10 @@ async def generate_post(brief: str, platforms: List[str], post_type: str, campai
             over = over_limit(post["variants"])
         flagged = sorted({w for v in post["variants"].values() for w in find_prohibited(v, cfg.prohibitedWords)})
         post.update(flaggedWords=flagged, overLimit=over,
-                    status="needs_review" if flagged or over else "draft")
+                    status="needs_review" if flagged or over else "draft",
+                    originalVariants=dict(post["variants"]))  # what the agent wrote, to measure human edits
+        from app.agents import review  # rules always; the Claude reviewer here only in shadow mode
+        await review.review_post(post, cfg, critic_on=review.shadow_mode() and llm.available and not dry_run)
         if not dry_run:
             store.POSTS.insert(0, post)
             persist()

@@ -15,8 +15,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  AlertTriangle, Ban, CheckCircle2, Clock, FileUp, Loader2, Mail, Play, RefreshCw, Search, Send, Settings2,
-  Sparkles, Target, Trash2, Upload, Users, X,
+  AlertTriangle, Ban, CheckCircle2, Clock, FileUp, HeartPulse, Loader2, Mail, Play, RefreshCw, Search, Send,
+  Settings2, ShieldAlert, Sparkles, Target, Trash2, Upload, Users, X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { usePolling } from '@/lib/use-polling';
@@ -25,8 +25,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { RuntimeBadge, SourceTag } from '@/components/agents/runtime-badge';
 import {
   approveSalesEmail, deleteLead, draftSalesEmail, fetchLeads, fetchSalesMessages, fetchSalesStatus, importLeads,
-  importPretzelUsers, rejectSalesEmail, runSales, scoreLead, suppressEmail, updateLeadStage,
-  type ImportResult, type LeadRecord, type LeadStage, type OutreachMessage, type SalesStatus,
+  importPretzelUsers, rejectSalesEmail, resetSalesBreaker, runSales, scoreLead, suppressEmail, updateLeadStage,
+  type ImportResult, type MailboxHealth, type LeadRecord, type LeadStage, type OutreachMessage, type SalesStatus,
 } from '@/lib/api';
 
 type TabKey = 'outreach' | 'pipeline' | 'import';
@@ -89,6 +89,21 @@ function DraftCard({ m, lead, blocked, onChanged }: { m: OutreachMessage; lead?:
           <SourceTag source={m.source} model={null} />
         </div>
       </div>
+      {m.outcomeUnknown && (
+        <p className="mt-2 flex items-start gap-1.5 text-[12px] text-amber-300">
+          <AlertTriangle size={13} className="mt-0.5 shrink-0" /> Gmail never confirmed whether the last send went out.
+          The agent checks the Sent folder before anything else goes to this lead.
+        </p>
+      )}
+      {m.review && !m.review.passed && m.review.issues.length > 0 && (
+        <div className="mt-2 rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-[12px] text-amber-200">
+          <p className="flex items-center gap-1.5 font-semibold"><ShieldAlert size={13} /> Quality review flagged this draft</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {m.review.issues.map((i) => <li key={i}>{i}</li>)}
+          </ul>
+          <p className="mt-1 text-amber-200/70">In auto mode this would wait for you. Fix it or send it as is: your call.</p>
+        </div>
+      )}
       <input className={cn(field, 'mt-3 font-medium')} value={subject} onChange={(e) => setSubject(e.target.value)} />
       <Textarea className="mt-2 text-[13px]" rows={7} value={body} onChange={(e) => setBody(e.target.value)} />
       <p className="mt-1 text-[11px] text-slate-500">The unsubscribe link and postal address footer are added when it sends.</p>
@@ -106,6 +121,64 @@ function DraftCard({ m, lead, blocked, onChanged }: { m: OutreachMessage; lead?:
         </Button>
         {error && <span className="text-[12px] text-red-400">{error}</span>}
       </div>
+    </div>
+  );
+}
+
+const pct = (v: number | null) => (v === null ? '—' : `${(v * 100).toFixed(1)}%`);
+
+const HEALTH_LABEL: Record<MailboxHealth['status'], { text: string; cls: string }> = {
+  ok: { text: 'Healthy', cls: 'text-emerald-300' },
+  warning: { text: 'Watch it: past half the limit, cap held', cls: 'text-amber-300' },
+  insufficient_data: { text: 'Not enough sends to judge yet', cls: 'text-slate-400' },
+  tripped: { text: 'Sending paused', cls: 'text-red-300' },
+};
+
+function MailboxHealthCard({ health, onChanged }: { health: MailboxHealth; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const label = HEALTH_LABEL[health.status];
+  const t = health.thresholds;
+
+  const resume = async () => {
+    if (!window.confirm('Resume cold email? Check why it paused first: a bad list keeps bouncing.')) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await resetSalesBreaker();
+      onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className={cn('rounded-xl border px-4 py-3 text-[12px]',
+      health.breaker ? 'border-red-500/30 bg-red-500/5' : 'border-[#2F2A25] bg-[#1A1714]')} data-testid="mailbox-health">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span className="flex items-center gap-1.5 font-semibold text-slate-200">
+          <HeartPulse size={13} /> Mailbox health ({health.windowDays} days)
+        </span>
+        <span className={label.cls}>{label.text}</span>
+        <span className="text-slate-400">{health.sent} sent</span>
+        <span className="text-slate-400">Bounces {health.bounces} · {pct(health.bounceRate)} <span className="text-slate-600">(max {pct(t.maxBounceRate)})</span></span>
+        <span className="text-slate-400">Opt-outs {health.optOuts} · {pct(health.optOutRate)} <span className="text-slate-600">(max {pct(t.maxOptOutRate)})</span></span>
+        <span className="text-slate-400">Replies {pct(health.replyRate)}</span>
+      </div>
+      {health.breaker && (
+        <div className="mt-2 flex flex-wrap items-center gap-3 text-red-200">
+          <span className="flex items-start gap-1.5">
+            <Ban size={13} className="mt-0.5 shrink-0 text-red-400" />
+            Paused {new Date(health.breaker.trippedAt).toLocaleString()} by {health.breaker.by}: {health.breaker.reason}
+          </span>
+          <Button variant="outline" onClick={resume} disabled={busy} className="h-7 gap-1.5 border-red-500/40 text-xs text-red-100">
+            {busy ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />} Resume sending
+          </Button>
+          {error && <span className="text-red-400">{error}</span>}
+        </div>
+      )}
     </div>
   );
 }
@@ -541,6 +614,8 @@ export default function SalesPipeline() {
           )}
         </div>
       )}
+
+      {status?.health && <MailboxHealthCard health={status.health} onChanged={load} />}
 
       <div className="border-b border-line">
         <div className="no-scrollbar flex gap-1 overflow-x-auto">

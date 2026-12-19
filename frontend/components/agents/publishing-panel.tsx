@@ -109,6 +109,14 @@ function DraftCard({ post, onChanged }: { post: SocialPostRecord; onChanged: () 
           <ShieldAlert size={13} /> Too long for {post.overLimit.join(', ')}, even after a rewrite — shorten before approving.
         </p>
       )}
+      {post.review && !post.review.passed && post.review.issues.length > 0 && (
+        <div className="rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-[12px] text-amber-200">
+          <p className="flex items-center gap-1.5 font-semibold"><ShieldAlert size={13} /> Quality review held this post</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {post.review.issues.map((i) => <li key={i}>{i}</li>)}
+          </ul>
+        </div>
+      )}
       {post.xLinksRemoved && post.xLinksRemoved.length > 0 && (
         <p className="text-[12px] text-slate-400">
           No links on X: removed {post.xLinksRemoved.join(', ')} from the X version (LinkedIn keeps it).

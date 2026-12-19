@@ -415,9 +415,9 @@ async def approve_sales_email(msg_id: str, payload: ApproveEmailRequest, session
 
 
 @router.post("/sales/messages/{msg_id}/reject")
-async def reject_sales_email(msg_id: str):
+async def reject_sales_email(msg_id: str, session: dict = Depends(require_admin)):
     try:
-        return sales_ops.reject(msg_id)
+        return sales_ops.reject(msg_id, by=session.get("sub") or "Operator")
     except KeyError:
         raise HTTPException(status_code=404, detail="Message not found")
     except AgentRuntimeError as exc:
@@ -433,6 +433,68 @@ class SuppressRequest(BaseModel):
 async def suppress_email(payload: SuppressRequest):
     sales_ops.suppress(payload.email, payload.reason)
     return {"suppressed": sales_ops.norm_email(payload.email)}
+
+
+@router.get("/sales/health")
+async def get_sales_health():
+    """Mailbox health (7-day bounce and opt-out rates) and the sending breaker."""
+    from app.agents import deliverability
+
+    return deliverability.health()
+
+
+@router.post("/sales/breaker/reset")
+async def reset_sales_breaker(session: dict = Depends(require_admin)):
+    """Resume cold email after the breaker (or the kill switch) paused it. A person's call, always."""
+    from app.agents import deliverability
+
+    return deliverability.reset(session.get("sub") or "Operator")
+
+
+# ════════════════════════════════════════════════════════════
+# AUTONOMY + ALERTS
+# ════════════════════════════════════════════════════════════
+
+@router.get("/autonomy/readiness")
+async def get_autonomy_readiness():
+    """Per channel: how often people send drafts unedited, and whether it has earned auto mode."""
+    from app.agents import autonomy
+
+    return autonomy.readiness()
+
+
+@router.post("/autonomy/kill-switch")
+async def press_kill_switch(session: dict = Depends(require_admin)):
+    """Every channel back to approval, agent-approved email back to draft, sending paused."""
+    from app.agents import autonomy
+
+    return await autonomy.kill_switch(session.get("sub") or "Operator")
+
+
+@router.get("/alerts")
+async def get_alerts():
+    from app.agents import notify
+
+    return {"channels": notify.channels(), "recent": notify.STATE["recent"][:50],
+            "open": notify.conditions()}
+
+
+@router.post("/alerts/check")
+async def check_alerts():
+    """Run the watchdog now (also the cron entry point when ORCHESTRATOR_LOOP=false)."""
+    from app.agents import notify
+
+    return {"sent": await notify.watch()}
+
+
+@router.post("/alerts/test")
+async def test_alert(session: dict = Depends(require_admin)):
+    from app.agents import notify
+
+    if not notify.channels():
+        raise HTTPException(status_code=409, detail="No alert channel: set ALERT_WEBHOOK_URL and/or ALERT_EMAIL")
+    return await notify.alert("test", "Test alert", f"Sent from the dashboard by {session.get('sub')}.",
+                              severity="info", force=True)
 
 
 @router.get("/sales/suppressed")
@@ -648,9 +710,9 @@ async def send_engagement_reply(item_id: str, payload: EngagementSendRequest,
 
 
 @router.post("/social/engagement/{item_id}/dismiss")
-async def dismiss_engagement(item_id: str):
+async def dismiss_engagement(item_id: str, session: dict = Depends(require_admin)):
     try:
-        return engagement.dismiss(item_id)
+        return engagement.dismiss(item_id, by=session.get("sub") or "Operator")
     except KeyError:
         raise HTTPException(status_code=404, detail="Mention not found")
 
@@ -733,17 +795,13 @@ async def cancel_post(post_id: str):
 
 
 @router.post("/social/posts/{post_id}/reject")
-async def reject_post(post_id: str):
+async def reject_post(post_id: str, session: dict = Depends(require_admin)):
     try:
-        post = social_ops.get_post(post_id)
+        return social_ops.reject_post(post_id, by=session.get("sub") or "Operator")
     except KeyError:
         raise HTTPException(status_code=404, detail="Post not found")
-    if post.get("status") not in social_ops.OPEN_STATES:
-        raise HTTPException(status_code=409, detail=f"Post is {post.get('status')}")
-    post["status"] = "rejected"
-    store.log_activity(store.ROUTING["social_post"], "Draft rejected", post_id)
-    social_ops.persist()
-    return post
+    except AgentRuntimeError as exc:
+        _raise(exc)
 
 
 @router.post("/social/sync")

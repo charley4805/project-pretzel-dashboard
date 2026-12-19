@@ -411,6 +411,8 @@ export interface SocialPostRecord {
   overLimit?: string[];
   /** Links taken out of the X variant by "No links on X". */
   xLinksRemoved?: string[];
+  /** Quality review: rules always, plus a second Claude call before anything publishes on its own. */
+  review?: QualityReview;
   status: SocialPostStatus;
   origin?: 'operator' | 'autopilot';
   brief?: string;
@@ -852,6 +854,47 @@ export interface OutreachMessage {
   approvedBy?: string;
   sentAt?: string;
   error?: string | null;
+  /** Gmail never confirmed or denied the send; held until it is reconciled against Sent. */
+  outcomeUnknown?: boolean;
+  review?: QualityReview;
+  humanDecision?: HumanDecision;
+}
+
+export interface QualityReview {
+  passed: boolean;
+  issues: string[];
+  ruleIssues: string[];
+  critic: { passed: boolean; score: number; unsupportedClaims: string[]; issues: string[] } | null;
+  criticError?: string | null;
+  at: string;
+}
+
+export interface HumanDecision {
+  outcome: 'approved_unchanged' | 'approved_edited' | 'rejected';
+  editRatio?: number;
+  by: string;
+  at: string;
+}
+
+export interface SendingBreaker {
+  trippedAt: string;
+  reason: string;
+  by: string;
+  metrics: Record<string, unknown> | null;
+}
+
+export interface MailboxHealth {
+  windowDays: number;
+  sent: number;
+  bounces: number;
+  optOuts: number;
+  replies: number;
+  bounceRate: number | null;
+  optOutRate: number | null;
+  replyRate: number | null;
+  status: 'ok' | 'warning' | 'insufficient_data' | 'tripped';
+  breaker: SendingBreaker | null;
+  thresholds: { maxBounceRate: number; maxOptOutRate: number; minSends: number; maxBouncesSmallSample: number };
 }
 
 export interface SalesStatus {
@@ -873,6 +916,10 @@ export interface SalesStatus {
   lastRunAt: string | null;
   lastResult: Record<string, unknown> | null;
   loop: boolean;
+  declinedThisMonth?: number;
+  sendsOutcomeUnknown?: number;
+  heldByReview?: number;
+  health?: MailboxHealth;
 }
 
 export interface ImportResult {
@@ -897,4 +944,60 @@ export const draftSalesEmail = (leadId: string, instructions?: string) =>
 export const approveSalesEmail = (id: string, body: { subject?: string; body?: string; sendNow?: boolean }) =>
   post<OutreachMessage>(`/sales/messages/${encodeURIComponent(id)}/approve`, body);
 export const rejectSalesEmail = (id: string) => post<OutreachMessage>(`/sales/messages/${encodeURIComponent(id)}/reject`, {});
+export const fetchSalesHealth = () => request<MailboxHealth>('/sales/health');
+export const resetSalesBreaker = () => post<MailboxHealth>('/sales/breaker/reset', {});
 export const suppressEmail = (email: string) => post<{ suppressed: string }>('/sales/suppress', { email });
+
+// ── Autonomy: readiness per channel, kill switch, alerts ───────────────────
+
+export type AutonomyChannel = 'social' | 'outreach_first' | 'outreach_followup' | 'engagement';
+
+export interface ChannelReadiness {
+  decisions: number;
+  approvedUnchanged: number;
+  approvedEdited: number;
+  rejected: number;
+  unchangedRate: number | null;
+  rejectedRate: number | null;
+  avgEditRatio: number | null;
+  gateAgreement: { judged: number; rate: number | null };
+  mode: string;
+  ready: boolean;
+  recommendation: string;
+}
+
+export interface AutonomyReadiness {
+  policy: { windowDays: number; minDecisions: number; minUnchanged: number; maxRejected: number };
+  channels: Record<AutonomyChannel, ChannelReadiness>;
+}
+
+export interface KillSwitchResult {
+  by: string;
+  at: string;
+  modes?: string;
+  emailsReturnedToDraft?: number;
+  postsUnscheduled?: number;
+  errors: string[];
+}
+
+export interface AlertEntry {
+  id: string;
+  key: string;
+  title: string;
+  detail: string;
+  severity: 'info' | 'warning' | 'critical' | string;
+  at: string;
+  delivered: string[];
+  errors: string[];
+}
+
+export interface AlertsOverview {
+  channels: string[];
+  recent: AlertEntry[];
+  open: { key: string; title: string; detail: string; severity: string }[];
+}
+
+export const fetchAutonomyReadiness = () => request<AutonomyReadiness>('/autonomy/readiness');
+export const pressKillSwitch = () => post<KillSwitchResult>('/autonomy/kill-switch', {});
+export const fetchAlerts = () => request<AlertsOverview>('/alerts');
+export const testAlert = () => post<AlertEntry>('/alerts/test', {});

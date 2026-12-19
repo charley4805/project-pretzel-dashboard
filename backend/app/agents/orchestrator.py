@@ -703,16 +703,36 @@ def plan_actions(goal: Dict[str, Any], pace: Dict[str, Any], topics: Optional[Li
                 "operator_task",
                 f"{drafts} cold emails are waiting for your approval (Leads → Outreach). Unsent email books no "
                 "meetings: approve them today, or switch to auto mode once you trust the drafts."))
+    from app.agents import deliverability
+
+    if lead_cfg.enabled and out_cfg.enabled and sales_ops.STATE.get("breaker"):
+        actions.append(_action(
+            "operator_task",
+            f"Cold email is paused: {sales_ops.STATE['breaker'].get('reason')}. Fix the cause (clean the list, "
+            "tighten targeting or the copy), then reset sending in Leads → Outreach."))
     if metric.outreach_lever and behind and lead_cfg.enabled and out_cfg.enabled:
         last = _parse_ts(STATE.get("lastOutreachChangeAt"))
         cooling = last is not None and at - last < dt.timedelta(days=OUTREACH_COOLDOWN_DAYS)
         target = outreach_cap_target(status, out_cfg.dailyCap, goal.get("maxDailyEmails", 50))
-        if target > out_cfg.dailyCap and not cooling:
+        # Volume follows mailbox health, never just the goal: a burned domain ends the pipeline.
+        if target > out_cfg.dailyCap and not cooling and deliverability.cap_raise_blocker(at) is None:
             actions.append(_action(
                 "set_outreach_cap",
                 f"Raise the cold-email cap from {out_cfg.dailyCap} to {target}/day. Pace is "
                 f"{status.replace('_', ' ')}; the ramp stays within +50% a week so the mailbox keeps its reputation.",
                 {"outreach.dailyCap": {"from": out_cfg.dailyCap, "to": target}}))
+
+    # ── Channels that have earned auto mode ────────────────
+    from app.agents import autonomy
+
+    ready = autonomy.readiness(at)["channels"]
+    if ready["social"]["ready"] and cfg.publishMode == "approval" and metric.social_lever:
+        actions.append(_action("operator_task", "Social: " + ready["social"]["recommendation"]
+                               + " (Settings → Social → Publish mode)."))
+    if ready["outreach_first"]["ready"] and ready["outreach_followup"]["ready"] and out_cfg.sendMode == "approval" \
+            and metric.outreach_lever and out_cfg.enabled:
+        actions.append(_action("operator_task", "Cold email: " + ready["outreach_first"]["recommendation"]
+                               + " (Settings → Lead Gen → Cold email → Send mode)."))
 
     # ── Conversations already waiting ──────────────────────
     open_mentions = sum(1 for i in store.ENGAGEMENT if i.get("status") in ("new", "drafted"))
@@ -805,7 +825,7 @@ def _outreach_snapshot() -> Dict[str, Any]:
 
     st = sales_ops.status()
     return {k: st.get(k) for k in ("enabled", "sendMode", "dailyCap", "sentToday", "sentThisMonth",
-                                  "repliesThisMonth", "replyRate", "stages", "leads", "blockers")}
+                                  "repliesThisMonth", "replyRate", "stages", "leads", "blockers", "health")}
 
 
 async def write_brief(goal: Dict[str, Any], pace: Dict[str, Any], topics: Optional[List[Dict[str, Any]]],
@@ -882,6 +902,11 @@ def apply_action(action: Dict[str, Any], *, by: str) -> Dict[str, Any]:
             merged = list(cfg.autopilot.topics) + [t for t in change["autopilot.topics.add"] if t not in cfg.autopilot.topics]
             config_store.update("social", {"autopilot": {"topics": merged}})
         elif action["type"] == "set_outreach_cap":
+            from app.agents import deliverability
+
+            blocker = deliverability.cap_raise_blocker()
+            if blocker:  # health can change between the plan and the click
+                raise AgentRuntimeError(f"Not raising the cap: {blocker}", 409)
             config_store.update("leadgen", {"outreach": {"dailyCap": int(change["outreach.dailyCap"]["to"])}})
             STATE["lastOutreachChangeAt"] = store.now().isoformat()
         elif action["type"] == "enable_outreach":
@@ -1061,6 +1086,12 @@ async def _loop(interval: int) -> None:
             await checkin.maybe_auto()  # end-of-day check-in with every agent
         except Exception:
             logger.exception("daily check-in failed")
+        try:
+            from app.agents import notify
+
+            await notify.watch()  # tell the founder about anything that needs them
+        except Exception:
+            logger.exception("alert watch failed")
         await asyncio.sleep(interval)
 
 

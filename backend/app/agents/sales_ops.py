@@ -61,7 +61,8 @@ BOUNCE_RE = re.compile(r"mailer-daemon|postmaster|delivery status notification|u
 
 MESSAGES: List[Dict[str, Any]] = []          # outreach emails: draft → approved → sent | failed | cancelled
 SUPPRESSED: Dict[str, Dict[str, Any]] = {}   # email → {reason, at}
-STATE: Dict[str, Any] = {"sentByDay": {}, "lastRunAt": None, "lastResult": None, "loop": False}
+STATE: Dict[str, Any] = {"sentByDay": {}, "lastRunAt": None, "lastResult": None, "loop": False,
+                         "breaker": None}  # breaker: deliverability.py stops sending when the mailbox slips
 
 MAX_DRAFTS_PER_TICK = 8
 MAX_SCORES_PER_TICK = 15
@@ -114,7 +115,7 @@ def reset() -> None:
     store.LEADS.clear()
     MESSAGES.clear()
     SUPPRESSED.clear()
-    STATE.update(sentByDay={}, lastRunAt=None, lastResult=None)
+    STATE.update(sentByDay={}, lastRunAt=None, lastResult=None, breaker=None)
 
 
 def _id(prefix: str) -> str:
@@ -410,11 +411,22 @@ async def draft_email(lead: Dict[str, Any], *, instructions: Optional[str] = Non
     msg = {"id": _id("om"), "leadId": lead["id"], "to": norm_email(lead["email"]), "toName": lead.get("name"),
            "touch": touch, "subject": subject, "body": (data.get("body") or "").strip()[:5000],
            "status": "draft", "source": source, "model": model, "createdAt": store.now().isoformat(),
-           "threadId": history[-1].get("threadId") if history else None}
+           "threadId": history[-1].get("threadId") if history else None,
+           "originalSubject": subject, "originalBody": (data.get("body") or "").strip()[:5000]}
+    from app.agents import review  # rules always; the Claude reviewer here only in shadow mode
+    await review.review_email(msg, lead, c, history,
+                              critic_on=review.shadow_mode() and source == "claude" and c.outreach.sendMode != "auto")
     # One open draft per lead: a new draft replaces an unsent one.
-    for m in MESSAGES:
-        if m["leadId"] == lead["id"] and m["status"] in ("draft", "approved"):
-            m.update(status="cancelled", error="replaced by a newer draft")
+    replaced = [m for m in MESSAGES if m["leadId"] == lead["id"] and m["status"] in ("draft", "approved")]
+    first = next((m for m in reversed(replaced) if m["status"] == "draft" and int(m.get("touch") or 1) == touch
+                  and not m.get("humanDecision") and m.get("originalBody") is not None), None)
+    if first:
+        # Asking for a rewrite is a verdict on the earlier draft: measure the approval against the
+        # agent's first attempt, so "redraft twice, then approve" counts as edited, not unedited.
+        msg.update(originalSubject=first["originalSubject"], originalBody=first["originalBody"],
+                   redrafts=int(first.get("redrafts") or 0) + 1)
+    for m in replaced:
+        m.update(status="cancelled", error="replaced by a newer draft")
     MESSAGES.insert(0, msg)
     lead["updatedAt"] = store.now().isoformat()
     store.log_activity(store.ROUTING["lead_outreach"], f"Drafted email (touch {touch})",
@@ -439,6 +451,10 @@ def send_blockers(c: Optional[LeadgenConfig] = None) -> List[str]:
     """Reasons nothing can be sent right now (empty = good to go)."""
     c = c or cfg()
     out = []
+    breaker = STATE.get("breaker")
+    if breaker:
+        out.append(f"Sending is paused: {breaker.get('reason')}. Check the list and copy, then reset it "
+                   "(Leads → Outreach → Mailbox health)")
     # The opt-out list and daily send cap live in this file. Without persistent storage
     # a redeploy forgets who unsubscribed and resets the cap, so people who opted out would
     # be emailed again (a CAN-SPAM violation). Refuse to send rather than risk it.
@@ -505,9 +521,15 @@ def _send_blocking(raw: str, thread_id: Optional[str]) -> Dict[str, Any]:
 
 
 def approve(msg_id: str, *, subject: Optional[str] = None, body: Optional[str] = None, by: str) -> Dict[str, Any]:
+    from app.agents import autonomy
+
     msg = get_message(msg_id)
     if msg["status"] not in ("draft", "failed"):
         raise AgentRuntimeError(f"Message is {msg['status']}", 409)
+    if by in autonomy.AGENT_APPROVERS and (cfg().outreach.sendMode != "auto" or STATE.get("breaker")):
+        # Read fresh: a kill switch (or a breaker trip) during this tick's drafting must win.
+        raise AgentRuntimeError("Auto send is off or sending is paused; the draft waits for a person", 409)
+    judged = msg["status"] in autonomy.JUDGEABLE
     if msg.get("outcomeUnknown"):
         raise AgentRuntimeError("This email may already have gone out. The agent is checking Gmail's Sent folder; "
                                 "it can be approved again once that's settled", 409)
@@ -520,15 +542,23 @@ def approve(msg_id: str, *, subject: Optional[str] = None, body: Optional[str] =
     if not msg["subject"] or not msg["body"]:
         raise AgentRuntimeError("Subject and body are required", 422)
     msg.update(status="approved", approvedBy=by, approvedAt=store.now().isoformat(), error=None)
+    if judged:
+        autonomy.record(msg, autonomy.email_text(msg.get("originalSubject"), msg.get("originalBody")),
+                        autonomy.email_text(msg["subject"], msg["body"]), outcome="approved", by=by)
     persist()
     return msg
 
 
-def reject(msg_id: str) -> Dict[str, Any]:
+def reject(msg_id: str, *, by: str = "Operator") -> Dict[str, Any]:
+    from app.agents import autonomy
+
     msg = get_message(msg_id)
     if msg["status"] not in ("draft", "approved", "failed"):
         raise AgentRuntimeError(f"Message is {msg['status']}", 409)
+    judged = msg["status"] in autonomy.JUDGEABLE and not msg.get("sentAt")
     msg["status"] = "cancelled"
+    if judged:
+        autonomy.record(msg, None, None, outcome="rejected", by=by)
     persist()
     return msg
 
@@ -561,6 +591,9 @@ async def send_message(msg: Dict[str, Any], *, force_window: bool = False) -> Di
 def _send_checks(msg: Dict[str, Any], c: LeadgenConfig) -> None:
     if msg["status"] != "approved":
         raise AgentRuntimeError(f"Only approved messages are sent (this one is {msg['status']})", 409)
+    blockers = send_blockers()  # fresh: the breaker or the kill switch may have tripped meanwhile
+    if blockers:
+        raise AgentRuntimeError("Can't send: " + "; ".join(blockers), 503)
     if is_suppressed(msg["to"]):
         msg.update(status="cancelled", error="recipient opted out")
         persist()
@@ -952,6 +985,14 @@ async def tick(force: bool = False) -> Dict[str, Any]:
 
     result["reconciled"] = await reconcile_unknown()
     result["replies"] = await check_replies()
+    from app.agents import deliverability, notify
+
+    tripped = deliverability.evaluate()
+    if tripped:
+        result["breaker"] = tripped
+        await notify.alert(f"breaker:{tripped['trippedAt']}", "Cold email sending is paused",
+                           f"{tripped['reason']}. Sending stays off until you reset it (Leads → Outreach).",
+                           severity="critical")
 
     if o.autoScore:
         unscored = [l for l in store.LEADS.values() if l.get("score") is None and _eligible(l)]
@@ -984,7 +1025,14 @@ async def tick(force: bool = False) -> Dict[str, Any]:
                 msg = await draft_email(lead, c=c)
                 result["drafted"] += 1
                 if o.sendMode == "auto" and msg["source"] == "claude":
-                    approve(msg["id"], by="Sales Outreach Agent")
+                    from app.agents import review
+
+                    verdict = await review.review_email(msg, lead, c, _history(lead), critic_on=True)
+                    if verdict["passed"]:
+                        approve(msg["id"], by="Sales Outreach Agent")
+                    else:
+                        result.setdefault("held", []).append({"messageId": msg["id"], "issues": verdict["issues"][:3]})
+                        persist()
             except AgentRuntimeError as exc:
                 result["errors"].append(f"draft {lead['id']}: {exc}")
                 break
@@ -1033,6 +1081,8 @@ def status() -> Dict[str, Any]:
         "replyRate": round(100 * replies_month / sent_month, 1) if sent_month else None,
         "declinedThisMonth": declined_month,
         "sendsOutcomeUnknown": sum(1 for m in MESSAGES if m["status"] == "failed" and m.get("outcomeUnknown")),
+        "heldByReview": sum(1 for m in MESSAGES if m["status"] == "draft" and (m.get("review") or {}).get("passed") is False),
+        "health": _health(),
         "messages": counts,
         "stages": stages,
         "leads": len(store.LEADS),
@@ -1047,6 +1097,12 @@ def status() -> Dict[str, Any]:
         "loop": STATE["loop"],
         "persistent": _file.persistent(),
     }
+
+
+def _health() -> Dict[str, Any]:
+    from app.agents import deliverability
+
+    return deliverability.health()
 
 
 async def _loop(interval: int) -> None:

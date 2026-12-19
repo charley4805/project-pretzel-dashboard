@@ -238,6 +238,12 @@ def test_autopilot_never_auto_publishes_template_output(postiz):
 
 def test_autopilot_auto_mode_schedules_clean_model_posts(postiz, monkeypatch):
     client.put(f"{BASE}/settings/social", json={"publishMode": "auto", "autopilot": {"enabled": True}})
+    from app.agents import review
+
+    async def passing_critic(kind, draft, **kw):
+        return {"passed": True, "score": 92, "unsupportedClaims": [], "issues": [], "model": "m"}
+
+    monkeypatch.setattr(review, "critic", passing_critic)
 
     async def fake_generate(brief, platforms, post_type, campaign_id, **kw):
         post = {"id": store.new_id("post"), "platforms": platforms, "type": post_type,

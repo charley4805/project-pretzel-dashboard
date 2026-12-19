@@ -15,6 +15,7 @@ import {
 } from '@/lib/api';
 import { RuntimeBadge } from '@/components/agents/runtime-badge';
 import { DailyCheckin } from '@/components/agents/daily-checkin';
+import { AutonomyPanel } from '@/components/agents/autonomy-panel';
 
 // ── Formatting ───────────────────────────────────────────────
 
@@ -387,6 +388,8 @@ export default function OrchestratorPage() {
           </div>
         </div>
       )}
+
+      {data && !editing && <AutonomyPanel />}
 
       {data && !editing && <DailyCheckin />}
 

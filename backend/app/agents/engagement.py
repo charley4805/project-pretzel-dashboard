@@ -201,7 +201,9 @@ async def draft_reply(item_id: str, instructions: Optional[str] = None) -> Dict[
                     "intent": "other", "worthReplying": True}
             source, model = "template", None
     text = (data.get("reply") or "")[:280]
-    item.update(draft=text, intent=data.get("intent"), worthReplying=bool(data.get("worthReplying", True)),
+    # A redraft keeps the agent's first attempt as the original (see sales_ops.draft_email).
+    original = item.get("originalDraft") if item.get("status") == "drafted" and not item.get("humanDecision") else None
+    item.update(draft=text, originalDraft=original or text, intent=data.get("intent"), worthReplying=bool(data.get("worthReplying", True)),
                 flaggedWords=find_prohibited(text, cfg.prohibitedWords), status="drafted",
                 draftSource=source, draftModel=model)
     persist()
@@ -234,13 +236,20 @@ async def send_reply(item_id: str, text: str, by: str) -> Dict[str, Any]:
         raise
     item.update(status="replied", reply={"text": text, "id": tweet["id"], "url": tweet["url"],
                                          "by": by, "at": store.now().isoformat()}, error=None)
+    from app.agents import autonomy
+
+    autonomy.record(item, item.get("originalDraft"), text, outcome="approved", by=by)
     store.log_activity(store.ROUTING["engagement"], f"Replied to {item['userHandle']}", text[:80], "Live", "emerald")
     persist()
     return item
 
 
-def dismiss(item_id: str) -> Dict[str, Any]:
+def dismiss(item_id: str, by: str = "Operator") -> Dict[str, Any]:
+    from app.agents import autonomy
+
     item = get_item(item_id)
+    if item.get("status") == "drafted":  # a drafted reply nobody wanted to send
+        autonomy.record(item, None, None, outcome="rejected", by=by)
     item["status"] = "dismissed"
     persist()
     return item
