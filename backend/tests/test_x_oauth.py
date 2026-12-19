@@ -260,3 +260,26 @@ def test_reply_with_a_link_is_refused_when_no_links_is_on(fake):
         assert exc.value.status_code == 422 and "No links on X" in str(exc.value)
     finally:
         store.ENGAGEMENT.remove(item)
+
+
+def test_transient_x_5xx_does_not_drop_the_refresh_token(monkeypatch):
+    """A 502 whose body merely contains '400' must not disconnect X."""
+    import asyncio
+    import time
+
+    import httpx
+    from app.agents import x_oauth
+
+    def handler(request):
+        return httpx.Response(503, text="upstream timeout 400 401")
+
+    monkeypatch.setattr(x_oauth, "_transport", httpx.MockTransport(handler))
+    monkeypatch.setattr(x_oauth, "_persist", lambda: None)
+    x_oauth.TOKENS.clear()
+    x_oauth.TOKENS.update(accessToken="old", refreshToken="keep-me", expiresAt=time.time() - 10)
+    try:
+        asyncio.run(x_oauth.access_token())
+    except Exception:
+        pass
+    assert x_oauth.TOKENS.get("refreshToken") == "keep-me"
+    x_oauth.TOKENS.clear()

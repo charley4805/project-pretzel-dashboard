@@ -144,7 +144,9 @@ async def _token_request(form: Dict[str, str]) -> Dict[str, Any]:
         raise AgentRuntimeError(f"Could not reach X: {exc.__class__.__name__}", 502) from exc
     if resp.status_code >= 400:
         detail = resp.text[:300]
-        raise AgentRuntimeError(f"X token endpoint {resp.status_code}: {detail}", 502)
+        err = AgentRuntimeError(f"X token endpoint {resp.status_code}: {detail}", 502)
+        err.upstream_status = resp.status_code  # lets callers branch on the code, not on message text
+        raise err
     return resp.json()
 
 
@@ -168,6 +170,9 @@ async def callback(code: str, state: str) -> Dict[str, Any]:
         "grant_type": "authorization_code", "code": code, "redirect_uri": callback_url() or "",
         "code_verifier": pending["verifier"],
     })
+    if not tok.get("access_token"):
+        # Check before touching the stored connection: a bad response must not wipe a working one.
+        raise AgentRuntimeError("X returned no access token", 502)
     TOKENS.clear()
     _store(tok)
     TOKENS["connectedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -201,8 +206,9 @@ async def access_token() -> str:
             tok = await _token_request({"grant_type": "refresh_token", "refresh_token": TOKENS["refreshToken"]})
         except AgentRuntimeError as exc:
             LAST_ERROR["error"] = f"Refreshing X access failed ({exc}). Reconnect the X account."
-            if "400" in str(exc) or "401" in str(exc):
-                # A rejected refresh token never works again; drop it so the UI asks to reconnect.
+            if getattr(exc, "upstream_status", None) in (400, 401):
+                # X rejected the refresh token (a real 400/401, not a 5xx whose body happens to
+                # contain those digits): it never works again, so drop it and ask to reconnect.
                 TOKENS.pop("refreshToken", None)
                 TOKENS.pop("accessToken", None)
                 _persist()
