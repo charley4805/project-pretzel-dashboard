@@ -362,7 +362,8 @@ def compute_pace(goal: Dict[str, Any], value: Optional[float], at: Optional[dt.d
 # ════════════════════════════════════════════════════════════
 
 STATE: Dict[str, Any] = {"goal": None, "plans": [], "history": [], "lastRunAt": None,
-                         "lastCadenceChangeAt": None, "lastOutreachChangeAt": None, "loop": False}
+                         "lastCadenceChangeAt": None, "lastOutreachChangeAt": None, "loop": False,
+                         "checkins": [], "checkinTimezone": None}
 _lock = threading.Lock()
 
 
@@ -404,7 +405,8 @@ def restore() -> None:
     except (OSError, ValueError) as exc:
         logger.warning("Ignoring unreadable orchestrator state at %s: %s", path, exc)
         return
-    for key in ("goal", "plans", "history", "lastRunAt", "lastCadenceChangeAt", "lastOutreachChangeAt"):
+    for key in ("goal", "plans", "history", "lastRunAt", "lastCadenceChangeAt", "lastOutreachChangeAt",
+                "checkins", "checkinTimezone"):
         if key in raw:
             STATE[key] = raw[key]
     logger.info("Loaded orchestrator state from %s", path)
@@ -413,7 +415,7 @@ def restore() -> None:
 def reset_state() -> None:
     """For tests."""
     STATE.update(goal=None, plans=[], history=[], lastRunAt=None, lastCadenceChangeAt=None,
-                 lastOutreachChangeAt=None)
+                 lastOutreachChangeAt=None, checkins=[], checkinTimezone=None)
 
 
 def _parse_ts(value: Any) -> Optional[dt.datetime]:
@@ -990,6 +992,12 @@ async def _loop(interval: int) -> None:
             await tick()
         except Exception:
             logger.exception("orchestrator tick failed")
+        try:
+            from app.agents import checkin
+
+            await checkin.maybe_auto()  # end-of-day check-in with every agent
+        except Exception:
+            logger.exception("daily check-in failed")
         await asyncio.sleep(interval)
 
 

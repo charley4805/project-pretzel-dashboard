@@ -311,6 +311,7 @@ async def score_lead(lead_data: Dict[str, Any], *, cfg: Optional[LeadgenConfig] 
         if not dry_run:
             for k in (*SUBSCORES, "score"):
                 lead[k] = data[k]
+            lead["scoredAt"] = store.now().isoformat()
             # Only auto-advance; never move a lead backwards in the pipeline.
             if lead.get("stage") == "discovered" and data["qualifies"]:
                 lead["stage"] = "qualified"
