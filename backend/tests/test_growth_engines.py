@@ -312,3 +312,14 @@ def test_state_survives_restart(outbound):
     sales_ops.SUPPRESSED.clear()
     sales_ops.restore()
     assert set(store.LEADS) == set(saved) and sales_ops.is_suppressed("gone@me.com")
+
+
+def test_sending_is_blocked_when_sales_state_is_not_persistent(outbound, monkeypatch):
+    """Opt-outs and the daily cap live in the state file: no volume means no sending."""
+    monkeypatch.delenv("SALES_STATE_PATH", raising=False)
+    monkeypatch.delenv("AGENT_CONFIG_PATH", raising=False)
+    monkeypatch.delenv("ALLOW_EPHEMERAL_SALES_STATE", raising=False)
+    assert any("persistent storage" in b for b in sales_ops.send_blockers())
+    # explicit dev/test escape hatch
+    monkeypatch.setenv("ALLOW_EPHEMERAL_SALES_STATE", "true")
+    assert not any("persistent storage" in b for b in sales_ops.send_blockers())

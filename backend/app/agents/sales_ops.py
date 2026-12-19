@@ -423,6 +423,14 @@ def send_blockers(c: Optional[LeadgenConfig] = None) -> List[str]:
     """Reasons nothing can be sent right now (empty = good to go)."""
     c = c or cfg()
     out = []
+    # The opt-out list and daily send cap live in this file. Without persistent storage
+    # a redeploy forgets who unsubscribed and resets the cap, so people who opted out would
+    # be emailed again (a CAN-SPAM violation). Refuse to send rather than risk it.
+    if not _file.persistent() and os.getenv("ALLOW_EPHEMERAL_SALES_STATE", "").lower() not in ("1", "true", "yes"):
+        out.append(
+            "Sales state isn't on persistent storage: mount a volume and set AGENT_CONFIG_PATH (or SALES_STATE_PATH) "
+            "so opt-outs and the daily send cap survive redeploys"
+        )
     if not gmail_tickets.configured():
         out.append("Gmail isn't connected (GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET / GMAIL_REFRESH_TOKEN)")
     elif gmail_tickets.STATUS.get("canSend") is False:
