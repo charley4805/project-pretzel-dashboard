@@ -112,10 +112,12 @@ def x_mentions(monkeypatch):
 
     monkeypatch.setattr(engagement, "_transport", httpx.MockTransport(handler))
     monkeypatch.setattr(engagement, "_last_sync", 0.0)
-    engagement.STATUS.update(userId=None, sinceId=None)
+    monkeypatch.setattr(engagement, "_backoff_until", 0.0)
+    engagement.STATUS.update(userId=None, sinceId=None, lastError=None, lastErrorCode=None)
     store.ENGAGEMENT.clear()
     yield
     store.ENGAGEMENT.clear()
+    engagement.STATUS.update(lastError=None, lastErrorCode=None)
 
 
 def test_mentions_sync_draft_and_a_reply_needs_x_user_keys(x_mentions):
@@ -128,6 +130,36 @@ def test_mentions_sync_draft_and_a_reply_needs_x_user_keys(x_mentions):
     # Syncing again doesn't duplicate.
     engagement._last_sync = 0.0
     assert len(client.post(f"{BASE}/social/engagement/sync").json()["items"]) == 1
+
+
+def test_x_out_of_credits_reads_as_words_and_backs_off(x_mentions, monkeypatch):
+    calls = []
+
+    def broke(req: httpx.Request):
+        calls.append(req.url.path)
+        return httpx.Response(402, json={"billing_url": "https://console.x.com", "detail": "credits depleted",
+                                         "status": 402, "title": "Payment Required",
+                                         "type": "https://api.x.com/2/problems/credits-depleted"})
+
+    monkeypatch.setattr(engagement, "_transport", httpx.MockTransport(broke))
+    status = run(engagement.sync(force=True))
+    assert status["lastErrorCode"] == 402
+    assert "credits are used up" in status["lastError"] and "console.x.com" in status["lastError"]
+    assert "{" not in status["lastError"]  # no raw JSON problem body on the dashboard
+    # The 15-minute timer has passed, but X won't answer differently until someone tops up: stay quiet.
+    monkeypatch.setattr(engagement, "_last_sync", 0.0)
+    run(engagement.sync())
+    assert len(calls) == 1
+    # A person pressing Sync still gets a fresh answer.
+    run(engagement.sync(force=True))
+    assert len(calls) == 2
+
+
+def test_other_x_errors_show_the_problem_detail_not_json(x_mentions, monkeypatch):
+    monkeypatch.setattr(engagement, "_transport", httpx.MockTransport(
+        lambda req: httpx.Response(503, json={"title": "Service Unavailable", "detail": "Try again later"})))
+    status = run(engagement.sync(force=True))
+    assert status["lastError"] == "X answered 503: Try again later"
 
 
 # ── Campaigns ───────────────────────────────────────────────────────────────

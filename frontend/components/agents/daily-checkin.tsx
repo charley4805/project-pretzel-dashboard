@@ -10,8 +10,9 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
-  AlertTriangle, CheckCircle2, CircleDashed, ClipboardCheck, Loader2, Sparkles, TrendingDown, Trophy, ArrowRight,
+  AlertTriangle, CheckCircle2, CircleDashed, ClipboardCheck, ExternalLink, Loader2, Sparkles, TrendingDown, Trophy, ArrowRight,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -52,7 +53,7 @@ function AgentCard({ r, move }: { r: CheckinAgentReport; move?: string }) {
       <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5">
         {r.done.map((m) => (
           <div key={m.label} className="flex items-baseline justify-between gap-2 text-[12px]">
-            <span className="text-slate-400 truncate">{m.label}</span>
+            <span className="min-w-0 text-slate-400 leading-snug" title={m.label}>{m.label}</span>
             <span className={cn('font-semibold tabular-nums', m.value ? 'text-slate-100' : 'text-slate-600')}>{m.value}</span>
           </div>
         ))}
@@ -69,6 +70,16 @@ function AgentCard({ r, move }: { r: CheckinAgentReport; move?: string }) {
       ))}
       {move && (
         <p className="mt-2 flex items-start gap-1.5 text-[12px] text-amber-200"><ArrowRight size={12} className="mt-0.5 shrink-0" /> {move}</p>
+      )}
+      {(r.fixes?.length ?? 0) > 0 && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {r.fixes!.map((f) => {
+            const cls = 'inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-500/20';
+            return f.external
+              ? <a key={f.href} href={f.href} target="_blank" rel="noopener noreferrer" className={cls}>{f.label} <ExternalLink size={10} /></a>
+              : <Link key={f.href} href={f.href} className={cls}>{f.label} <ArrowRight size={10} /></Link>;
+          })}
+        </div>
       )}
     </div>
   );

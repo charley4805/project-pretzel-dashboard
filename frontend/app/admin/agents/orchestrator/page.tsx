@@ -391,7 +391,7 @@ export default function OrchestratorPage() {
       {data && !editing && <DailyCheckin />}
 
       {data && goal && !editing && (
-        <div className={card}>
+        <div className={`${card} scroll-mt-6`} id="todays-plan">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-medium text-slate-300 flex items-center gap-2"><ListChecks size={14} className="text-amber-400" /> Today’s plan</h3>
             {plan && (
