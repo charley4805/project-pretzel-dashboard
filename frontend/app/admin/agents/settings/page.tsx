@@ -79,6 +79,11 @@ type Drafts = { [K in AgentKind]: AgentConfigMap[K] };
 
 export default function SettingsPage() {
   const [activeAgent, setActiveAgent] = useState<AgentType>('support');
+  // Deep link: ?tab=leadgen opens that tab (the orchestrator's check-in links blockers here).
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('tab');
+    if (wanted && agentTabs.some((t) => t.id === wanted)) setActiveAgent(wanted as AgentType);
+  }, []);
   const [bundle, setBundle] = useState<AgentSettingsBundle | null>(null);
   const [drafts, setDrafts] = useState<Drafts | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);

@@ -12,7 +12,7 @@
  * are read back from Gmail and stop the sequence. No sample data anywhere.
  */
 
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle, Ban, CheckCircle2, Clock, FileUp, Loader2, Mail, Play, RefreshCw, Search, Send, Settings2,
@@ -451,6 +451,11 @@ function ImportTab({ onImported }: { onImported: () => void }) {
 
 export default function SalesPipeline() {
   const [tab, setTab] = useState<TabKey>('outreach');
+  // Deep link: ?tab=import (the orchestrator's check-in sends "no prospects yet" here).
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('tab');
+    if (wanted === 'outreach' || wanted === 'pipeline' || wanted === 'import') setTab(wanted);
+  }, []);
   const [leads, setLeads] = useState<LeadRecord[] | null>(null);
   const [messages, setMessages] = useState<OutreachMessage[] | null>(null);
   const [status, setStatus] = useState<SalesStatus | null>(null);

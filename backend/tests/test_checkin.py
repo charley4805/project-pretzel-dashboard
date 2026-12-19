@@ -133,3 +133,38 @@ def test_checkins_survive_a_restart(tmp_path, monkeypatch):
     orc.reset_state()
     orc.restore()
     assert orc.STATE["checkins"][0]["id"] == entry["id"] and orc.STATE["checkinTimezone"] == "UTC"
+
+
+def test_blockers_read_cleanly_and_each_comes_with_a_fix(monkeypatch):
+    from app.agents import engagement, publisher
+
+    monkeypatch.setenv("TWITTER_BEARER_TOKEN", "b")
+    monkeypatch.setenv("TWITTER_USERNAME", "projectpretzel")
+    monkeypatch.setattr(publisher, "x_configured", lambda: False)
+    monkeypatch.setitem(engagement.STATUS, "lastError",
+                        "X API credits are used up, so mentions can't be read or replied to. "
+                        "Top up at console.x.com → Billing → Credits")
+    monkeypatch.setitem(engagement.STATUS, "lastErrorCode", 402)
+    monkeypatch.setitem(engagement.STATUS, "canReply", True)  # stale: the check-in asks live
+    start, end = checkin.window(NOW.date(), checkin.zone("UTC"))
+    by = {r["agentId"]: r for r in checkin.collect(start, end)}
+
+    eng = by["ma-2"]
+    assert eng["blockers"][0].startswith("X API credits are used up")  # not "X: X ..."
+    assert any("Connect X account" in b for b in eng["blockers"])
+    assert {f["href"] for f in eng["fixes"]} == {"https://console.x.com", "/admin/agents/settings?tab=integrations"}
+
+    assert by["lg-2"]["status"] == "blocked"
+    assert by["lg-2"]["fixes"] == [checkin.FIX_IMPORT]
+
+    out = by["lg-3"]
+    assert any("postal address" in b for b in out["blockers"])
+    assert checkin.FIX_OUTREACH in out["fixes"] and checkin.FIX_IMPORT in out["fixes"]
+
+    assert checkin.FIX_GOAL in by["or-1"]["fixes"]
+    assert all(isinstance(r["fixes"], list) for r in by.values())
+
+
+def test_source_prefix_is_added_only_when_missing():
+    assert checkin._source_error("X", "X answered 503: down") == "X answered 503: down"
+    assert checkin._source_error("Gmail", "token expired") == "Gmail: token expired"

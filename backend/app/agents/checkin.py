@@ -75,6 +75,28 @@ def _metric(label: str, value: int, tone: str = "") -> Dict[str, Any]:
     return {"label": label, "value": value, **({"tone": tone} if tone else {})}
 
 
+# Where the founder clears each blocker. Dashboard paths open the right tab; the
+# check-in card renders these as buttons so a blocker is one click from its fix.
+SETTINGS = "/admin/agents/settings"
+FIX_CONNECTIONS = {"label": "Open Connections", "href": f"{SETTINGS}?tab=integrations"}
+FIX_SOCIAL = {"label": "Social settings", "href": f"{SETTINGS}?tab=social"}
+FIX_OUTREACH = {"label": "Cold email settings", "href": f"{SETTINGS}?tab=leadgen"}
+FIX_IMPORT = {"label": "Import prospects", "href": "/admin/agents/leads?tab=import"}
+FIX_X_CREDITS = {"label": "Top up X credits", "href": "https://console.x.com", "external": True}
+FIX_PLAN = {"label": "Review today's plan", "href": "/admin/agents/orchestrator#todays-plan"}
+FIX_GOAL = {"label": "Set a goal", "href": "/admin/agents/orchestrator"}
+
+
+def _add_fix(fixes: List[Dict[str, Any]], fix: Dict[str, Any]) -> None:
+    if all(f["href"] != fix["href"] for f in fixes):
+        fixes.append(fix)
+
+
+def _source_error(source: str, message: str) -> str:
+    """'X: X answered 402' reads like a stutter; only prefix when the message doesn't name its source."""
+    return message if message.lower().startswith(source.lower()) else f"{source}: {message}"
+
+
 # ════════════════════════════════════════════════════════════
 # PER-AGENT REPORTS
 # ════════════════════════════════════════════════════════════
@@ -87,16 +109,19 @@ def _support(start: dt.datetime, end: dt.datetime) -> Dict[str, Any]:
     replies = _count(msgs, lambda cm: cm[1].get("at"), start, end, lambda cm: cm[1].get("type") == "agent")
     customers = {c["id"] for c, m in msgs if m.get("type") == "customer"
                  and (t := _ts(m.get("at"))) is not None and start <= t < end}
-    blockers = []
+    blockers, fixes = [], []
     if not gmail_tickets.configured():
         blockers.append("Gmail isn't connected, so there is no ticket inbox")
+        _add_fix(fixes, FIX_CONNECTIONS)
     elif gmail_tickets.STATUS.get("lastError"):
-        blockers.append(f"Gmail: {gmail_tickets.STATUS['lastError']}")
+        blockers.append(_source_error("Gmail", str(gmail_tickets.STATUS["lastError"])))
+        _add_fix(fixes, FIX_CONNECTIONS)
     return {
         "done": [_metric("Replies sent", replies), _metric("Tickets with new customer email", len(customers))],
         "open": [_metric("Waiting on our reply", sum(1 for c in convs if c.get("status") == "active"), "amber"),
                  _metric("Escalated", sum(1 for c in convs if c.get("status") == "escalated"), "red")],
         "blockers": blockers,
+        "fixes": fixes,
     }
 
 
@@ -105,16 +130,18 @@ def _social(start: dt.datetime, end: dt.datetime) -> Dict[str, Any]:
 
     posts = store.POSTS
     published = _count(posts, lambda p: p.get("publishedAt"), start, end, lambda p: p.get("status") == "published")
-    blockers = []
+    blockers, fixes = [], []
     pub = get_publisher()
     if getattr(pub, "name", "") == "dry-run":
         blockers.append("Publishing is off (dry run): approved posts are recorded, not posted. "
                         "Turn channels on in Settings → Social Agent")
+        _add_fix(fixes, FIX_SOCIAL)
     from app.agents.config import store as config_store
 
     cfg = config_store.get("social")
     if not (cfg.enabled and cfg.autopilot.enabled):
         blockers.append("Autopilot is off, so nothing is drafted unless someone asks")
+        _add_fix(fixes, FIX_SOCIAL)
     return {
         "done": [_metric("Posts published", published),
                  _metric("Posts drafted", _count(posts, lambda p: p.get("createdAt"), start, end)),
@@ -123,25 +150,34 @@ def _social(start: dt.datetime, end: dt.datetime) -> Dict[str, Any]:
                  _metric("Scheduled", sum(1 for p in posts if p.get("status") == "scheduled")),
                  _metric("Failed", sum(1 for p in posts if p.get("status") == "failed"), "red")],
         "blockers": blockers,
+        "fixes": fixes,
     }
 
 
 def _engagement(start: dt.datetime, end: dt.datetime) -> Dict[str, Any]:
     from app.agents import engagement
+    from app.agents.publisher import x_configured
 
     items = store.ENGAGEMENT
-    blockers = []
+    blockers, fixes = [], []
+    out_of_credits = engagement.STATUS.get("lastErrorCode") == 402
     if not engagement.configured():
-        blockers.append("X mentions aren't connected (TWITTER_BEARER_TOKEN)")
+        blockers.append("X mentions aren't connected (set TWITTER_BEARER_TOKEN and TWITTER_USERNAME)")
     elif engagement.STATUS.get("lastError"):
-        blockers.append(f"X: {engagement.STATUS['lastError']}")
-    if engagement.configured() and not engagement.STATUS.get("canReply"):
-        blockers.append("Replies can't be sent until the X account is connected")
+        blockers.append(_source_error("X", str(engagement.STATUS["lastError"])))
+        if out_of_credits:
+            _add_fix(fixes, FIX_X_CREDITS)
+    # Asked live, not from the last mention sync: connecting the account takes effect on the next check-in.
+    if engagement.configured() and not x_configured():
+        blockers.append("Replies can't be sent until the X account is connected (Settings → Connections → "
+                        "Connect X account)")
+        _add_fix(fixes, FIX_CONNECTIONS)
     return {
         "done": [_metric("Replies sent", _count(items, lambda i: (i.get("reply") or {}).get("at"), start, end)),
                  _metric("New mentions", _count(items, lambda i: i.get("createdAt"), start, end))],
         "open": [_metric("Mentions to answer", sum(1 for i in items if i.get("status") in ("new", "drafted")), "amber")],
         "blockers": blockers,
+        "fixes": fixes,
     }
 
 
@@ -154,7 +190,9 @@ def _lead_scorer(start: dt.datetime, end: dt.datetime) -> Dict[str, Any]:
                                              lambda l: l.get("stage") == "qualified"))],
         "open": [_metric("Never scored", sum(1 for l in leads if l.get("score") is None), "amber"),
                  _metric("Leads in pipeline", len(leads))],
-        "blockers": [] if leads else ["No prospects imported yet (Sales Pipeline → Import)"],
+        "blockers": [] if leads else ["No prospects imported yet (Sales Pipeline → Import: a CSV, "
+                                      "or Pretzel.io accounts that signed up and never paid)"],
+        "fixes": [] if leads else [FIX_IMPORT],
     }
 
 
@@ -168,6 +206,15 @@ def _outreach(start: dt.datetime, end: dt.datetime) -> Dict[str, Any]:
     blockers = list(st.get("blockers") or [])
     if not st.get("enabled"):
         blockers.insert(0, "Cold email is off (Settings → Lead Gen Agent → Cold email outreach)")
+    fixes: List[Dict[str, Any]] = []
+    if any("Settings" in b for b in blockers):
+        _add_fix(fixes, FIX_OUTREACH)
+    if any("Gmail" in b for b in blockers):
+        _add_fix(fixes, FIX_CONNECTIONS)
+    if not leads:
+        # Outreach drafts for leads; with none imported, the postal address alone won't get it moving.
+        blockers.append("No leads to write to yet (Sales Pipeline → Import)")
+        _add_fix(fixes, FIX_IMPORT)
     return {
         "done": [_metric("Emails sent", _count(msgs, lambda m: m.get("sentAt"), start, end)),
                  _metric("Replies received", _count(leads, lambda l: l.get("repliedAt"), start, end)),
@@ -176,6 +223,7 @@ def _outreach(start: dt.datetime, end: dt.datetime) -> Dict[str, Any]:
         "open": [_metric("Drafts awaiting approval", sum(1 for m in msgs if m.get("status") == "draft"), "amber"),
                  _metric("Approved, queued to send", sum(1 for m in msgs if m.get("status") == "approved"))],
         "blockers": blockers[:4],
+        "fixes": fixes,
     }
 
 
@@ -184,13 +232,17 @@ def _orchestrator(start: dt.datetime, end: dt.datetime) -> Dict[str, Any]:
 
     plans = [p for p in orchestrator.STATE["plans"] if (t := _ts(p.get("createdAt"))) and start <= t < end]
     actions = [a for p in orchestrator.STATE["plans"] for a in p.get("actions", [])]
+    latest_actions = orchestrator.STATE["plans"][0]["actions"] if orchestrator.STATE["plans"] else []
+    waiting = sum(1 for a in latest_actions if a.get("status") in ("proposed", "todo"))
+    fixes = [FIX_PLAN] if waiting else []
+    if not orchestrator.STATE.get("goal"):
+        fixes.append(FIX_GOAL)
     return {
         "done": [_metric("Plans written", len(plans)),
                  _metric("Actions applied", _count(actions, lambda a: a.get("appliedAt"), start, end))],
-        "open": [_metric("Actions waiting on you",
-                         sum(1 for a in (orchestrator.STATE["plans"][0]["actions"] if orchestrator.STATE["plans"] else [])
-                             if a.get("status") in ("proposed", "todo")), "amber")],
+        "open": [_metric("Actions waiting on you", waiting, "amber")],
         "blockers": [] if orchestrator.STATE.get("goal") else ["No monthly goal set, so there's no number to chase"],
+        "fixes": fixes,
     }
 
 
@@ -207,6 +259,7 @@ def collect(start: dt.datetime, end: dt.datetime) -> List[Dict[str, Any]]:
         except Exception as exc:  # one broken engine must not hide the others
             logger.exception("check-in for %s failed", agent_id)
             body = {"done": [], "open": [], "blockers": [f"Couldn't read this agent's work: {exc.__class__.__name__}"]}
+        body.setdefault("fixes", [])
         activity = [{"action": a["action"], "detail": a["detail"], "at": a["createdAt"].isoformat()}
                     for a in store.ACTIVITIES if a["agentId"] == agent_id and start <= a["createdAt"] < end][:5]
         total = sum(m["value"] for m in body["done"])

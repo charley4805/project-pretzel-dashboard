@@ -40,8 +40,10 @@ MAX_ITEMS = 300
 _file = JsonFile("ENGAGEMENT_STATE_PATH", "engagement-state.json")
 
 STATUS: Dict[str, Any] = {"configured": False, "connected": False, "username": None, "userId": None,
-                          "lastSyncAt": None, "lastError": None, "sinceId": None, "canReply": False}
+                          "lastSyncAt": None, "lastError": None, "lastErrorCode": None, "sinceId": None,
+                          "canReply": False}
 _last_sync = 0.0
+_backoff_until = 0.0  # monotonic; set when X says "stop asking" (credits gone, rate limited)
 _lock: Optional[asyncio.Lock] = None
 _transport: Optional[httpx.AsyncBaseTransport] = None  # tests
 
@@ -55,6 +57,33 @@ def _interval() -> float:
         return max(60.0, float(os.getenv("ENGAGEMENT_SYNC_SECONDS", "900")))
     except ValueError:
         return 900.0
+
+
+def _backoff_seconds(code: Optional[int]) -> float:
+    """How long to stay quiet after an error that retrying soon cannot fix."""
+    if code == 402:  # out of credits: nothing changes until someone tops up
+        try:
+            return max(_interval(), float(os.getenv("ENGAGEMENT_CREDITS_BACKOFF_SECONDS", "3600")))
+        except ValueError:
+            return 3600.0
+    if code == 429:
+        return _interval()
+    return 0.0
+
+
+def _x_problem(resp: httpx.Response) -> str:
+    """X answers errors as JSON problems ({"title", "detail", ...}); show the words, not the JSON."""
+    try:
+        body = resp.json() or {}
+    except ValueError:
+        return resp.text[:200]
+    if isinstance(body, dict):
+        errors = body.get("errors") if isinstance(body.get("errors"), list) else []
+        first = errors[0] if errors and isinstance(errors[0], dict) else {}
+        text = body.get("detail") or body.get("title") or first.get("message") or first.get("detail")
+        if text:
+            return str(text)[:200]
+    return resp.text[:200]
 
 
 def persist() -> None:
@@ -80,12 +109,15 @@ async def _get(path: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, 
         raise AgentRuntimeError(f"X unreachable ({type(exc).__name__})", 502) from exc
     if resp.status_code == 401:
         raise AgentRuntimeError("X rejected TWITTER_BEARER_TOKEN (revoked or wrong); regenerate it", 502)
+    if resp.status_code == 402:
+        raise AgentRuntimeError("X API credits are used up, so mentions can't be read or replied to. "
+                                "Top up at console.x.com → Billing → Credits", 402)
     if resp.status_code == 403:
-        raise AgentRuntimeError(f"X refused the read (your API plan may not include it): {resp.text[:200]}", 502)
+        raise AgentRuntimeError(f"X refused the read (your API plan may not include it): {_x_problem(resp)}", 502)
     if resp.status_code == 429:
         raise AgentRuntimeError("X read limit reached; mentions will refresh later", 429)
     if resp.status_code >= 400:
-        raise AgentRuntimeError(f"X {resp.status_code}: {resp.text[:200]}", 502)
+        raise AgentRuntimeError(f"X answered {resp.status_code}: {_x_problem(resp)}", 502)
     return resp.json() or {}
 
 
@@ -113,7 +145,7 @@ def _item(tweet: Dict[str, Any], users: Dict[str, Dict[str, Any]]) -> Dict[str, 
 
 async def sync(force: bool = False) -> Dict[str, Any]:
     """Pull new mentions if due. Never raises: errors land in STATUS."""
-    global _last_sync, _lock
+    global _last_sync, _backoff_until, _lock
     from app.agents.publisher import x_configured
 
     STATUS.update(configured=configured(), username=os.getenv("TWITTER_USERNAME", "").lstrip("@") or None,
@@ -122,9 +154,10 @@ async def sync(force: bool = False) -> Dict[str, Any]:
         return STATUS
     _lock = _lock or asyncio.Lock()
     async with _lock:
-        if not force and time.monotonic() - _last_sync < _interval():
+        now = time.monotonic()
+        if not force and (now - _last_sync < _interval() or now < _backoff_until):
             return STATUS
-        _last_sync = time.monotonic()
+        _last_sync = now
         try:
             if not STATUS["userId"]:
                 user = await _get(f"/users/by/username/{STATUS['username']}")
@@ -137,7 +170,9 @@ async def sync(force: bool = False) -> Dict[str, Any]:
                 params["since_id"] = STATUS["sinceId"]
             data = await _get(f"/users/{STATUS['userId']}/mentions", params)
         except AgentRuntimeError as exc:
-            STATUS.update(lastError=str(exc))
+            code = getattr(exc, "status_code", None)
+            STATUS.update(lastError=str(exc), lastErrorCode=code)
+            _backoff_until = time.monotonic() + _backoff_seconds(code)
             return STATUS
         users = {str(u["id"]): u for u in (data.get("includes") or {}).get("users", [])}
         known = {i["id"] for i in store.ENGAGEMENT}
@@ -145,7 +180,8 @@ async def sync(force: bool = False) -> Dict[str, Any]:
         store.ENGAGEMENT[:0] = fresh
         del store.ENGAGEMENT[MAX_ITEMS:]
         newest = (data.get("meta") or {}).get("newest_id")
-        STATUS.update(connected=True, lastError=None, lastSyncAt=store.now().isoformat(),
+        _backoff_until = 0.0
+        STATUS.update(connected=True, lastError=None, lastErrorCode=None, lastSyncAt=store.now().isoformat(),
                       sinceId=newest or STATUS["sinceId"])
         if fresh:
             store.log_activity(store.ROUTING["engagement"], f"{len(fresh)} new mention(s) on X",

@@ -618,6 +618,8 @@ export interface CheckinAgentReport {
   done: CheckinMetric[];
   open: CheckinMetric[];
   blockers: string[];
+  /** Where to clear the blockers (dashboard path or external URL). Missing on check-ins saved before it existed. */
+  fixes?: { label: string; href: string; external?: boolean }[];
   activity: { action: string; detail: string; at: string }[];
 }
 
