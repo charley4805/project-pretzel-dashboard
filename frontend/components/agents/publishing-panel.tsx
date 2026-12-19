@@ -104,6 +104,11 @@ function DraftCard({ post, onChanged }: { post: SocialPostRecord; onChanged: () 
           <ShieldAlert size={13} /> Prohibited words: {post.flaggedWords.join(', ')} — edit before approving.
         </p>
       )}
+      {post.overLimit && post.overLimit.length > 0 && (
+        <p className="text-[12px] text-amber-400 flex items-center gap-1.5">
+          <ShieldAlert size={13} /> Too long for {post.overLimit.join(', ')}, even after a rewrite — shorten before approving.
+        </p>
+      )}
       {post.xLinksRemoved && post.xLinksRemoved.length > 0 && (
         <p className="text-[12px] text-slate-400">
           No links on X: removed {post.xLinksRemoved.join(', ')} from the X version (LinkedIn keeps it).

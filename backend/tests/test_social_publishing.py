@@ -70,7 +70,7 @@ def postiz():
 def clean_state():
     store.POSTS.clear()
     config_store.reset("social")
-    social_ops.AUTOPILOT_STATE.update({"topicIndex": 0, "lastRunAt": None, "lastResult": None})
+    social_ops.AUTOPILOT_STATE.update({"topicIndex": 0, "topicPosts": {}, "lastRunAt": None, "lastResult": None})
     yield
     config_store.reset("social")
 
@@ -310,7 +310,7 @@ def test_queue_and_autopilot_state_survive_a_restart(tmp_path, monkeypatch):
 
     # Simulate a redeploy: wipe memory and the id counter, then restore.
     store.POSTS.clear()
-    social_ops.AUTOPILOT_STATE.update({"topicIndex": 0, "lastRunAt": None, "lastResult": None})
+    social_ops.AUTOPILOT_STATE.update({"topicIndex": 0, "topicPosts": {}, "lastRunAt": None, "lastResult": None})
     import itertools
     store._ids = itertools.count(1)
     assert social_ops.restore() == 2
@@ -341,3 +341,55 @@ def test_state_file_defaults_next_to_agent_config(tmp_path, monkeypatch):
     monkeypatch.delenv("SOCIAL_STATE_PATH", raising=False)
     monkeypatch.setenv("AGENT_CONFIG_PATH", str(tmp_path / "agent-config.json"))
     assert social_state._path() == tmp_path / "social-state.json"
+
+
+# ── Over-long posts are rewritten, never cut off ────────────
+
+class _FakeLLM:
+    available = True
+
+    def __init__(self, *datas):
+        self.datas, self.calls = list(datas), []
+
+    async def generate(self, **kw):
+        from app.agents.llm import LLMResult
+
+        self.calls.append(kw)
+        return LLMResult(text="", model="m", source="claude", data=self.datas.pop(0))
+
+
+LONG = "Change orders get lost between email, text and paper. " * 8  # ~440 chars
+
+
+def test_over_long_variant_is_rewritten_shorter_not_sliced(monkeypatch):
+    short = "Change orders get lost between email, text and paper. Keep one record per job."
+    fake = _FakeLLM({"variants": {"twitter": LONG, "linkedin": LONG}, "hashtags": []},
+                    {"variants": {"twitter": short}})
+    monkeypatch.setattr(runtime, "get_llm", lambda: fake)
+    post = asyncio.run(runtime.generate_post("change orders", ["twitter", "linkedin"], "educational", None))
+    assert post["variants"]["twitter"] == short and post["shortened"] == ["twitter"]
+    assert post["status"] == "draft" and post["overLimit"] == []
+    assert post["variants"]["linkedin"].startswith(LONG.strip())  # within its limit: untouched
+    assert "252 characters" in fake.calls[1]["prompt"] or 'limit="252"' in fake.calls[1]["prompt"]
+
+
+def test_still_too_long_after_the_rewrite_waits_for_a_human(monkeypatch):
+    fake = _FakeLLM({"variants": {"twitter": LONG}, "hashtags": []}, {"variants": {"twitter": LONG}})
+    monkeypatch.setattr(runtime, "get_llm", lambda: fake)
+    post = asyncio.run(runtime.generate_post("change orders", ["twitter"], "educational", None))
+    assert post["variants"]["twitter"] == LONG.strip() or post["variants"]["twitter"] == LONG
+    assert post["status"] == "needs_review" and post["overLimit"] == ["twitter"]
+    with pytest.raises(runtime.AgentRuntimeError):  # and it can't be approved as is
+        asyncio.run(social_ops.approve_post(post["id"]))
+
+
+def test_each_autopilot_topic_rotates_through_post_types():
+    client.put(f"{BASE}/settings/social", json={"autopilot": {"topics": [f"topic {i}" for i in range(4)]}})
+    store.CAMPAIGNS[:] = [c for c in store.CAMPAIGNS if c.get("status") != "active"]
+    for _ in range(16):
+        asyncio.run(social_ops.autopilot_tick(force=True))
+    types = {}
+    for p in store.POSTS:
+        types.setdefault(p["brief"], set()).add(p["type"])
+    # 4 topics x 4 rounds: every topic gets every type (before, topic i was always type i).
+    assert all(t == set(social_ops._POST_TYPES) for t in types.values()), types

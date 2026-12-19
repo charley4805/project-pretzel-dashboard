@@ -124,17 +124,76 @@ async def _signups(start: dt.datetime, end: dt.datetime) -> Reading:
                             {"s": start, "e": end})
 
 
-async def _social_signups(start: dt.datetime, end: dt.datetime) -> Reading:
-    return await _db_scalar(
+SIGNUP_EVENTS = "('signup', 'sign_up', 'user_signed_up')"
+TRACKING_LOOKBACK_DAYS = 90
+TRACKED_POST_GRACE_DAYS = 2  # a post needs a little time before "no visits at all" means broken tracking
+
+
+def _tracked_posts_published(end: dt.datetime) -> int:
+    """Posts with UTM-tagged links published in the 30 days before now (or the month end, if past)."""
+    ref = min(end, store.now())
+    lo, hi = ref - dt.timedelta(days=30), ref - dt.timedelta(days=TRACKED_POST_GRACE_DAYS)
+    n = 0
+    for p in store.POSTS:
+        ts = _parse_ts(p.get("publishedAt"))
+        if p.get("status") == "published" and p.get("trackedLinks") and ts is not None and lo <= ts < hi:
+            n += 1
+    return n
+
+
+async def _social_tracking_gap(end: dt.datetime, *, signups: bool) -> Optional[str]:
+    """Why a zero for a UTM-attributed metric can't be trusted, or None when it can.
+
+    0 is only a real zero when attribution demonstrably works, or when nothing that could
+    produce it has gone out yet. Otherwise the orchestrator would steer hard on a number that
+    is zero only because the site never records UTM data.
+    """
+    since = {"since": end - dt.timedelta(days=TRACKING_LOOKBACK_DAYS), "e": end}
+    visits, why = await _db_scalar(
         "SELECT COUNT(*) FROM analytics_events WHERE metadata->>'utm_medium' = 'social' "
-        "AND event_name IN ('signup', 'sign_up', 'user_signed_up') AND created_at >= :s AND created_at < :e",
+        "AND created_at >= :since AND created_at < :e", since)
+    if visits is None:
+        return why
+    if signups and visits > 0:
+        tagged, why = await _db_scalar(
+            f"SELECT COUNT(*) FROM analytics_events WHERE event_name IN {SIGNUP_EVENTS} "
+            "AND metadata->>'utm_medium' IS NOT NULL AND created_at >= :since AND created_at < :e", since)
+        if tagged is None:
+            return why
+        if tagged == 0:
+            return (f"visits from social are recorded, but no signup event in {TRACKING_LOOKBACK_DAYS} days carries "
+                    "UTM data: the signup flow isn't passing attribution through, so 0 can't be trusted")
+        return None
+    if visits == 0:
+        posted = _tracked_posts_published(end)
+        if posted:
+            return (f"{posted} post(s) with tracked links went out in the last 30 days but no visit tagged "
+                    f"utm_medium=social was recorded in {TRACKING_LOOKBACK_DAYS} days: check that the site "
+                    "records UTM parameters in analytics_events")
+    return None  # tracking works, or nothing tracked has gone out yet: 0 is real
+
+
+async def _social_signups(start: dt.datetime, end: dt.datetime) -> Reading:
+    value, reason = await _db_scalar(
+        "SELECT COUNT(*) FROM analytics_events WHERE metadata->>'utm_medium' = 'social' "
+        f"AND event_name IN {SIGNUP_EVENTS} AND created_at >= :s AND created_at < :e",
         {"s": start, "e": end})
+    if value == 0:
+        gap = await _social_tracking_gap(end, signups=True)
+        if gap:
+            return None, gap
+    return value, reason
 
 
 async def _social_visits(start: dt.datetime, end: dt.datetime) -> Reading:
-    return await _db_scalar(
+    value, reason = await _db_scalar(
         "SELECT COUNT(DISTINCT session_id) FROM analytics_events WHERE metadata->>'utm_medium' = 'social' "
         "AND created_at >= :s AND created_at < :e", {"s": start, "e": end})
+    if value == 0:
+        gap = await _social_tracking_gap(end, signups=False)
+        if gap:
+            return None, gap
+    return value, reason
 
 
 async def _paid_subscriptions(start: dt.datetime, end: dt.datetime) -> Reading:
@@ -575,7 +634,11 @@ def plan_actions(goal: Dict[str, Any], pace: Dict[str, Any], topics: Optional[Li
                 f"Posts still follow your publish mode ({cfg.publishMode}).",
                 {"autopilot.enabled": True}))
         active = [c for c in store.CAMPAIGNS if c.get("status") == "active"]
-        for camp in active:
+        # In auto mode with the autopilot on, the autopilot feeds active campaigns itself (within
+        # the weekly cadence) and schedules them. Drafts made here would sit in the approval
+        # queue that nobody reads in auto mode, so they're only proposed while a human approves.
+        autopilot_feeds = cfg.enabled and ap.enabled and cfg.publishMode == "auto"
+        for camp in ([] if autopilot_feeds else active):
             queued = sum(1 for p in store.POSTS if p.get("campaignId") == camp["id"]
                          and p.get("status") in ("draft", "needs_review", "scheduled"))
             if queued < 2:

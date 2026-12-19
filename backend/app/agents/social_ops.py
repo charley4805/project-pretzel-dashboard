@@ -5,7 +5,7 @@ Post lifecycle (store.POSTS records):
 
     draft ─┬─ approve ──▶ scheduled ──(Postiz publishes)──▶ published
            │                 │                                   ▲
-    needs_review (flagged)   └─ cancel ──▶ cancelled        webhook / sync
+    needs_review (flagged words or still too long) └─ cancel ──▶ cancelled        webhook / sync
            │                 └─ Postiz error ──▶ failed
            └─ approve (human only; autopilot never auto-publishes a flagged post)
 
@@ -182,6 +182,7 @@ async def approve_post(post_id: str, *, when: Optional[dt.datetime] = None, now:
     over = [p for p, v in post["variants"].items() if counted_length(p, v) > runtime.PLATFORM_LIMITS.get(p, 10**6)]
     if over:
         raise AgentRuntimeError(f"Too long for {', '.join(over)}; shorten before publishing", 422)
+    post["overLimit"] = []
     # Re-screen: a human may have edited the text after the agent's check.
     flagged = sorted({w for v in post["variants"].values() for w in runtime.find_prohibited(v, cfg.prohibitedWords)})
     post["flaggedWords"] = flagged
@@ -387,7 +388,8 @@ async def sync_states() -> int:
 # AUTOPILOT
 # ════════════════════════════════════════════════════════════
 
-AUTOPILOT_STATE: Dict[str, Any] = {"topicIndex": 0, "lastRunAt": None, "lastResult": None, "loop": False}
+AUTOPILOT_STATE: Dict[str, Any] = {"topicIndex": 0, "topicPosts": {}, "lastRunAt": None, "lastResult": None,
+                                   "loop": False}
 _POST_TYPES = ["educational", "educational", "engagement", "promotional"]  # ~25% promotional
 
 
@@ -465,7 +467,13 @@ async def autopilot_tick(force: bool = False) -> Dict[str, Any]:
     idx = AUTOPILOT_STATE["topicIndex"] % len(ap.topics)
     AUTOPILOT_STATE["topicIndex"] = idx + 1
     topic = ap.topics[idx]
-    post_type = _POST_TYPES[idx % len(_POST_TYPES)]
+    # Each topic rotates through the post types: keying the type to the topic's position alone
+    # would give a topic the same type forever (5 topics, 4 types: topic 0 is always educational).
+    counts = AUTOPILOT_STATE.setdefault("topicPosts", {})
+    times_posted = int(counts.get(topic, 0))
+    post_type = _POST_TYPES[(idx + times_posted) % len(_POST_TYPES)]
+    counts[topic] = times_posted + 1
+    AUTOPILOT_STATE["topicPosts"] = {t: n for t, n in counts.items() if t in ap.topics}  # drop retired topics
     post = await runtime.generate_post(topic, list(ap.platforms), post_type, None, origin="autopilot")
 
     if cfg.publishMode == "auto" and post["status"] == "draft" and post.get("source") == "claude":
@@ -474,7 +482,8 @@ async def autopilot_tick(force: bool = False) -> Dict[str, Any]:
             return done({"action": "scheduled", "postId": post["id"], "topic": topic, "scheduledFor": post.get("scheduledFor")})
         except AgentRuntimeError as exc:
             return done({"action": "failed", "postId": post["id"], "reason": str(exc)})
-    why = ("flagged words" if post["status"] == "needs_review"
+    why = ("too long for " + ", ".join(post["overLimit"]) + " after a rewrite" if post.get("overLimit")
+           else "flagged words" if post["status"] == "needs_review"
            else "template output is never auto-published" if post.get("source") != "claude"
            else "approval mode")
     return done({"action": "queued", "postId": post["id"], "topic": topic, "reason": why})

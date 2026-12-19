@@ -430,19 +430,62 @@ async def generate_post(brief: str, platforms: List[str], post_type: str, campai
             data = {"variants": {p: text for p in platforms}, "hashtags": []}
             meta = dict(TEMPLATE_META)
 
-        # Enforce platform limits server-side; models occasionally overshoot.
-        variants = {p: (data.get("variants") or {}).get(p, "")[: PLATFORM_LIMITS[p]] for p in platforms}
+        variants = {p: str((data.get("variants") or {}).get(p) or "") for p in platforms}
         hashtags = list(dict.fromkeys([*cfg.brandedHashtags, *data.get("hashtags", [])]))
-        flagged = sorted({w for v in variants.values() for w in find_prohibited(v, cfg.prohibitedWords)})
         post = {"id": store.new_id("post"), "platforms": platforms, "type": post_type, "variants": variants,
-                "hashtags": hashtags, "flaggedWords": flagged, "status": "needs_review" if flagged else "draft",
-                "campaignId": campaign_id, "systemPrompt": system if dry_run else None,
+                "hashtags": hashtags, "campaignId": campaign_id, "systemPrompt": system if dry_run else None,
                 "brief": brief, "origin": origin, "createdAt": store.now().isoformat(), **meta}
         from app.agents.social_ops import persist, track_post  # local: social_ops imports this module
         track_post(post, cfg)  # the human approves the exact text that goes out, UTM links included
+
+        # Platform limits are checked on the final text (links tagged, X links removed). An
+        # over-long variant is rewritten shorter, never cut off: a sliced post reads as a broken
+        # sentence, and in auto mode nobody would see it before it went out.
+        over = over_limit(post["variants"])
+        if over and llm.available:
+            try:
+                post["variants"].update(await _shorten(system, post["variants"], over, cfg))
+                post["shortened"] = over
+                track_post(post, cfg)
+            except AgentRuntimeError as exc:
+                logger.warning("could not shorten over-long post %s: %s", post["id"], exc)
+            over = over_limit(post["variants"])
+        flagged = sorted({w for v in post["variants"].values() for w in find_prohibited(v, cfg.prohibitedWords)})
+        post.update(flaggedWords=flagged, overLimit=over,
+                    status="needs_review" if flagged or over else "draft")
         if not dry_run:
             store.POSTS.insert(0, post)
             persist()
             store.log_activity(agent_id, f"Drafted {post_type} post", f"{', '.join(platforms)} — {brief[:60] or 'auto topic'}",
-                               "Flagged" if flagged else None, "red")
+                               "Too long" if over else "Flagged" if flagged else None, "red")
     return post
+
+
+def over_limit(variants: Dict[str, str]) -> List[str]:
+    """Platforms whose variant is longer than the platform allows (X counts each link as 23)."""
+    from app.agents.social_ops import counted_length
+
+    return [p for p, v in variants.items() if counted_length(p, v) > PLATFORM_LIMITS.get(p, 10**6)]
+
+
+SHORTEN_MARGIN = 0.9  # aim under the limit, so the rewrite doesn't land on the edge again
+
+
+async def _shorten(system: str, variants: Dict[str, str], platforms: List[str], cfg: SocialConfig) -> Dict[str, str]:
+    """One rewrite pass that brings over-long variants under their platform limit."""
+    targets = {p: int(PLATFORM_LIMITS[p] * SHORTEN_MARGIN) for p in platforms}
+    drafts = "\n\n".join(f"<{p} limit=\"{targets[p]}\">\n{variants[p]}\n</{p}>" for p in platforms)
+    result = await get_llm().generate(
+        system=system,
+        prompt=("These post variants are too long for their platform. Rewrite each one to at most the given "
+                "number of characters (on twitter every link counts as 23). Keep the point, the voice and the "
+                "call to action; cut words, not meaning. Copy any link exactly as written.\n\n" + drafts),
+        max_tokens=3000, model=cfg.model, effort=cfg.effort,
+        json_schema={"type": "object",
+                     "properties": {"variants": {"type": "object",
+                                                 "properties": {p: {"type": "string"} for p in platforms},
+                                                 "required": platforms, "additionalProperties": False}},
+                     "required": ["variants"], "additionalProperties": False},
+    )
+    out = (result.data or {}).get("variants") or {}
+    return {p: str(out[p]).strip() for p in platforms if str(out.get(p) or "").strip()}

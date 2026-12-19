@@ -51,7 +51,9 @@ def test_outreach_and_social_generation():
     d = client.post(f"{BASE}/leads/outreach-draft", json={"lead": {"id": "l1"}, "channel": "twitter"}).json()
     assert d["message"] and d["channel"] == "twitter"
     p = client.post(f"{BASE}/social/generate-post", json={"brief": "x" * 500, "platforms": ["twitter", "linkedin"]}).json()
-    assert len(p["variants"]["twitter"]) <= 280
+    # Too long for X: never cut off mid-sentence; it waits for a human with the reason attached.
+    assert p["variants"]["twitter"] == "x" * 500
+    assert p["overLimit"] == ["twitter"] and p["status"] == "needs_review"
 
 
 def test_activity_feed_records_agent_work():

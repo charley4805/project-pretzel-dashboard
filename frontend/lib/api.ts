@@ -407,6 +407,8 @@ export interface SocialPostRecord {
   variants: Record<string, string>;
   hashtags?: string[];
   flaggedWords?: string[];
+  /** Platforms still over their length limit after the agent's rewrite; never published as-is. */
+  overLimit?: string[];
   /** Links taken out of the X variant by "No links on X". */
   xLinksRemoved?: string[];
   status: SocialPostStatus;

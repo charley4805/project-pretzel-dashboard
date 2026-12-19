@@ -89,7 +89,7 @@ def load(autopilot_state: Dict[str, Any]) -> int:
     posts = [p for p in raw.get("posts", []) if isinstance(p, dict) and p.get("id")]
     known = {p["id"] for p in store.POSTS}
     store.POSTS.extend(p for p in posts if p["id"] not in known)
-    for key in ("topicIndex", "lastRunAt", "lastResult"):
+    for key in ("topicIndex", "topicPosts", "lastRunAt", "lastResult"):
         if key in raw.get("autopilot", {}):
             autopilot_state[key] = raw["autopilot"][key]
 

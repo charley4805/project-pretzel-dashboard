@@ -371,3 +371,76 @@ def test_claude_failure_falls_back_to_template(clean, monkeypatch):
     plan = orc.STATE["plans"][0]
     assert plan["source"] == "template" and "rate limit" in plan["llmError"]
     assert plan["brief"]["summary"].startswith("Pretzel.io signups: 10 of 100")
+
+
+# ── Campaign drafts only where a human will see them ────────
+
+def _behind_with_active_campaign():
+    store.CAMPAIGNS.append({"id": "camp-t", "name": "Winter push", "status": "active", "platforms": ["linkedin"]})
+    g = {**goal(metric="social_visits"), "month": "2026-12"}
+    return g, orc.compute_pace(g, 10, at=MID_DEC)
+
+
+def test_campaign_drafts_are_proposed_in_approval_mode(clean):
+    g, pace = _behind_with_active_campaign()
+    try:
+        config_store.update("social", {"autopilot": {"enabled": True}})
+        assert any(a["type"] == "draft_campaign_posts" for a in orc.plan_actions(g, pace, [], at=MID_DEC))
+    finally:
+        store.CAMPAIGNS[:] = [c for c in store.CAMPAIGNS if c["id"] != "camp-t"]
+
+
+def test_auto_mode_leaves_campaigns_to_the_autopilot(clean):
+    """The autopilot feeds and schedules active campaigns in auto mode; orchestrator drafts would strand."""
+    g, pace = _behind_with_active_campaign()
+    try:
+        config_store.update("social", {"publishMode": "auto", "autopilot": {"enabled": True}})
+        assert not any(a["type"] == "draft_campaign_posts" for a in orc.plan_actions(g, pace, [], at=MID_DEC))
+    finally:
+        store.CAMPAIGNS[:] = [c for c in store.CAMPAIGNS if c["id"] != "camp-t"]
+
+
+# ── A zero from attribution that isn't wired up is "unknown", not 0 ──
+
+def _fake_db(monkeypatch, *, social_events, utm_signups, month_value=0):
+    async def fake(sql, params):
+        if "make_interval" in sql:
+            return 0.0, ""
+        if ":since" in sql:
+            return (float(utm_signups) if "IS NOT NULL" in sql else float(social_events)), ""
+        return float(month_value), ""
+
+    monkeypatch.setattr(orc, "_db_scalar", fake)
+
+
+def _published_tracked_post():
+    post = {"id": "post-tracked", "status": "published", "trackedLinks": ["https://projectpretzel.org/?utm_source=x"],
+            "publishedAt": (store.now() - dt.timedelta(days=5)).isoformat()}
+    store.POSTS.insert(0, post)
+    return post
+
+
+def test_zero_visits_is_real_when_nothing_tracked_went_out(monkeypatch):
+    _fake_db(monkeypatch, social_events=0, utm_signups=0)
+    start, end = orc.month_bounds(orc.current_month())
+    assert run(orc._social_visits(start, end)) == (0.0, "")
+
+
+def test_zero_visits_after_tracked_posts_is_unknown(monkeypatch):
+    _fake_db(monkeypatch, social_events=0, utm_signups=0)
+    post = _published_tracked_post()
+    try:
+        start, end = orc.month_bounds(orc.current_month())
+        value, reason = run(orc._social_visits(start, end))
+        assert value is None and "records UTM parameters" in reason
+    finally:
+        store.POSTS.remove(post)
+
+
+def test_social_signups_unknown_when_signups_never_carry_utm(monkeypatch):
+    _fake_db(monkeypatch, social_events=40, utm_signups=0)
+    start, end = orc.month_bounds(orc.current_month())
+    value, reason = run(orc._social_signups(start, end))
+    assert value is None and "signup flow" in reason
+    _fake_db(monkeypatch, social_events=40, utm_signups=3)
+    assert run(orc._social_signups(start, end)) == (0.0, "")  # attribution works: 0 is a real 0
