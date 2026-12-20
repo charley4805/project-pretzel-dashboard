@@ -163,8 +163,12 @@ async def generate(campaign_id: str, count: int = 3, post_type: Optional[str] = 
             f"Audience: {c['audience']}" if c.get("audience") else "",
             f"Point readers to: {c['landingUrl']}" if c.get("landingUrl") else "",
         ) if x)
+        hook = None
+        if origin == "autopilot":  # the autopilot rotates opening styles across all its posts
+            from app.agents.social_ops import next_hook
+            hook = next_hook()
         post = await runtime.generate_post(brief, list(c["platforms"]), post_type or types[idx % len(types)],
-                                           c["id"], origin=origin)
+                                           c["id"], origin=origin, hook=hook)
         out.append(post)
     persist()
     return out

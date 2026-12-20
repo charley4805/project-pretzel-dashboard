@@ -496,9 +496,12 @@ def set_status(conv: Dict[str, Any], status: str) -> None:
 # ── Replying ──────────────────────────────────────────────
 
 class GmailSendError(Exception):
-    def __init__(self, message: str, status_code: int = 502):
+    """`ambiguous`: Gmail may have accepted the message anyway (timeout, dropped connection, 5xx)."""
+
+    def __init__(self, message: str, status_code: int = 502, ambiguous: bool = False):
         super().__init__(message)
         self.status_code = status_code
+        self.ambiguous = ambiguous
 
 
 def _reply_headers(meta: Dict[str, Any]) -> Tuple[str, str, str, str]:
@@ -536,9 +539,10 @@ def _send_blocking(body: Dict[str, Any]) -> Dict[str, Any]:
             raise GmailSendError(
                 "Gmail refused to send: the connected token can only read mail. Re-authorize "
                 "GMAIL_REFRESH_TOKEN with the gmail.send scope.", 403) from exc
-        raise GmailSendError(f"Gmail send failed ({status}): {str(exc)[:200]}") from exc
+        raise GmailSendError(f"Gmail send failed ({status}): {str(exc)[:200]}",
+                             ambiguous=not isinstance(status, int) or status >= 500) from exc
     except Exception as exc:
-        raise GmailSendError(f"Gmail send failed: {type(exc).__name__}: {str(exc)[:200]}") from exc
+        raise GmailSendError(f"Gmail send failed: {type(exc).__name__}: {str(exc)[:200]}", ambiguous=True) from exc
 
 
 async def send_reply(conv: Dict[str, Any], content: str, agent_name: str) -> Dict[str, Any]:

@@ -407,7 +407,11 @@ async def maybe_auto(at: Optional[dt.datetime] = None) -> Optional[Dict[str, Any
         return None
     if any(c.get("date") == local.date().isoformat() and c.get("auto") for c in orchestrator.STATE.get("checkins", [])):
         return None
-    return await run(auto=True, at=at)
+    entry = await run(auto=True, at=at)
+    from app.agents import notify
+
+    await notify.digest(entry)
+    return entry
 
 
 def latest() -> Dict[str, Any]:

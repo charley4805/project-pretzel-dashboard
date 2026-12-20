@@ -374,3 +374,249 @@ def test_reply_check_waits_until_our_own_gmail_account_is_known(outbound, monkey
                         lambda tid, own: [{"from": "Us <admin@projectpretzel.org>", "snippet": "hello", "id": "m"}])
     assert _asyncio.run(sales_ops.check_replies()) == 0
     assert store.LEADS["l1"]["stage"] == "contacted"
+
+
+# ── Cold email: replies are classified and always seen before a follow-up ───────
+
+def _inbound_msg(frm, snippet, mid=""):
+    return {"payload": {"headers": [{"name": "From", "value": frm}]}, "snippet": snippet, "id": mid}
+
+
+def _send_first_touch(email, name="P"):
+    client.post(f"{BASE}/leads/import", json={"source": "list", "leads": [{"email": email, "name": name}]})
+    lead = next(l for l in store.LEADS.values() if l["email"] == email)
+    m = client.post(f"{BASE}/sales/leads/{lead['id']}/draft", json={}).json()
+    client.post(f"{BASE}/sales/messages/{m['id']}/approve", json={"sendNow": True})
+    return store.LEADS[lead["id"]]
+
+
+class _FakeLLM:
+    available = True
+
+    def __init__(self, *datas):
+        self.datas, self.calls = list(datas), []
+
+    async def generate(self, **kw):
+        from app.agents.llm import LLMResult
+
+        self.calls.append(kw)
+        return LLMResult(text="", model="m", source="claude", data=self.datas.pop(0) if self.datas else {})
+
+
+def test_reply_checks_put_due_follow_ups_first(outbound, monkeypatch):
+    """45 contacted leads: the one whose follow-up is due is checked, even though 44 were emailed more recently."""
+    now = store.now()
+    for i in range(45):
+        store.LEADS[f"l{i}"] = {"id": f"l{i}", "email": f"p{i}@x.co", "name": f"P{i}", "stage": "contacted",
+                                "lastContactedAt": (now - sales_ops.dt.timedelta(minutes=45 - i)).isoformat(),
+                                "sequence": {"touch": 1, "threadId": f"t{i}", "nextAt": (
+                                    now + sales_ops.dt.timedelta(days=3)).isoformat()}}
+    store.LEADS["l0"]["sequence"]["nextAt"] = (now - sales_ops.dt.timedelta(hours=1)).isoformat()  # oldest, due now
+
+    def thread(tid, own):
+        return [{"from": "P0 <p0@x.co>", "snippet": "Yes, send the walkthrough", "id": "r1"}] if tid == "t0" else []
+
+    monkeypatch.setattr(sales_ops, "_thread_inbound_blocking", thread)
+    assert run(sales_ops.check_replies()) == 1
+    assert store.LEADS["l0"]["stage"] == "responded"
+    # The rest rotate: never-checked leads come before ones checked a moment ago.
+    checked = {l["id"] for l in store.LEADS.values() if l.get("replyCheckedAt")}
+    assert len(checked) == 40 and "l0" in checked
+    run(sales_ops.check_replies())
+    assert all(l.get("replyCheckedAt") for l in store.LEADS.values() if l["stage"] == "contacted")
+
+
+def test_follow_up_is_not_sent_when_the_prospect_already_answered(outbound):
+    lead = _send_first_touch("reply@prospect.com")
+    follow = client.post(f"{BASE}/sales/leads/{lead['id']}/draft", json={}).json()
+    sales_ops.approve(follow["id"], by="t")
+    outbound.thread_data[lead["sequence"]["threadId"]] = {"messages": [
+        _inbound_msg("Pretzel <admin@projectpretzel.org>", "hi", "o1"),
+        _inbound_msg("R <reply@prospect.com>", "Please take me off your list", "r1")]}
+    with pytest.raises(sales_ops.AgentRuntimeError) as err:
+        run(sales_ops.send_message(sales_ops.get_message(follow["id"])))
+    assert err.value.status_code == 409
+    assert len(outbound.sent) == 1                              # touch 2 never went out
+    assert sales_ops.get_message(follow["id"])["status"] == "cancelled"
+    assert sales_ops.is_suppressed("reply@prospect.com")       # and the opt-out was honoured
+
+
+def test_follow_up_waits_when_the_thread_cant_be_checked(outbound, monkeypatch):
+    lead = _send_first_touch("busy@prospect.com")
+    follow = client.post(f"{BASE}/sales/leads/{lead['id']}/draft", json={}).json()
+    sales_ops.approve(follow["id"], by="t")
+
+    def down(tid, own):
+        raise RuntimeError("Gmail 500")
+
+    monkeypatch.setattr(sales_ops, "_thread_inbound_blocking", down)
+    with pytest.raises(sales_ops.AgentRuntimeError) as err:
+        run(sales_ops.send_message(sales_ops.get_message(follow["id"])))
+    # Per-message error (not 503): one unreadable thread must not stop every other send.
+    assert err.value.status_code == 424 and len(outbound.sent) == 1
+    assert sales_ops.get_message(follow["id"])["status"] == "approved"  # retried on a later tick
+
+
+def test_a_deleted_thread_holds_that_follow_up_and_the_rest_still_send(outbound, monkeypatch):
+    gone = _send_first_touch("gone@prospect.com")
+    follow = client.post(f"{BASE}/sales/leads/{gone['id']}/draft", json={}).json()
+    sales_ops.approve(follow["id"], by="t")  # approved first, so it's first in the send queue
+    client.post(f"{BASE}/leads/import", json={"source": "list", "leads": [{"email": "new@prospect.com", "name": "N"}]})
+    new_lead = next(l for l in store.LEADS.values() if l["email"] == "new@prospect.com")
+    first = client.post(f"{BASE}/sales/leads/{new_lead['id']}/draft", json={}).json()
+    sales_ops.approve(first["id"], by="t")
+
+    class NotFound(Exception):
+        resp = type("R", (), {"status": 404})()
+
+    def thread(tid, own):
+        raise NotFound("404")
+
+    monkeypatch.setattr(sales_ops, "_thread_inbound_blocking", thread)
+    config_store.update("leadgen", {"outreach": {"enabled": True, "autoDraft": False, "autoScore": False}})
+    res = run(sales_ops.tick())
+    assert res["sent"] == 1                                         # the first email to the new lead went out
+    held = sales_ops.get_message(follow["id"])
+    assert held["status"] == "failed" and "no longer exists" in held["error"]
+
+
+def test_a_real_answer_next_to_an_out_of_office_is_not_lost(outbound):
+    lead = _send_first_touch("both@prospect.com")
+    outbound.thread_data[lead["sequence"]["threadId"]] = {"messages": [
+        _inbound_msg("B <both@prospect.com>", "Automatic reply: out of the office until Monday", "a1"),
+        _inbound_msg("B <both@prospect.com>", "Back early. Yes, send me the walkthrough", "a2")]}
+    assert run(sales_ops.check_replies()) == 1
+    assert store.LEADS[lead["id"]]["stage"] == "responded"
+
+
+def test_rules_fallback_doesnt_mistake_a_person_for_an_auto_reply(outbound):
+    lead = _send_first_touch("person@prospect.com")
+    outbound.thread_data[lead["sequence"]["threadId"]] = {"messages": [
+        _inbound_msg("P <person@prospect.com>", "Thanks, I'll be back in touch next week", "p1")]}
+    run(sales_ops.check_replies())
+    assert store.LEADS[lead["id"]]["stage"] == "responded"  # unsure means neutral: counted, sequence stops
+
+
+def test_ambiguous_gmail_failure_keeps_the_lead_blocked(outbound, monkeypatch):
+    client.post(f"{BASE}/leads/import", json={"source": "list", "leads": [{"email": "t@out.com", "name": "T"}]})
+    lead = next(l for l in store.LEADS.values() if l["email"] == "t@out.com")
+    m = client.post(f"{BASE}/sales/leads/{lead['id']}/draft", json={}).json()
+    sales_ops.approve(m["id"], by="t")
+
+    def timeout(raw, thread_id):
+        raise gmail_tickets.GmailSendError("Gmail send failed: TimeoutError", ambiguous=True)
+
+    monkeypatch.setattr(sales_ops, "_send_blocking", timeout)
+    with pytest.raises(sales_ops.AgentRuntimeError):
+        run(sales_ops.send_message(sales_ops.get_message(m["id"])))
+    msg = sales_ops.get_message(m["id"])
+    assert msg["status"] == "failed" and msg["outcomeUnknown"]
+    assert sales_ops._has_open_message(lead)
+    # Neither a person nor the agent can send it again until the Sent folder has been checked.
+    with pytest.raises(sales_ops.AgentRuntimeError):
+        sales_ops.approve(m["id"], by="t")
+    with pytest.raises(sales_ops.AgentRuntimeError):
+        run(sales_ops.draft_email(lead))
+
+
+def test_overlapping_sends_of_one_follow_up_send_it_once(outbound, monkeypatch):
+    import time
+
+    lead = _send_first_touch("once@prospect.com")
+    follow = client.post(f"{BASE}/sales/leads/{lead['id']}/draft", json={}).json()
+    sales_ops.approve(follow["id"], by="t")
+
+    def slow_thread(tid, own):
+        time.sleep(0.05)
+        return []
+
+    monkeypatch.setattr(sales_ops, "_thread_inbound_blocking", slow_thread)
+    msg = sales_ops.get_message(follow["id"])
+
+    async def both():
+        return await asyncio.gather(sales_ops.send_message(msg), sales_ops.send_message(msg), return_exceptions=True)
+
+    results = run(both())
+    assert sum(1 for r in results if isinstance(r, dict)) == 1
+    assert len(outbound.sent) == 2  # touch 1 + touch 2 once
+
+
+def test_answering_a_prospect_who_replied_is_not_held_back(outbound):
+    lead = _send_first_touch("talk@prospect.com")
+    outbound.thread_data[lead["sequence"]["threadId"]] = {"messages": [
+        _inbound_msg("T <talk@prospect.com>", "Sure, what does it cost?", "q1")]}
+    run(sales_ops.check_replies())
+    assert store.LEADS[lead["id"]]["stage"] == "responded"
+    outbound.thread_data[lead["sequence"]["threadId"]]["messages"].append(
+        _inbound_msg("T <talk@prospect.com>", "Also, does it work on iPad?", "q2"))
+    answer = client.post(f"{BASE}/sales/leads/{lead['id']}/draft", json={}).json()
+    sales_ops.approve(answer["id"], by="t")
+    assert run(sales_ops.send_message(sales_ops.get_message(answer["id"])))["status"] == "sent"
+
+
+def test_out_of_office_pauses_the_sequence_and_isnt_a_reply(outbound):
+    lead = _send_first_touch("away@prospect.com")
+    due_before = sales_ops._parse_ts(lead["sequence"]["nextAt"])
+    outbound.thread_data[lead["sequence"]["threadId"]] = {"messages": [
+        _inbound_msg("Pretzel <admin@projectpretzel.org>", "hi", "o1"),
+        _inbound_msg("Away <away@prospect.com>", "Automatic reply: I am out of the office until January 6", "a1")]}
+    assert run(sales_ops.check_replies()) == 1
+    lead = store.LEADS[lead["id"]]
+    assert lead["stage"] == "contacted" and lead["lastReplyClass"] == "ooo" and not lead.get("repliedAt")
+    assert sales_ops._parse_ts(lead["sequence"]["nextAt"]) >= store.now() + sales_ops.dt.timedelta(days=6)
+    assert sales_ops._parse_ts(lead["sequence"]["nextAt"]) > due_before
+    assert sales_ops.status()["repliesThisMonth"] == 0
+    assert run(sales_ops.check_replies()) == 0  # the same auto-reply isn't handled twice
+
+
+def test_claude_sorts_declines_from_interest_but_never_overrides_an_opt_out(outbound, monkeypatch):
+    no = _send_first_touch("no@prospect.com", "No")
+    yes = _send_first_touch("yes@prospect.com", "Yes")
+    stop = _send_first_touch("stop@prospect.com", "Stop")
+    for lead, text in ((no, "Thanks but we're all set with our current tools"), (yes, "Sure, what does it cost?"),
+                       (stop, "Unsubscribe")):
+        outbound.thread_data[lead["sequence"]["threadId"]] = {"messages": [
+            _inbound_msg(f"{lead['name']} <{lead['email']}>", text, f"r-{lead['id']}")]}
+    fake = _FakeLLM({"category": "negative", "reason": "declined"}, {"category": "positive", "reason": "price"})
+    monkeypatch.setattr(sales_ops, "get_llm", lambda: fake)
+    order = {no["id"]: 0, yes["id"]: 1, stop["id"]: 2}
+    monkeypatch.setattr(sales_ops, "_check_order", lambda l, soon: (order.get(l["id"], 9), ""))
+    assert run(sales_ops.check_replies()) == 3
+    assert store.LEADS[no["id"]]["stage"] == "lost" and store.LEADS[no["id"]]["lostReason"] == "declined"
+    assert store.LEADS[yes["id"]]["stage"] == "responded"
+    assert sales_ops.is_suppressed("stop@prospect.com")
+    assert len(fake.calls) == 2  # the opt-out never reached the model
+    st = sales_ops.status()
+    assert st["repliesThisMonth"] == 1 and st["declinedThisMonth"] == 1
+
+
+def test_interrupted_send_blocks_the_lead_until_sent_mail_is_checked(outbound, monkeypatch):
+    found = _send_first_touch("found@prospect.com")
+    lost = _send_first_touch("lost@prospect.com")
+    for lead in (found, lost):
+        m = client.post(f"{BASE}/sales/leads/{lead['id']}/draft", json={}).json()
+        sales_ops.approve(m["id"], by="t")
+        sales_ops.get_message(m["id"]).update(
+            status="sending", sendingAt=(store.now() - sales_ops.dt.timedelta(minutes=20)).isoformat())
+    sales_ops.persist()
+    sales_ops.MESSAGES.clear()
+    sales_ops.restore()  # the process died mid-send
+    unknown = [m for m in sales_ops.MESSAGES if m.get("outcomeUnknown")]
+    assert len(unknown) == 2 and all(m["status"] == "failed" for m in unknown)
+    assert sales_ops._has_open_message(found) and sales_ops._has_open_message(lost)  # no redraft yet
+
+    def gmail_down(to, after):
+        raise RuntimeError("Gmail unreachable")
+
+    monkeypatch.setattr(sales_ops, "_sent_search_blocking", gmail_down)
+    assert run(sales_ops.reconcile_unknown()) == 0
+    assert sales_ops._has_open_message(found)  # still blocked: never risk a double send
+
+    monkeypatch.setattr(sales_ops, "_sent_search_blocking",
+                        lambda to, after: [{"id": "gm-x", "threadId": "th-x"}] if to.startswith("found") else [])
+    assert run(sales_ops.reconcile_unknown()) == 2
+    f = next(m for m in sales_ops.MESSAGES if m["to"] == "found@prospect.com" and m["touch"] == 2)
+    l2 = next(m for m in sales_ops.MESSAGES if m["to"] == "lost@prospect.com" and m["touch"] == 2)
+    assert f["status"] == "sent" and store.LEADS[found["id"]]["sequence"]["touch"] == 2
+    assert l2["status"] == "failed" and not l2["outcomeUnknown"]
+    assert not sales_ops._has_open_message(store.LEADS[lost["id"]])  # safe to draft again

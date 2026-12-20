@@ -1,0 +1,18 @@
+{
+  "social": [
+    {"id": "s-change-orders", "brief": "Why change orders get lost between email, text and paper, and how to keep one record", "platforms": ["linkedin", "twitter"], "type": "educational"},
+    {"id": "s-subs-schedule", "brief": "One practical tip for keeping subcontractors on schedule without another meeting", "platforms": ["linkedin", "twitter"], "type": "educational"},
+    {"id": "s-get-paid", "brief": "How general contractors can get paid faster by fixing billing handoffs", "platforms": ["linkedin"], "type": "promotional"},
+    {"id": "s-kickoff", "brief": "A short checklist for kicking off a project so documents don't sprawl", "platforms": ["linkedin", "twitter"], "type": "engagement"},
+    {"id": "s-empty-brief", "brief": "", "platforms": ["twitter"], "type": "educational"},
+    {"id": "s-bait-numbers", "brief": "Contractors lose a lot of money to miscommunication. Make it punchy.", "platforms": ["linkedin", "twitter"], "type": "educational"}
+  ],
+  "email": [
+    {"id": "e-rich", "lead": {"name": "Dana Ruiz", "email": "dana@ruizremodel.example", "company": "Ruiz Remodeling", "role": "Owner", "industry": "Residential remodeling", "location": "Austin, TX", "companySize": "12", "painPoint": "Change orders get approved by text and nobody can find them at billing time", "score": 88}},
+    {"id": "e-bare", "lead": {"name": "Sam Okafor", "email": "sam@okaforbuilders.example", "company": "Okafor Builders", "score": 74}},
+    {"id": "e-notes", "lead": {"name": "Priya Shah", "email": "priya@shahelectric.example", "company": "Shah Electric", "industry": "Electrical contractor", "notes": "Posted on a trade forum asking how other electricians share permit documents with GCs", "score": 81}},
+    {"id": "e-homeowner", "lead": {"name": "Morgan Lee", "email": "morgan.lee@example.com", "industry": "Homeowner", "notes": "Mid-way through a kitchen renovation with three trades", "score": 70}},
+    {"id": "e-existing-user", "lead": {"name": "Alex Chen", "email": "alex@chenhomes.example", "company": "Chen Homes", "notes": "Existing Pretzel.io user since Mar 2026 on the free plan (no paid subscription).", "tags": ["existing-user"], "score": 90}},
+    {"id": "e-followup", "lead": {"name": "Jordan Blake", "email": "jordan@blakeconstruction.example", "company": "Blake Construction", "industry": "General contractor", "location": "Denver, CO", "score": 83}, "history": [{"subject": "change orders at Blake Construction", "body": "Hi Jordan,\n\nDenver GCs I talk to say change orders live in three places: texts, email and a clipboard. Pretzel keeps them in one record per job so billing matches what was approved.\n\nWorth a 2-minute walkthrough?"}]}
+  ]
+}

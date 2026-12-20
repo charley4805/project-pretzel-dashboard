@@ -26,6 +26,8 @@ export const DEFAULT_OUTREACH: OutreachConfig = {
   signature: '',
   postalAddress: '',
   offer: '',
+  draftEffort: 'high',
+  researchLeads: true,
 };
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -131,6 +133,14 @@ export function OutreachSettingsCard({ value, onChange }: { value?: OutreachConf
         <Row label="Postal address (required)" hint="Printed in every email footer next to the unsubscribe link.">
           <textarea rows={3} className={field} value={v.postalAddress} onChange={(e) => set({ postalAddress: e.target.value })} />
         </Row>
+        <Row label="Drafting effort" hint="How hard Claude thinks over each email. High writes noticeably better first lines; low is cheaper.">
+          <select className={field} value={v.draftEffort ?? 'high'}
+            onChange={(e) => set({ draftEffort: e.target.value as NonNullable<OutreachConfig['draftEffort']> })}>
+            <option value="high">High (recommended)</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+        </Row>
       </div>
 
       <div className="mt-5 flex flex-wrap gap-6">
@@ -139,6 +149,10 @@ export function OutreachSettingsCard({ value, onChange }: { value?: OutreachConf
         </label>
         <label className="flex items-center gap-2 text-[12px] text-slate-300">
           <Switch checked={v.autoDraft} onCheckedChange={(autoDraft) => set({ autoDraft })} /> Auto-draft emails for qualified leads
+        </label>
+        <label className="flex items-center gap-2 text-[12px] text-slate-300"
+          title="Reads the lead's homepage and about page (robots.txt honoured, public addresses only) before the first email. Only facts quoted word-for-word from the site are used. The server also needs LEAD_RESEARCH=true.">
+          <Switch checked={v.researchLeads ?? true} onCheckedChange={(researchLeads) => set({ researchLeads })} /> Research the lead&apos;s website first
         </label>
       </div>
 

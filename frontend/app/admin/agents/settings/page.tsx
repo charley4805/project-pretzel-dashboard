@@ -15,12 +15,14 @@ import {
   Play,
   RotateCcw,
   Loader2,
+  BookOpenCheck,
 } from 'lucide-react';
 import { AgentConfigPanel, type TestState } from '@/components/agents/agent-config-panel';
 import { PublishingChannelsCard } from '@/components/agents/publishing-channels';
 import { RuntimeBadge } from '@/components/agents/runtime-badge';
 import { ConnectionsPanel } from '@/components/agents/connections-panel';
 import { OutreachSettingsCard } from '@/components/agents/outreach-settings';
+import { CompanyFactsCard } from '@/components/agents/company-facts';
 import {
   fetchAgentSettings,
   resetAgentSettings,
@@ -37,7 +39,7 @@ import {
 // TYPES
 // -------------------------------------------
 
-type AgentType = 'support' | 'social' | 'leadgen' | 'integrations';
+type AgentType = 'support' | 'social' | 'leadgen' | 'facts' | 'integrations';
 
 // -------------------------------------------
 // SIDEBAR TAB CONFIG
@@ -47,6 +49,7 @@ const agentTabs: { id: AgentType; label: string; icon: typeof Headphones; color:
   { id: 'support', label: 'Support Agent', icon: Headphones, color: '#34d399', bg: 'rgba(52,211,153,0.12)' },
   { id: 'social', label: 'Social Media Agent', icon: Share2, color: '#38bdf8', bg: 'rgba(56,189,248,0.12)' },
   { id: 'leadgen', label: 'Lead Gen Agent', icon: Target, color: '#34d399', bg: 'rgba(23,126,137,0.1)' },
+  { id: 'facts', label: 'Company Facts', icon: BookOpenCheck, color: '#f59e0b', bg: 'rgba(245,158,11,0.12)' },
   { id: 'integrations', label: 'Connections', icon: Plug, color: '#fbbf24', bg: 'rgba(251,191,36,0.12)' },
 ];
 
@@ -257,6 +260,8 @@ export default function SettingsPage() {
             )}
           </>
         );
+      case 'facts':
+        return <CompanyFactsCard />;
       case 'integrations':
         return <ConnectionsPanel />;
     }

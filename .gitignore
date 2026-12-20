@@ -54,3 +54,6 @@ Agent_Dashboard/brand-new-site/
 Agent_Dashboard/*-dist/
 *.tar.gz
 frontend/test-results/
+
+# Eval run reports (backend/evals)
+backend/evals/reports/

@@ -15,6 +15,8 @@ import {
 } from '@/lib/api';
 import { RuntimeBadge } from '@/components/agents/runtime-badge';
 import { DailyCheckin } from '@/components/agents/daily-checkin';
+import { AutonomyPanel } from '@/components/agents/autonomy-panel';
+import { LearningPanel } from '@/components/agents/learning-panel';
 
 // ── Formatting ───────────────────────────────────────────────
 
@@ -228,6 +230,26 @@ const ACTION_LABEL: Record<OrchestratorAction['type'], string> = {
   enable_outreach: 'Cold email', set_outreach_cap: 'Email volume',
 };
 
+/** "Did it work?": the goal metric the week before vs the week after the change. Correlation only. */
+function FollowUp({ f }: { f: NonNullable<OrchestratorAction['followUp']> }) {
+  if (!f.measuredAt) {
+    return <p className="text-[11px] text-slate-500 mt-1">Before/after check on {when(f.dueAt)}</p>;
+  }
+  if (f.before === undefined || f.after === undefined) {
+    return <p className="text-[11px] text-slate-500 mt-1">{f.note}</p>;
+  }
+  const up = f.after > f.before;
+  const flat = f.after === f.before;
+  return (
+    <p className="text-[11px] mt-1 text-slate-400">
+      Week before: {fmt(f.before)} · week after:{' '}
+      <span className={flat ? 'text-slate-300' : up ? 'text-emerald-300' : 'text-red-300'}>{fmt(f.after)}</span>
+      {typeof f.change === 'number' && ` (${f.change > 0 ? '+' : ''}${Math.round(f.change * 100)}%)`}
+      <span className="text-slate-600"> · {f.note}</span>
+    </p>
+  );
+}
+
 function ActionRow({ action, onApply, onDismiss, busy }: {
   action: OrchestratorAction; onApply: () => void; onDismiss: () => void; busy: boolean;
 }) {
@@ -242,6 +264,7 @@ function ActionRow({ action, onApply, onDismiss, busy }: {
         {action.status === 'applied' && (
           <p className="text-[11px] text-emerald-400 mt-1">Applied {when(action.appliedAt)} by {action.appliedBy}</p>
         )}
+        {action.followUp && <FollowUp f={action.followUp} />}
         {action.error && <p className="text-[11px] text-red-400 mt-1">{action.error}</p>}
       </div>
       <div className="flex shrink-0 gap-1.5">
@@ -387,6 +410,10 @@ export default function OrchestratorPage() {
           </div>
         </div>
       )}
+
+      {data && !editing && <AutonomyPanel />}
+
+      {data && !editing && <LearningPanel />}
 
       {data && !editing && <DailyCheckin />}
 

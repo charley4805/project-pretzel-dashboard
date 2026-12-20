@@ -5,7 +5,7 @@ Post lifecycle (store.POSTS records):
 
     draft ─┬─ approve ──▶ scheduled ──(Postiz publishes)──▶ published
            │                 │                                   ▲
-    needs_review (flagged)   └─ cancel ──▶ cancelled        webhook / sync
+    needs_review (flagged words or still too long) └─ cancel ──▶ cancelled        webhook / sync
            │                 └─ Postiz error ──▶ failed
            └─ approve (human only; autopilot never auto-publishes a flagged post)
 
@@ -170,10 +170,17 @@ def next_slot(cfg: SocialConfig, after: Optional[dt.datetime] = None) -> dt.date
 
 async def approve_post(post_id: str, *, when: Optional[dt.datetime] = None, now: bool = False,
                        variants: Optional[Dict[str, str]] = None, approved_by: str = "Operator") -> Dict[str, Any]:
+    from app.agents import autonomy
+
     cfg: SocialConfig = config_store.get("social")
     post = get_post(post_id)
     if post.get("status") not in OPEN_STATES:
         raise AgentRuntimeError(f"Post is {post.get('status')}; only draft, needs_review or failed posts can be approved", 409)
+    if approved_by in autonomy.AGENT_APPROVERS and cfg.publishMode != "auto":
+        # Settings are read fresh here: a kill switch pressed while the autopilot was still
+        # generating this post must win over the tick that started in auto mode.
+        raise AgentRuntimeError("Auto publishing is off; the post waits for a person", 409)
+    judged = post.get("status") in autonomy.JUDGEABLE
 
     if variants:
         post["variants"] = {p: v for p, v in variants.items() if p in post.get("platforms", variants.keys())}
@@ -182,6 +189,10 @@ async def approve_post(post_id: str, *, when: Optional[dt.datetime] = None, now:
     over = [p for p, v in post["variants"].items() if counted_length(p, v) > runtime.PLATFORM_LIMITS.get(p, 10**6)]
     if over:
         raise AgentRuntimeError(f"Too long for {', '.join(over)}; shorten before publishing", 422)
+    post["overLimit"] = []
+    if judged:
+        autonomy.record(post, autonomy.post_text(post.get("originalVariants")), autonomy.post_text(post["variants"]),
+                        outcome="approved", by=approved_by)
     # Re-screen: a human may have edited the text after the agent's check.
     flagged = sorted({w for v in post["variants"].values() for w in runtime.find_prohibited(v, cfg.prohibitedWords)})
     post["flaggedWords"] = flagged
@@ -245,7 +256,7 @@ async def approve_post(post_id: str, *, when: Optional[dt.datetime] = None, now:
 
 
 def _mark_failed(post: Dict[str, Any], exc: Exception) -> None:
-    post["status"], post["error"] = "failed", str(exc)
+    post["status"], post["error"], post["failedAt"] = "failed", str(exc), store.now().isoformat()
     if getattr(exc, "outcome_unknown", False):
         post["outcomeUnknown"] = True
     store.log_activity(store.ROUTING["social_post"], "Publish failed", f"{post['id']}: {str(exc)[:80]}", "Failed", "red")
@@ -314,6 +325,21 @@ def next_local_due() -> Optional[dt.datetime]:
     return min(times) if times else None
 
 
+def reject_post(post_id: str, *, by: str = "Operator") -> Dict[str, Any]:
+    from app.agents import autonomy
+
+    post = get_post(post_id)
+    if post.get("status") not in OPEN_STATES:
+        raise AgentRuntimeError(f"Post is {post.get('status')}", 409)
+    judged = post.get("status") in autonomy.JUDGEABLE
+    post["status"] = "rejected"
+    if judged:
+        autonomy.record(post, None, None, outcome="rejected", by=by)
+    store.log_activity(store.ROUTING["social_post"], "Draft rejected", post_id)
+    persist()
+    return post
+
+
 async def cancel_post(post_id: str) -> Dict[str, Any]:
     post = get_post(post_id)
     if post.get("status") == "published":
@@ -361,6 +387,8 @@ def apply_external_states(records: List[Dict[str, Any]]) -> int:
             post["publishedAt"] = post.get("publishedAt") or store.now().isoformat()
         elif any(s == "failed" for s in statuses):
             post["status"] = "failed"
+            if before != "failed":
+                post["failedAt"] = store.now().isoformat()
         if post["status"] != before:
             agent_id = store.ROUTING["social_post"]
             if post["status"] == "published":
@@ -387,8 +415,35 @@ async def sync_states() -> int:
 # AUTOPILOT
 # ════════════════════════════════════════════════════════════
 
-AUTOPILOT_STATE: Dict[str, Any] = {"topicIndex": 0, "lastRunAt": None, "lastResult": None, "loop": False}
+AUTOPILOT_STATE: Dict[str, Any] = {"topicIndex": 0, "topicPosts": {}, "hookIndex": 0, "lastRunAt": None,
+                                   "lastResult": None, "loop": False}
 _POST_TYPES = ["educational", "educational", "engagement", "promotional"]  # ~25% promotional
+
+
+def _rotate_hook() -> str:
+    names = list(runtime.HOOKS)
+    i = int(AUTOPILOT_STATE.get("hookIndex") or 0)
+    AUTOPILOT_STATE["hookIndex"] = i + 1
+    return names[i % len(names)]
+
+
+def next_hook() -> str:
+    """The next opening style (runtime.HOOKS): learned from results, or plain rotation when learning is off."""
+    from app.agents import learning
+
+    return learning.choose("social_hook", list(runtime.HOOKS), _rotate_hook)
+
+
+def _next_topic(topics: List[str]) -> str:
+    """The next autopilot topic: learned from results, or the operator's order in rotation."""
+    from app.agents import learning
+
+    def rotate() -> str:
+        idx = int(AUTOPILOT_STATE.get("topicIndex") or 0) % len(topics)
+        AUTOPILOT_STATE["topicIndex"] = idx + 1
+        return topics[idx]
+
+    return learning.choose("social_topic", topics, rotate)
 
 
 def _recent_autopilot_posts(days: int = 7) -> List[Dict[str, Any]]:
@@ -434,9 +489,11 @@ async def autopilot_tick(force: bool = False) -> Dict[str, Any]:
         last = max((_parse_ts(p.get("createdAt")) for p in recent), default=None)
         if last and store.now() - last < gap * 0.9:
             return done({"action": "skipped", "reason": "too soon since the last autopilot post"})
-        # Don't pile up an approval queue nobody is reading.
-        if cfg.publishMode == "approval" and sum(1 for p in recent if p.get("status") in ("draft", "needs_review")) >= 3:
-            return done({"action": "skipped", "reason": "3 autopilot drafts already waiting for approval"})
+        # Don't pile up an approval queue nobody is reading (in auto mode: drafts the review held).
+        waiting = sum(1 for p in recent if p.get("status") in ("draft", "needs_review"))
+        if waiting >= 3:
+            return done({"action": "skipped", "reason": "3 autopilot drafts already waiting for approval"
+                         if cfg.publishMode == "approval" else "3 drafts held by the quality review are waiting for you"})
     # Active campaigns come first: one that is under its weekly cadence gets the next post.
     from app.agents import campaigns as campaigns_mod
     today = store.now().date().isoformat()
@@ -450,34 +507,49 @@ async def autopilot_tick(force: bool = False) -> Dict[str, Any]:
             posts = await campaigns_mod.generate(camp["id"], 1, origin="autopilot")
             post = posts[0]
             if cfg.publishMode == "auto" and post["status"] == "draft" and post.get("source") == "claude":
-                try:
-                    await approve_post(post["id"], approved_by="Autopilot")
-                    return done({"action": "scheduled", "postId": post["id"], "campaign": camp["name"],
-                                 "scheduledFor": post.get("scheduledFor")})
-                except AgentRuntimeError as exc:
-                    return done({"action": "failed", "postId": post["id"], "reason": str(exc)})
+                return done({**await _auto_publish(post, cfg), "campaign": camp["name"]})
             return done({"action": "queued", "postId": post["id"], "campaign": camp["name"],
                          "reason": "approval mode" if post.get("source") == "claude" else "template output"})
 
     if not ap.topics:
         return done({"action": "skipped", "reason": "no topics configured"})
 
-    idx = AUTOPILOT_STATE["topicIndex"] % len(ap.topics)
-    AUTOPILOT_STATE["topicIndex"] = idx + 1
-    topic = ap.topics[idx]
-    post_type = _POST_TYPES[idx % len(_POST_TYPES)]
-    post = await runtime.generate_post(topic, list(ap.platforms), post_type, None, origin="autopilot")
+    topic = _next_topic(list(ap.topics))
+    idx = ap.topics.index(topic)
+    # Each topic rotates through the post types: keying the type to the topic's position alone
+    # would give a topic the same type forever (5 topics, 4 types: topic 0 is always educational).
+    counts = AUTOPILOT_STATE.setdefault("topicPosts", {})
+    times_posted = int(counts.get(topic, 0))
+    post_type = _POST_TYPES[(idx + times_posted) % len(_POST_TYPES)]
+    counts[topic] = times_posted + 1
+    AUTOPILOT_STATE["topicPosts"] = {t: n for t, n in counts.items() if t in ap.topics}  # drop retired topics
+    hook = next_hook()
+    post = await runtime.generate_post(topic, list(ap.platforms), post_type, None, origin="autopilot", hook=hook)
 
     if cfg.publishMode == "auto" and post["status"] == "draft" and post.get("source") == "claude":
-        try:
-            await approve_post(post["id"], approved_by="Autopilot")
-            return done({"action": "scheduled", "postId": post["id"], "topic": topic, "scheduledFor": post.get("scheduledFor")})
-        except AgentRuntimeError as exc:
-            return done({"action": "failed", "postId": post["id"], "reason": str(exc)})
-    why = ("flagged words" if post["status"] == "needs_review"
+        return done({**await _auto_publish(post, cfg), "topic": topic})
+    why = ("too long for " + ", ".join(post["overLimit"]) + " after a rewrite" if post.get("overLimit")
+           else "flagged words" if post["status"] == "needs_review"
            else "template output is never auto-published" if post.get("source") != "claude"
            else "approval mode")
     return done({"action": "queued", "postId": post["id"], "topic": topic, "reason": why})
+
+
+async def _auto_publish(post: Dict[str, Any], cfg: SocialConfig) -> Dict[str, Any]:
+    """Auto mode: schedule the post only if it passes the quality review; otherwise hold it for a person."""
+    from app.agents import review
+
+    result = await review.review_post(post, cfg, critic_on=True)
+    if not result["passed"]:
+        store.log_activity(store.ROUTING["social_post"], "Held by quality review",
+                           f"{post['id']}: {'; '.join(result['issues'][:2])[:100]}", "Held", "amber")
+        persist()
+        return {"action": "held", "postId": post["id"], "reason": "quality review: " + "; ".join(result["issues"][:3])}
+    try:
+        await approve_post(post["id"], approved_by="Autopilot")
+        return {"action": "scheduled", "postId": post["id"], "scheduledFor": post.get("scheduledFor")}
+    except AgentRuntimeError as exc:
+        return {"action": "failed", "postId": post["id"], "reason": str(exc)}
 
 
 def restore() -> int:

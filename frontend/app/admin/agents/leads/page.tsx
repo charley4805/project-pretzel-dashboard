@@ -15,8 +15,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  AlertTriangle, Ban, CheckCircle2, Clock, FileUp, Loader2, Mail, Play, RefreshCw, Search, Send, Settings2,
-  Sparkles, Target, Trash2, Upload, Users, X,
+  AlertTriangle, Ban, CheckCircle2, Clock, FileUp, HeartPulse, Loader2, Mail, Play, RefreshCw, Search, Send,
+  Globe, Settings2, ShieldAlert, Sparkles, Target, Trash2, Upload, Users, X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { usePolling } from '@/lib/use-polling';
@@ -25,8 +25,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { RuntimeBadge, SourceTag } from '@/components/agents/runtime-badge';
 import {
   approveSalesEmail, deleteLead, draftSalesEmail, fetchLeads, fetchSalesMessages, fetchSalesStatus, importLeads,
-  importPretzelUsers, rejectSalesEmail, runSales, scoreLead, suppressEmail, updateLeadStage,
-  type ImportResult, type LeadRecord, type LeadStage, type OutreachMessage, type SalesStatus,
+  importPretzelUsers, rejectSalesEmail, researchLead, resetSalesBreaker, runSales, scoreLead, suppressEmail, updateLeadStage,
+  type ImportResult, type LeadResearch, type MailboxHealth, type LeadRecord, type LeadStage, type OutreachMessage, type SalesStatus,
 } from '@/lib/api';
 
 type TabKey = 'outreach' | 'pipeline' | 'import';
@@ -55,6 +55,73 @@ function scoreTone(s: number | null) {
 }
 
 // ── Outreach queue ──────────────────────────────────────────
+
+const RESEARCH_NOTE: Partial<Record<LeadResearch['status'], string>> = {
+  existing_user: 'Existing Pretzel user: no website research needed.',
+  free_mail: 'Personal email address, no company website to read.',
+  no_domain: 'No company website on file.',
+  blocked: 'Website resolves to a private address, so it was not fetched.',
+  robots: "The site's robots.txt asks bots not to read it.",
+  unreachable: 'Website could not be reached.',
+  empty: 'Website had no readable text.',
+  error: 'Research failed.',
+};
+
+/** What the agent learned from the lead's website, so the operator can check the opening line against it. */
+function ResearchNote({ lead, onChanged }: { lead: LeadRecord; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const r = lead.research;
+
+  const refresh = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await researchLead(lead.id);
+      onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-2 rounded-lg border border-[#2F2A25] bg-slate-950/40 px-3 py-2 text-[12px] text-slate-300" data-testid="lead-research">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 font-semibold text-slate-200">
+          <Globe size={13} /> Website research
+          {r?.url && <a href={r.url} target="_blank" rel="noreferrer" className="font-normal text-slate-500 underline">{r.host}</a>}
+        </span>
+        <button type="button" onClick={refresh} disabled={busy} className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-200 disabled:opacity-50">
+          {busy ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />} {r ? 'Research again' : 'Research now'}
+        </button>
+      </div>
+      {!r && <p className="mt-1 text-slate-500">Not researched. The first email was written from the lead record alone.</p>}
+      {r && r.status !== 'ok' && <p className="mt-1 text-slate-500">{RESEARCH_NOTE[r.status] ?? r.status}{r.error ? ` (${r.error})` : ''}</p>}
+      {r?.status === 'ok' && (
+        <>
+          {r.summary && <p className="mt-1 text-slate-500" title="Claude's one-line summary. Not given to the email writer.">{r.summary}</p>}
+          {r.facts && r.facts.length > 0 ? (
+            <>
+              <p className="mt-1 text-[11px] text-slate-500">Quoted word for word from their site (the only research the writer sees):</p>
+              <ul className="mt-0.5 list-disc space-y-0.5 pl-5">
+                {r.facts.map((f) => (
+                  <li key={f.quote}>
+                    &ldquo;{f.quote}&rdquo; <a href={f.url} target="_blank" rel="noreferrer" className="text-slate-500 underline">source</a>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : <p className="mt-1 text-slate-500">No facts could be quoted word-for-word from the site.</p>}
+          {r.refreshError && <p className="mt-1 text-[11px] text-amber-300/80">Last refresh failed ({r.refreshError}); showing the earlier result.</p>}
+          {!!r.dropped && <p className="mt-1 text-[11px] text-slate-500">{r.dropped} claimed fact(s) dropped: not found on the page.</p>}
+        </>
+      )}
+      {error && <p className="mt-1 text-red-400">{error}</p>}
+    </div>
+  );
+}
 
 function DraftCard({ m, lead, blocked, onChanged }: { m: OutreachMessage; lead?: LeadRecord; blocked: boolean; onChanged: () => void }) {
   const [subject, setSubject] = useState(m.subject);
@@ -86,9 +153,31 @@ function DraftCard({ m, lead, blocked, onChanged }: { m: OutreachMessage; lead?:
         </div>
         <div className="flex items-center gap-2">
           <span className="rounded bg-slate-800/70 px-1.5 py-0.5 text-[10px] text-slate-300">Touch {m.touch}</span>
+          {m.angle && (
+            <span className="rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-300"
+              title="The opening the learning loop is testing for this lead (Orchestrator → What's working)">
+              Opening: {m.angle}
+            </span>
+          )}
           <SourceTag source={m.source} model={null} />
         </div>
       </div>
+      {m.outcomeUnknown && (
+        <p className="mt-2 flex items-start gap-1.5 text-[12px] text-amber-300">
+          <AlertTriangle size={13} className="mt-0.5 shrink-0" /> Gmail never confirmed whether the last send went out.
+          The agent checks the Sent folder before anything else goes to this lead.
+        </p>
+      )}
+      {m.review && !m.review.passed && m.review.issues.length > 0 && (
+        <div className="mt-2 rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-[12px] text-amber-200">
+          <p className="flex items-center gap-1.5 font-semibold"><ShieldAlert size={13} /> Quality review flagged this draft</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {m.review.issues.map((i) => <li key={i}>{i}</li>)}
+          </ul>
+          <p className="mt-1 text-amber-200/70">In auto mode this would wait for you. Fix it or send it as is: your call.</p>
+        </div>
+      )}
+      {lead && m.touch === 1 && <ResearchNote lead={lead} onChanged={onChanged} />}
       <input className={cn(field, 'mt-3 font-medium')} value={subject} onChange={(e) => setSubject(e.target.value)} />
       <Textarea className="mt-2 text-[13px]" rows={7} value={body} onChange={(e) => setBody(e.target.value)} />
       <p className="mt-1 text-[11px] text-slate-500">The unsubscribe link and postal address footer are added when it sends.</p>
@@ -106,6 +195,64 @@ function DraftCard({ m, lead, blocked, onChanged }: { m: OutreachMessage; lead?:
         </Button>
         {error && <span className="text-[12px] text-red-400">{error}</span>}
       </div>
+    </div>
+  );
+}
+
+const pct = (v: number | null) => (v === null ? '—' : `${(v * 100).toFixed(1)}%`);
+
+const HEALTH_LABEL: Record<MailboxHealth['status'], { text: string; cls: string }> = {
+  ok: { text: 'Healthy', cls: 'text-emerald-300' },
+  warning: { text: 'Watch it: past half the limit, cap held', cls: 'text-amber-300' },
+  insufficient_data: { text: 'Not enough sends to judge yet', cls: 'text-slate-400' },
+  tripped: { text: 'Sending paused', cls: 'text-red-300' },
+};
+
+function MailboxHealthCard({ health, onChanged }: { health: MailboxHealth; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const label = HEALTH_LABEL[health.status];
+  const t = health.thresholds;
+
+  const resume = async () => {
+    if (!window.confirm('Resume cold email? Check why it paused first: a bad list keeps bouncing.')) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await resetSalesBreaker();
+      onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className={cn('rounded-xl border px-4 py-3 text-[12px]',
+      health.breaker ? 'border-red-500/30 bg-red-500/5' : 'border-[#2F2A25] bg-[#1A1714]')} data-testid="mailbox-health">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span className="flex items-center gap-1.5 font-semibold text-slate-200">
+          <HeartPulse size={13} /> Mailbox health ({health.windowDays} days)
+        </span>
+        <span className={label.cls}>{label.text}</span>
+        <span className="text-slate-400">{health.sent} sent</span>
+        <span className="text-slate-400">Bounces {health.bounces} · {pct(health.bounceRate)} <span className="text-slate-600">(max {pct(t.maxBounceRate)})</span></span>
+        <span className="text-slate-400">Opt-outs {health.optOuts} · {pct(health.optOutRate)} <span className="text-slate-600">(max {pct(t.maxOptOutRate)})</span></span>
+        <span className="text-slate-400">Replies {pct(health.replyRate)}</span>
+      </div>
+      {health.breaker && (
+        <div className="mt-2 flex flex-wrap items-center gap-3 text-red-200">
+          <span className="flex items-start gap-1.5">
+            <Ban size={13} className="mt-0.5 shrink-0 text-red-400" />
+            Paused {new Date(health.breaker.trippedAt).toLocaleString()} by {health.breaker.by}: {health.breaker.reason}
+          </span>
+          <Button variant="outline" onClick={resume} disabled={busy} className="h-7 gap-1.5 border-red-500/40 text-xs text-red-100">
+            {busy ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />} Resume sending
+          </Button>
+          {error && <span className="text-red-400">{error}</span>}
+        </div>
+      )}
     </div>
   );
 }
@@ -546,6 +693,8 @@ export default function SalesPipeline() {
           )}
         </div>
       )}
+
+      {status?.health && <MailboxHealthCard health={status.health} onChanged={load} />}
 
       <div className="border-b border-line">
         <div className="no-scrollbar flex gap-1 overflow-x-auto">

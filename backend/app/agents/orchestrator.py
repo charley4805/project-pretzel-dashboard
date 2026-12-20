@@ -124,17 +124,76 @@ async def _signups(start: dt.datetime, end: dt.datetime) -> Reading:
                             {"s": start, "e": end})
 
 
-async def _social_signups(start: dt.datetime, end: dt.datetime) -> Reading:
-    return await _db_scalar(
+SIGNUP_EVENTS = "('signup', 'sign_up', 'user_signed_up')"
+TRACKING_LOOKBACK_DAYS = 90
+TRACKED_POST_GRACE_DAYS = 2  # a post needs a little time before "no visits at all" means broken tracking
+
+
+def _tracked_posts_published(end: dt.datetime) -> int:
+    """Posts with UTM-tagged links published in the 30 days before now (or the month end, if past)."""
+    ref = min(end, store.now())
+    lo, hi = ref - dt.timedelta(days=30), ref - dt.timedelta(days=TRACKED_POST_GRACE_DAYS)
+    n = 0
+    for p in store.POSTS:
+        ts = _parse_ts(p.get("publishedAt"))
+        if p.get("status") == "published" and p.get("trackedLinks") and ts is not None and lo <= ts < hi:
+            n += 1
+    return n
+
+
+async def _social_tracking_gap(end: dt.datetime, *, signups: bool) -> Optional[str]:
+    """Why a zero for a UTM-attributed metric can't be trusted, or None when it can.
+
+    0 is only a real zero when attribution demonstrably works, or when nothing that could
+    produce it has gone out yet. Otherwise the orchestrator would steer hard on a number that
+    is zero only because the site never records UTM data.
+    """
+    since = {"since": end - dt.timedelta(days=TRACKING_LOOKBACK_DAYS), "e": end}
+    visits, why = await _db_scalar(
         "SELECT COUNT(*) FROM analytics_events WHERE metadata->>'utm_medium' = 'social' "
-        "AND event_name IN ('signup', 'sign_up', 'user_signed_up') AND created_at >= :s AND created_at < :e",
+        "AND created_at >= :since AND created_at < :e", since)
+    if visits is None:
+        return why
+    if signups and visits > 0:
+        tagged, why = await _db_scalar(
+            f"SELECT COUNT(*) FROM analytics_events WHERE event_name IN {SIGNUP_EVENTS} "
+            "AND metadata->>'utm_medium' IS NOT NULL AND created_at >= :since AND created_at < :e", since)
+        if tagged is None:
+            return why
+        if tagged == 0:
+            return (f"visits from social are recorded, but no signup event in {TRACKING_LOOKBACK_DAYS} days carries "
+                    "UTM data: the signup flow isn't passing attribution through, so 0 can't be trusted")
+        return None
+    if visits == 0:
+        posted = _tracked_posts_published(end)
+        if posted:
+            return (f"{posted} post(s) with tracked links went out in the last 30 days but no visit tagged "
+                    f"utm_medium=social was recorded in {TRACKING_LOOKBACK_DAYS} days: check that the site "
+                    "records UTM parameters in analytics_events")
+    return None  # tracking works, or nothing tracked has gone out yet: 0 is real
+
+
+async def _social_signups(start: dt.datetime, end: dt.datetime) -> Reading:
+    value, reason = await _db_scalar(
+        "SELECT COUNT(*) FROM analytics_events WHERE metadata->>'utm_medium' = 'social' "
+        f"AND event_name IN {SIGNUP_EVENTS} AND created_at >= :s AND created_at < :e",
         {"s": start, "e": end})
+    if value == 0:
+        gap = await _social_tracking_gap(end, signups=True)
+        if gap:
+            return None, gap
+    return value, reason
 
 
 async def _social_visits(start: dt.datetime, end: dt.datetime) -> Reading:
-    return await _db_scalar(
+    value, reason = await _db_scalar(
         "SELECT COUNT(DISTINCT session_id) FROM analytics_events WHERE metadata->>'utm_medium' = 'social' "
         "AND created_at >= :s AND created_at < :e", {"s": start, "e": end})
+    if value == 0:
+        gap = await _social_tracking_gap(end, signups=False)
+        if gap:
+            return None, gap
+    return value, reason
 
 
 async def _paid_subscriptions(start: dt.datetime, end: dt.datetime) -> Reading:
@@ -575,7 +634,11 @@ def plan_actions(goal: Dict[str, Any], pace: Dict[str, Any], topics: Optional[Li
                 f"Posts still follow your publish mode ({cfg.publishMode}).",
                 {"autopilot.enabled": True}))
         active = [c for c in store.CAMPAIGNS if c.get("status") == "active"]
-        for camp in active:
+        # In auto mode with the autopilot on, the autopilot feeds active campaigns itself (within
+        # the weekly cadence) and schedules them. Drafts made here would sit in the approval
+        # queue that nobody reads in auto mode, so they're only proposed while a human approves.
+        autopilot_feeds = cfg.enabled and ap.enabled and cfg.publishMode == "auto"
+        for camp in ([] if autopilot_feeds else active):
             queued = sum(1 for p in store.POSTS if p.get("campaignId") == camp["id"]
                          and p.get("status") in ("draft", "needs_review", "scheduled"))
             if queued < 2:
@@ -605,7 +668,11 @@ def plan_actions(goal: Dict[str, Any], pace: Dict[str, Any], topics: Optional[Li
                 f"Cadence is already at your ceiling ({goal['maxPostsPerWeek']}/week). Raise maxPostsPerWeek, "
                 "or lean harder on outreach and partners."))
 
-    if metric.social_lever and topics:
+    from app.agents import learning
+
+    # With learning choosing (or a pin in force), the rotation order no longer decides anything.
+    topic_learning = learning.enabled() and not learning.settings("social_topic").get("paused")
+    if metric.social_lever and topics and not topic_learning:
         winners = [t["topic"] for t in topics if t["visits"] > 0 or t["signups"] > 0]
         current_topics = list(ap.topics)
         ranked = [t for t in winners if t in current_topics]
@@ -640,16 +707,43 @@ def plan_actions(goal: Dict[str, Any], pace: Dict[str, Any], topics: Optional[Li
                 "operator_task",
                 f"{drafts} cold emails are waiting for your approval (Leads → Outreach). Unsent email books no "
                 "meetings: approve them today, or switch to auto mode once you trust the drafts."))
+    from app.agents import deliverability
+
+    if lead_cfg.enabled and out_cfg.enabled and sales_ops.STATE.get("breaker"):
+        actions.append(_action(
+            "operator_task",
+            f"Cold email is paused: {sales_ops.STATE['breaker'].get('reason')}. Fix the cause (clean the list, "
+            "tighten targeting or the copy), then reset sending in Leads → Outreach."))
     if metric.outreach_lever and behind and lead_cfg.enabled and out_cfg.enabled:
         last = _parse_ts(STATE.get("lastOutreachChangeAt"))
         cooling = last is not None and at - last < dt.timedelta(days=OUTREACH_COOLDOWN_DAYS)
         target = outreach_cap_target(status, out_cfg.dailyCap, goal.get("maxDailyEmails", 50))
-        if target > out_cfg.dailyCap and not cooling:
+        # Volume follows mailbox health, never just the goal: a burned domain ends the pipeline.
+        if target > out_cfg.dailyCap and not cooling and deliverability.cap_raise_blocker(at) is None:
             actions.append(_action(
                 "set_outreach_cap",
                 f"Raise the cold-email cap from {out_cfg.dailyCap} to {target}/day. Pace is "
                 f"{status.replace('_', ' ')}; the ramp stays within +50% a week so the mailbox keeps its reputation.",
                 {"outreach.dailyCap": {"from": out_cfg.dailyCap, "to": target}}))
+
+    # ── What the learning loop found ───────────────────────
+    if learning.enabled() and metric.social_lever and open_goal:
+        try:
+            actions += _learning_actions(at)
+        except Exception:  # noqa: BLE001 - a bonus: the rest of the plan must still go out
+            logger.exception("learning actions failed")
+
+    # ── Channels that have earned auto mode ────────────────
+    from app.agents import autonomy
+
+    ready = autonomy.readiness(at)["channels"]
+    if ready["social"]["ready"] and cfg.publishMode == "approval" and metric.social_lever:
+        actions.append(_action("operator_task", "Social: " + ready["social"]["recommendation"]
+                               + " (Settings → Social → Publish mode)."))
+    if ready["outreach_first"]["ready"] and ready["outreach_followup"]["ready"] and out_cfg.sendMode == "approval" \
+            and metric.outreach_lever and out_cfg.enabled:
+        actions.append(_action("operator_task", "Cold email: " + ready["outreach_first"]["recommendation"]
+                               + " (Settings → Lead Gen → Cold email → Send mode)."))
 
     # ── Conversations already waiting ──────────────────────
     open_mentions = sum(1 for i in store.ENGAGEMENT if i.get("status") in ("new", "drafted"))
@@ -676,6 +770,106 @@ def plan_actions(goal: Dict[str, Any], pace: Dict[str, Any], topics: Optional[Li
             "Directory growth: invite unclaimed imported contractors to claim their listing "
             "(claimed listings count as new contractors)."))
     return actions
+
+
+def _learning_actions(at: dt.datetime) -> List[Dict[str, Any]]:
+    """Operator tasks from the learning report. It never changes a setting itself: topics are the
+    operator's words, and the objective is a judgment call about what the posts are for."""
+    from app.agents import learning
+
+    out: List[Dict[str, Any]] = []
+    rep = {e["name"]: e for e in learning.report(at)["experiments"]}
+    uses_visits = any(e["objective"] == "visits" for e in rep.values())
+    if learning.STATE.get("trackingGap") and uses_visits:  # only matters while something learns from visits
+        out.append(_action("operator_task", "The learning loop can't see visits from posts: "
+                           f"{learning.STATE['trackingGap']}. Until that's fixed, it learns nothing from links."))
+    has_x = any(((p.get("outcome") or {}).get("x") or {}).get("final") for p in store.POSTS)
+    since = at - dt.timedelta(days=learning.LOOKBACK_DAYS)
+    finished = [p for p in store.POSTS if p.get("origin") == "autopilot" and p.get("status") == "published"
+                and (w := learning.window(p)) and since <= w[0] and w[1] <= at]
+    linked = sum(1 for p in finished if p.get("trackedLinks"))
+    if has_x and len(finished) >= learning.MIN_N["count"] and linked < 0.3 * len(finished):
+        # Posts with no link count as 0 visits, so a visits objective mostly measures "carried a link".
+        for name in ("social_hook", "social_topic"):
+            e = rep.get(name)
+            if e and e["objective"] == "visits" and e["status"] not in ("paused", "pinned", "off"):
+                out.append(_action(
+                    "operator_task",
+                    f"{e['label']}: only {linked} of {len(finished)} finished posts carried a link to our site, so "
+                    "visits mostly measure which posts had a link. X engagement is being measured: switch this "
+                    "experiment's objective to X engagement (Orchestrator → What's working)."))
+    topics = rep.get("social_topic")
+    if topics and topics["status"] == "winner":
+        lead = next(a for a in topics["arms"] if a["arm"] == topics["leader"])
+        for a in topics["arms"]:
+            if a["arm"] != lead["arm"] and a["n"] >= learning.MIN_N["count"] and a["pBest"] < 0.02:
+                out.append(_action(
+                    "operator_task",
+                    f"Topic \"{_clip(a['arm'], 70)}\" trails: {a['observedMean']:g} per post over {a['n']} posts vs "
+                    f"{lead['observedMean']:g} for \"{_clip(lead['arm'], 50)}\". Consider replacing it with a new angle "
+                    "(Settings → Social → Topics); the learner already posts it less."))
+    return out
+
+
+# ════════════════════════════════════════════════════════════
+# DID IT WORK? (before/after on the goal metric, 7 days each side)
+# ════════════════════════════════════════════════════════════
+
+FOLLOW_UP_DAYS = 7
+FOLLOW_UP_KINDS = {"set_cadence", "reorder_topics", "add_topics", "set_outreach_cap", "enable_autopilot",
+                   "enable_outreach"}
+
+
+async def follow_up_actions(at: Optional[dt.datetime] = None) -> List[Dict[str, Any]]:
+    """Measure the goal metric in the week before and the week after each applied lever action.
+
+    It's a before/after, not an experiment: other changes in the same weeks move the number too.
+    The brief and the dashboard say so; nothing is automated on it.
+    """
+    at = at or store.now()
+    done = []
+    for plan in STATE["plans"]:
+        for a in plan["actions"]:
+            fu = a.get("followUp")
+            if not fu or fu.get("measuredAt") or a.get("status") != "applied":
+                continue
+            due = _parse_ts(fu.get("dueAt"))
+            applied = _parse_ts(a.get("appliedAt"))
+            if due is None or applied is None or at < due:
+                continue
+            metric = METRICS.get(fu.get("metric") or "")
+            if metric is None or metric.kind != "flow":
+                fu.update(measuredAt=at.isoformat(), note="Running-total metric: compare months in the history.")
+                continue
+            span = dt.timedelta(days=FOLLOW_UP_DAYS)
+            before, why_b = await COLLECTORS[metric.key](applied - span, applied)
+            after, why_a = await COLLECTORS[metric.key](applied, applied + span)
+            if before is None or after is None:
+                if at - due > span:  # a week of retries: give up rather than nag forever
+                    fu.update(measuredAt=at.isoformat(), note=f"Couldn't measure: {why_b or why_a}")
+                continue
+            others = sum(1 for p in STATE["plans"] for b in p["actions"] if b is not a and b.get("status") == "applied"
+                         and (t := _parse_ts(b.get("appliedAt"))) and abs(t - applied) < span)
+            fu.update(before=before, after=after, measuredAt=at.isoformat(),
+                      change=round((after - before) / before, 3) if before else None,
+                      note="Before/after, not proof" + (f": {others} other change(s) landed the same fortnight"
+                                                        if others else ""))
+            done.append({"action": a["description"][:120], **fu})
+    if done:
+        save()
+    return done
+
+
+def recent_follow_ups(limit: int = 5) -> List[Dict[str, Any]]:
+    out = []
+    for plan in STATE["plans"]:
+        for a in plan["actions"]:
+            fu = a.get("followUp") or {}
+            if fu.get("measuredAt") and fu.get("before") is not None:
+                out.append({"action": a["description"][:160], "appliedAt": a.get("appliedAt"),
+                            "metric": fu.get("metric"), "weekBefore": fu["before"], "weekAfter": fu["after"],
+                            "note": fu.get("note")})
+    return out[:limit]
 
 
 BRIEF_SCHEMA = {
@@ -705,7 +899,11 @@ ORCHESTRATOR_SYSTEM = (
     "when it should be, no fluff. summary: where we stand and the gap in plain numbers, then what wins this week. "
     "topicIdeas: up to 3 new post topics aimed at the goal's audience, different from the existing ones. "
     "operatorActions: up to 3 concrete things only a person can do this week, each with a number attached "
-    "where possible (e.g. 'Book 5 calls from the 12 replies'). risks: up to 3."
+    "where possible (e.g. 'Book 5 calls from the 12 replies'). risks: up to 3. "
+    "whatWorks is the learning loop's evidence on post openings, topics and cold-email openings (results, "
+    "averages, chance each option is best): lean on what's proven, say plainly when it's still too early, and "
+    "aim topicIdeas at what's winning. pastActionResults compares the goal metric in the week before and after "
+    "earlier changes; it's correlation, so never claim a change caused a result."
 )
 
 
@@ -742,7 +940,19 @@ def _outreach_snapshot() -> Dict[str, Any]:
 
     st = sales_ops.status()
     return {k: st.get(k) for k in ("enabled", "sendMode", "dailyCap", "sentToday", "sentThisMonth",
-                                  "repliesThisMonth", "replyRate", "stages", "leads", "blockers")}
+                                  "repliesThisMonth", "replyRate", "stages", "leads", "blockers", "health")}
+
+
+def _what_works() -> List[Dict[str, Any]]:
+    from app.agents import learning
+
+    if not learning.enabled():
+        return []
+    try:
+        return learning.summary_for_brief()
+    except Exception:  # noqa: BLE001 - the brief goes out without it
+        logger.exception("learning summary failed")
+        return []
 
 
 async def write_brief(goal: Dict[str, Any], pace: Dict[str, Any], topics: Optional[List[Dict[str, Any]]],
@@ -766,6 +976,8 @@ async def write_brief(goal: Dict[str, Any], pace: Dict[str, Any], topics: Option
                       for c in store.CAMPAIGNS[:10]],
         "outreach": _outreach_snapshot(),
         "openMentions": sum(1 for i in store.ENGAGEMENT if i.get("status") in ("new", "drafted")),
+        "whatWorks": _what_works(),
+        "pastActionResults": recent_follow_ups(),
     }, default=str)
     try:
         result = await llm.generate(system=ORCHESTRATOR_SYSTEM, prompt=prompt, max_tokens=1500,
@@ -819,6 +1031,11 @@ def apply_action(action: Dict[str, Any], *, by: str) -> Dict[str, Any]:
             merged = list(cfg.autopilot.topics) + [t for t in change["autopilot.topics.add"] if t not in cfg.autopilot.topics]
             config_store.update("social", {"autopilot": {"topics": merged}})
         elif action["type"] == "set_outreach_cap":
+            from app.agents import deliverability
+
+            blocker = deliverability.cap_raise_blocker()
+            if blocker:  # health can change between the plan and the click
+                raise AgentRuntimeError(f"Not raising the cap: {blocker}", 409)
             config_store.update("leadgen", {"outreach": {"dailyCap": int(change["outreach.dailyCap"]["to"])}})
             STATE["lastOutreachChangeAt"] = store.now().isoformat()
         elif action["type"] == "enable_outreach":
@@ -846,6 +1063,10 @@ def apply_action(action: Dict[str, Any], *, by: str) -> Dict[str, Any]:
         raise AgentRuntimeError(f"Could not apply: {exc}", 422) from exc
 
     action.update(status="applied", appliedAt=store.now().isoformat(), appliedBy=by, error=None)
+    goal = STATE.get("goal")
+    if action["type"] in FOLLOW_UP_KINDS and goal:
+        action["followUp"] = {"metric": goal["metric"],
+                              "dueAt": (store.now() + dt.timedelta(days=FOLLOW_UP_DAYS)).isoformat()}
     store.log_activity(AGENT_ID, "Applied action", action["description"][:120],
                        "Auto" if by == "Orchestrator" else "Applied", "violet")
     save()
@@ -889,6 +1110,13 @@ async def tick(force: bool = False, at: Optional[dt.datetime] = None) -> Dict[st
     at = at or store.now()
     STATE["lastRunAt"] = at.isoformat()
     await roll_month(at)
+    from app.agents import learning
+
+    # Outcomes and the opt-out guardrail run daily whether or not a goal is set or it's the run hour:
+    # posts and emails go out (and can do harm) without one.
+    refreshed = learning.refresh_due(at)
+    if refreshed:
+        await learning.refresh(at)
     goal = STATE.get("goal")
     if not goal:
         return {"action": "skipped", "reason": "no monthly goal set"}
@@ -899,6 +1127,9 @@ async def tick(force: bool = False, at: Optional[dt.datetime] = None) -> Dict[st
             return {"action": "skipped", "reason": "already planned today"}
 
     await _capture_baseline(goal)  # level metric whose source was down when the goal was set
+    if force and not refreshed and learning.enabled():
+        await learning.refresh(at)  # "Run now": fresh outcomes for the plan and brief
+    await follow_up_actions(at)
     value, reason = await measure(goal["metric"], goal["month"])
     pace = compute_pace(goal, value, at)
     if value is not None and pace["status"] == "unknown" and goal.get("baselineReason"):
@@ -998,6 +1229,12 @@ async def _loop(interval: int) -> None:
             await checkin.maybe_auto()  # end-of-day check-in with every agent
         except Exception:
             logger.exception("daily check-in failed")
+        try:
+            from app.agents import notify
+
+            await notify.watch()  # tell the founder about anything that needs them
+        except Exception:
+            logger.exception("alert watch failed")
         await asyncio.sleep(interval)
 
 
