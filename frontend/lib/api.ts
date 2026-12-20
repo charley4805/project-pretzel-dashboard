@@ -436,8 +436,16 @@ export interface SocialPostRecord {
   outcomeUnknown?: boolean;
   publisher?: string;
   error?: string | null;
-  /** The opening style the agent was asked to use (autopilot rotates these so variants can be compared later). */
+  /** The opening style the agent was asked to use (chosen by the learning loop on autopilot). */
   hook?: string | null;
+  /** What the post did in its first week: site visits (posts with a tracked link) and X engagement. */
+  outcome?: {
+    visits?: number; signups?: number; final?: boolean; measuredAt?: string;
+    /** Why a zero isn't final yet (tracking not proven since the post's week ended). */
+    waiting?: string;
+    x?: { likes: number; replies: number; reposts: number; quotes: number; impressions?: number | null;
+      engagements: number; final: boolean; /** first read long after day 7: shown, not learned from */ late?: boolean };
+  };
   /** Knowledge base documents that grounded the post. */
   groundingPaths?: string[];
   factsVersion?: number | null;
@@ -566,6 +574,18 @@ export interface OrchestratorAction {
   appliedAt?: string;
   appliedBy?: string;
   error?: string | null;
+  /** A week after a lever action is applied: the goal metric the week before vs the week after. */
+  followUp?: ActionFollowUp;
+}
+
+export interface ActionFollowUp {
+  metric: string;
+  dueAt: string;
+  measuredAt?: string;
+  before?: number;
+  after?: number;
+  change?: number | null;
+  note?: string;
 }
 
 export interface OrchestratorPlan {
@@ -892,6 +912,8 @@ export interface OutreachMessage {
   humanDecision?: HumanDecision;
   /** The first email was written with website research in hand. */
   researched?: boolean;
+  /** The opening the learning loop chose for this lead's first email. */
+  angle?: 'problem' | 'question' | 'outcome' | null;
   factsVersion?: number | null;
 }
 
@@ -1061,3 +1083,65 @@ export const fetchAutonomyReadiness = () => request<AutonomyReadiness>('/autonom
 export const pressKillSwitch = () => post<KillSwitchResult>('/autonomy/kill-switch', {});
 export const fetchAlerts = () => request<AlertsOverview>('/alerts');
 export const testAlert = () => post<AlertEntry>('/alerts/test', {});
+
+
+// ── Learning (what works) ───────────────────────────────────
+
+export type LearningExperimentName = 'social_hook' | 'social_topic' | 'email_angle';
+export type LearningObjective = 'visits' | 'engagement' | 'positive_reply';
+
+export interface LearningArm {
+  arm: string;
+  label: string;
+  /** Results that count (finished window, measurable). */
+  n: number;
+  total: number;
+  /** Tried, no result yet (inside the window, or a post with no link under the visits objective). */
+  pending: number;
+  tries: number;
+  harms: number;
+  observedMean: number | null;
+  posteriorMean: number;
+  /** 90% credible interval for the true average. */
+  low: number | null;
+  high: number | null;
+  /** Chance this option is the best one, given the data so far. */
+  pBest: number;
+  suspended?: { at?: string; reason?: string } | null;
+}
+
+export interface LearningExperiment {
+  name: LearningExperimentName;
+  label: string;
+  unit: string;
+  kind: 'count' | 'rate';
+  objective: LearningObjective;
+  objectiveLabel: string;
+  objectives: LearningObjective[];
+  paused: boolean;
+  pinned: string | null;
+  status: 'off' | 'paused' | 'pinned' | 'no_signal' | 'exploring' | 'leaning' | 'winner';
+  leader: string | null;
+  note: string;
+  arms: LearningArm[];
+}
+
+export interface LearningReport {
+  enabled: boolean;
+  experiments: LearningExperiment[];
+  decisions: { at: string; experiment: LearningExperimentName; arm: string; mode: 'warmup' | 'explore' | 'thompson' | 'pinned' }[];
+  lastRefreshAt: string | null;
+  lastRefresh: { visitsUpdated?: number; xUpdated?: number; errors?: string[]; suspended?: string[];
+    unproven?: number } | null;
+  trackingGap: string | null;
+  explore: number;
+  warmup: number;
+  persistent: boolean;
+}
+
+export const fetchLearning = () => request<LearningReport>('/learning');
+export const refreshLearning = () => post<LearningReport>('/learning/refresh', {});
+export const updateLearning = (
+  name: LearningExperimentName,
+  patch: { paused?: boolean; pinned?: string | null; objective?: LearningObjective; reinstate?: string },
+) => request<LearningReport>(`/learning/${name}`, { method: 'PUT', body: JSON.stringify(patch) });

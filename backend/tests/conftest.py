@@ -21,6 +21,10 @@ os.environ.pop("ORCHESTRATOR_STATE_PATH", None)
 # Never fetch real websites from tests; research tests opt in and fake the fetch.
 os.environ["LEAD_RESEARCH"] = "false"
 os.environ.pop("FACTS_STATE_PATH", None)
+# Older tests pin the plain rotation; learning tests switch it on and reset its state.
+os.environ["AGENT_LEARNING"] = "false"
+os.environ.pop("LEARNING_STATE_PATH", None)
+os.environ.pop("TWITTER_BEARER_TOKEN", None)
 
 
 def make_conversation(cid: str, text: str, priority: str = "medium", name: str = "Test Customer"):

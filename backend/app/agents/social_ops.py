@@ -420,12 +420,30 @@ AUTOPILOT_STATE: Dict[str, Any] = {"topicIndex": 0, "topicPosts": {}, "hookIndex
 _POST_TYPES = ["educational", "educational", "engagement", "promotional"]  # ~25% promotional
 
 
-def next_hook() -> str:
-    """The next opening style in rotation (runtime.HOOKS); recorded on the post for later comparison."""
+def _rotate_hook() -> str:
     names = list(runtime.HOOKS)
     i = int(AUTOPILOT_STATE.get("hookIndex") or 0)
     AUTOPILOT_STATE["hookIndex"] = i + 1
     return names[i % len(names)]
+
+
+def next_hook() -> str:
+    """The next opening style (runtime.HOOKS): learned from results, or plain rotation when learning is off."""
+    from app.agents import learning
+
+    return learning.choose("social_hook", list(runtime.HOOKS), _rotate_hook)
+
+
+def _next_topic(topics: List[str]) -> str:
+    """The next autopilot topic: learned from results, or the operator's order in rotation."""
+    from app.agents import learning
+
+    def rotate() -> str:
+        idx = int(AUTOPILOT_STATE.get("topicIndex") or 0) % len(topics)
+        AUTOPILOT_STATE["topicIndex"] = idx + 1
+        return topics[idx]
+
+    return learning.choose("social_topic", topics, rotate)
 
 
 def _recent_autopilot_posts(days: int = 7) -> List[Dict[str, Any]]:
@@ -496,9 +514,8 @@ async def autopilot_tick(force: bool = False) -> Dict[str, Any]:
     if not ap.topics:
         return done({"action": "skipped", "reason": "no topics configured"})
 
-    idx = AUTOPILOT_STATE["topicIndex"] % len(ap.topics)
-    AUTOPILOT_STATE["topicIndex"] = idx + 1
-    topic = ap.topics[idx]
+    topic = _next_topic(list(ap.topics))
+    idx = ap.topics.index(topic)
     # Each topic rotates through the post types: keying the type to the topic's position alone
     # would give a topic the same type forever (5 topics, 4 types: topic 0 is always educational).
     counts = AUTOPILOT_STATE.setdefault("topicPosts", {})

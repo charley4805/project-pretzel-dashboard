@@ -472,7 +472,9 @@ async def generate_post(brief: str, platforms: List[str], post_type: str, campai
         post = {"id": store.new_id("post"), "platforms": platforms, "type": post_type, "variants": variants,
                 "hashtags": hashtags, "campaignId": campaign_id, "systemPrompt": system if dry_run else None,
                 "brief": brief, "origin": origin, "createdAt": store.now().isoformat(),
-                "hook": hook if hook in HOOKS else None, "factsVersion": facts.version(),
+                # credited to the hook only if Claude was told to use it: the template ignores it
+                "hook": hook if hook in HOOKS and meta.get("source") == "claude" else None,
+                "factsVersion": facts.version(),
                 "grounding": grounding or None, "groundingPaths": grounding_paths or None, **meta}
         from app.agents.social_ops import persist, track_post  # local: social_ops imports this module
         track_post(post, cfg)  # the human approves the exact text that goes out, UTM links included

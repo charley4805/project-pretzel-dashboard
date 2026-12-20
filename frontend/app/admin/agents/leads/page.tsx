@@ -153,6 +153,12 @@ function DraftCard({ m, lead, blocked, onChanged }: { m: OutreachMessage; lead?:
         </div>
         <div className="flex items-center gap-2">
           <span className="rounded bg-slate-800/70 px-1.5 py-0.5 text-[10px] text-slate-300">Touch {m.touch}</span>
+          {m.angle && (
+            <span className="rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-300"
+              title="The opening the learning loop is testing for this lead (Orchestrator → What's working)">
+              Opening: {m.angle}
+            </span>
+          )}
           <SourceTag source={m.source} model={null} />
         </div>
       </div>

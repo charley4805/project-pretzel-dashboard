@@ -372,6 +372,23 @@ How you write cold email (these rules are what get replies; break them and you g
 {_custom(c.customInstructions)}"""
 
 
+def _first_email_angle(lead: Dict[str, Any]) -> str:
+    """The opening for a lead's first email. A redraft keeps the one already chosen, so each lead is
+    one decision (and one result), however many times the draft is rewritten; unless that opening
+    has since been suspended for opt-outs, in which case it's chosen again."""
+    from app.agents import learning
+
+    angles = list(learning.ANGLES)
+    current = lead.get("outreachAngle")
+    if current in learning.live_arms("email_angle", angles):
+        return current
+    # Rotation when learning is off or paused: spread by lead, stable across redrafts and restarts.
+    spread = int(hashlib.sha256(str(lead.get("id")).encode()).hexdigest(), 16) % len(angles)
+    angle = learning.choose("email_angle", angles, lambda: angles[spread])
+    lead.update(outreachAngle=angle, outreachAngleAt=store.now().isoformat())
+    return angle
+
+
 async def draft_email(lead: Dict[str, Any], *, instructions: Optional[str] = None,
                       c: Optional[LeadgenConfig] = None) -> Dict[str, Any]:
     from app.agents.runtime import _require_enabled, working
@@ -385,11 +402,14 @@ async def draft_email(lead: Dict[str, Any], *, instructions: Optional[str] = Non
     if any(m["leadId"] == lead["id"] and m.get("outcomeUnknown") for m in MESSAGES):
         raise AgentRuntimeError("An earlier email to this lead may have gone out (send interrupted); "
                                 "the agent is checking Gmail's Sent folder first", 409)
-    from app.agents import exemplars, research
+    from app.agents import exemplars, learning, research
 
     history = _history(lead)
     touch = len(history) + 1
     llm = get_llm()
+    # Only pick an opening when Claude will write the email: the template ignores it, and a choice
+    # nobody follows would count as a try with no result.
+    angle = (_first_email_angle(lead) if llm.available else None) if touch == 1 else lead.get("outreachAngle")
     async with working(store.ROUTING["lead_outreach"]):
         if llm.available:
             if touch == 1 and c.outreach.researchLeads and research.enabled():
@@ -401,6 +421,8 @@ async def draft_email(lead: Dict[str, Any], *, instructions: Optional[str] = Non
                       + f"<lead>\n{_lead_context(lead)}\n</lead>\n\n"
                       + (f"<research>\n{found}\n</research>\n\n" if found else "")
                       + (f"<already_sent>\n{past}\n</already_sent>\n\n" if past else "")
+                      + (f"Opening approach: {learning.ANGLES[angle]}\n\n" if touch == 1 and angle in learning.ANGLES
+                         else "")
                       + (f"Operator guidance: {instructions}\n\n" if instructions else "")
                       + (f"Write touch {touch} (a follow-up in the same thread; no reply yet)." if history
                          else "Write the first email."))
@@ -423,6 +445,7 @@ async def draft_email(lead: Dict[str, Any], *, instructions: Optional[str] = Non
            "touch": touch, "subject": subject, "body": (data.get("body") or "").strip()[:5000],
            "status": "draft", "source": source, "model": model, "createdAt": store.now().isoformat(),
            "researched": (lead.get("research") or {}).get("status") == "ok",
+           "angle": angle if source == "claude" else None,  # template output didn't follow it
            "factsVersion": facts.version(),
            "threadId": history[-1].get("threadId") if history else None,
            "originalSubject": subject, "originalBody": (data.get("body") or "").strip()[:5000]}
@@ -708,6 +731,9 @@ def _record_sent(msg: Dict[str, Any], sent: Dict[str, Any], c: LeadgenConfig) ->
                    nextAt=(now + dt.timedelta(days=gaps[msg["touch"] - 1])).isoformat()
                    if msg["touch"] - 1 < len(gaps) else None)
         lead["lastContactedAt"] = now.isoformat()
+        if int(msg.get("touch") or 1) == 1 and msg.get("angle") and not lead.get("firstEmail"):
+            # What learning reads: kept on the lead because the message log is trimmed.
+            lead["firstEmail"] = {"angle": msg["angle"], "sentAt": now.isoformat(), "messageId": msg["id"]}
         if lead.get("stage") in ("discovered", "qualified"):
             lead["stage"] = "contacted"
     store.log_activity(store.ROUTING["lead_outreach"], f"Sent email (touch {msg['touch']})",

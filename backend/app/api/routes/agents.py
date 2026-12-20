@@ -462,6 +462,48 @@ class FactsUpdate(BaseModel):
     bannedClaims: Optional[List[str]] = None
 
 
+# ════════════════════════════════════════════════════════════
+# LEARNING (what works: post openings, topics, cold-email openings)
+# ════════════════════════════════════════════════════════════
+
+class LearningUpdate(BaseModel):
+    paused: Optional[bool] = None
+    pinned: Optional[str] = Field(None, max_length=600)   # send null to unpin
+    objective: Optional[str] = Field(None, max_length=40)
+    reinstate: Optional[str] = Field(None, max_length=600)
+
+
+@router.get("/learning")
+async def get_learning():
+    from app.agents import learning
+
+    return learning.report()
+
+
+@router.put("/learning/{name}")
+async def put_learning(name: str, payload: LearningUpdate, session: dict = Depends(require_admin)):
+    from app.agents import learning
+
+    sent = payload.model_fields_set
+    try:
+        learning.update(name, paused=payload.paused, pinned=payload.pinned if "pinned" in sent else ...,
+                        objective=payload.objective, reinstate=payload.reinstate,
+                        by=session.get("sub") or "Operator")
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown experiment")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return learning.report()
+
+
+@router.post("/learning/refresh")
+async def refresh_learning(session: dict = Depends(require_admin)):
+    from app.agents import learning
+
+    await learning.refresh()
+    return learning.report()
+
+
 @router.get("/facts")
 async def get_company_facts():
     from app.agents import facts
