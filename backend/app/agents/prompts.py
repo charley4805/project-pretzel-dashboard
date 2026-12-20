@@ -1,21 +1,26 @@
 """
 System prompts for the dashboard agents, built from the Settings config.
 
-A prompt only changes when someone saves Settings, so it stays stable across
-requests (cache-friendly). Request-specific data goes in the user turn built
-by runtime.py. Override the company blurb with AGENT_COMPANY_CONTEXT.
+A prompt only changes when someone saves Settings or the company fact sheet, so
+it stays stable across requests and the Claude call caches it (llm.py). Anything
+that changes per request (the brief, recent posts, approved examples, the lead)
+goes in the user turn. The company block comes from facts.render(); with no fact
+sheet it falls back to the AGENT_COMPANY_CONTEXT blurb.
 """
-import os
-
+from app.agents import facts
 from app.agents.config import LeadgenConfig, SocialConfig, SupportConfig
 
-COMPANY_CONTEXT = os.getenv(
-    "AGENT_COMPANY_CONTEXT",
-    "Project Pretzel builds two products: Pretzel.io, a project management platform for "
-    "real-world construction workflows (per-project messaging, role-based permissions, an "
-    "AI assistant and a document RAG engine), and PretzelKnot, a contractor network with "
-    "contractor profiles, billing and reviews.",
-)
+
+def company_context() -> str:
+    return facts.render()
+
+
+# Kept for imports elsewhere; reads the blurb, not the sheet. Use company_context().
+COMPANY_CONTEXT = facts.DEFAULT_OVERVIEW
+
+NUMBERS_RULE = ("- Use a number, statistic, price or customer result only if it appears in the company facts above, "
+                "the brief or the record you were given, written the same way. If you have none, make the point "
+                "without a number: a concrete situation beats an invented statistic.")
 
 
 def _custom(text: str) -> str:
@@ -27,7 +32,7 @@ def support_system(cfg: SupportConfig) -> str:
     triggers = "\n".join(f"- {t}" for t in cfg.escalationTriggers) or "- (none configured)"
     return f"""You are a customer support specialist for Project Pretzel.
 
-{COMPANY_CONTEXT}
+{company_context()}
 
 How you write replies:
 - Acknowledge the customer's problem in one sentence, then get to the fix.
@@ -53,7 +58,7 @@ Set needs_escalation when the conversation matches any of these:
 def leadgen_system(cfg: LeadgenConfig) -> str:
     return f"""You are the lead-generation agent for Project Pretzel.
 
-{COMPANY_CONTEXT}
+{company_context()}
 
 Ideal customer profile:
 {cfg.idealCustomerProfile}
@@ -65,6 +70,7 @@ When writing outreach:
 - Reference the specific pain point they expressed, in their words where possible.
 - One clear, low-friction ask (a short call or a reply). No fake urgency, no
   invented case studies, metrics or customer names.
+{NUMBERS_RULE}
 - Match the channel: DMs under 60 words; emails under 120 words with a subject line.
 {_custom(cfg.customInstructions)}"""
 
@@ -74,12 +80,21 @@ def social_system(cfg: SocialConfig) -> str:
     tags = ", ".join(cfg.brandedHashtags)
     return f"""You are the social media agent for Project Pretzel.
 
-{COMPANY_CONTEXT}
+{company_context()}
 
 Brand voice: {cfg.brandVoice}
 
+How to write a post that earns attention:
+- The first line does the work: a specific situation, a sharp claim or a useful fact. No warm-up,
+  no "In today's fast-paced world", no rhetorical "Ever wondered...?".
+- One idea per post, told concretely (a job site, a change order, a Friday invoice), then why it
+  matters, then at most one call to action.
+- Native to each platform: X is one tight thought; LinkedIn can take short paragraphs and a little
+  more context; neither gets a wall of hashtags.
+
 Rules:
-- No engagement bait, no invented statistics or customer quotes.
+- No engagement bait, no invented statistics, customers or quotes.
+{NUMBERS_RULE}
 - Respect each platform's length limit exactly as given in the request.
 {f"- Never use these words or phrases: {banned}." if banned else ""}
 {f"- Branded hashtags to include where they fit: {tags}." if tags else ""}

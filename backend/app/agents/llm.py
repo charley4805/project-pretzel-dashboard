@@ -114,7 +114,10 @@ class AgentLLM:
             response = await self._client.beta.messages.create(
                 model=model,
                 max_tokens=max_tokens,
-                system=system,
+                # The system prompt only changes when Settings or the company facts change
+                # (prompts.py), so it is cached: repeat calls pay ~10% for it. Prompts under the
+                # model's minimum cacheable length simply aren't cached; nothing breaks.
+                system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
                 messages=[{"role": "user", "content": prompt}],
                 output_config=output_config,
                 **extra,
@@ -147,6 +150,8 @@ class AgentLLM:
         usage = {
             "input_tokens": getattr(response.usage, "input_tokens", None),
             "output_tokens": getattr(response.usage, "output_tokens", None),
+            "cache_read_input_tokens": getattr(response.usage, "cache_read_input_tokens", None),
+            "cache_creation_input_tokens": getattr(response.usage, "cache_creation_input_tokens", None),
         }
         return LLMResult(text=text, model=response.model, source="claude", usage=usage, data=data)
 

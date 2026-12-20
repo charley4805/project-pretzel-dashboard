@@ -105,7 +105,7 @@ def _item(tweet: Dict[str, Any], users: Dict[str, Dict[str, Any]]) -> Dict[str, 
         "url": f"https://x.com/{handle}/status/{tweet['id']}",
         "likes": m.get("like_count", 0),
         "replies": m.get("reply_count", 0),
-        "status": "new",        # new | drafted | replied | dismissed
+        "status": "new",        # new | drafted | skipped (spam) | replied | dismissed
         "draft": None,
         "reply": None,
     }
@@ -184,13 +184,18 @@ async def draft_reply(item_id: str, instructions: Optional[str] = None) -> Dict[
     llm = get_llm()
     async with working(store.ROUTING["engagement"]):
         if llm.available:
+            from app.agents import exemplars
+
+            support = os.getenv("SUPPORT_EMAIL", "support@projectpretzel.org").strip()
             system = social_system(cfg) + (
                 "\nYou are replying to someone who mentioned our account. Be genuinely helpful and human, "
                 "answer what they asked, and invite a next step only if it fits (a link, a DM, a demo). "
-                "Never argue; for complaints, acknowledge and move it to support@projectpretzel.org.")
+                f"Never argue; for complaints, acknowledge and move it to {support}. "
+                "Set worthReplying to false for spam, bots and mentions that don't need us.")
             result = await llm.generate(
                 system=system,
-                prompt=f"Mention from {item['userHandle']} ({item['userName']}):\n{item['content']}\n"
+                prompt=exemplars.replies(exclude_id=item["id"])
+                       + f"Mention from {item['userHandle']} ({item['userName']}):\n{item['content']}\n"
                        + (f"\nOperator guidance: {instructions}\n" if instructions else "")
                        + "\nWrite our reply.",
                 max_tokens=1000, model=cfg.model, effort=cfg.effort, json_schema=REPLY_SCHEMA)
@@ -203,8 +208,12 @@ async def draft_reply(item_id: str, instructions: Optional[str] = None) -> Dict[
     text = (data.get("reply") or "")[:280]
     # A redraft keeps the agent's first attempt as the original (see sales_ops.draft_email).
     original = item.get("originalDraft") if item.get("status") == "drafted" and not item.get("humanDecision") else None
-    item.update(draft=text, originalDraft=original or text, intent=data.get("intent"), worthReplying=bool(data.get("worthReplying", True)),
-                flaggedWords=find_prohibited(text, cfg.prohibitedWords), status="drafted",
+    worth = bool(data.get("worthReplying", True))
+    # Spam the agent wouldn't answer leaves the queue (still visible under "all", and can be redrafted):
+    # it shouldn't count as a mention waiting for the founder.
+    skip = not worth and data.get("intent") == "spam" and not instructions
+    item.update(draft=text, originalDraft=original or text, intent=data.get("intent"), worthReplying=worth,
+                flaggedWords=find_prohibited(text, cfg.prohibitedWords), status="skipped" if skip else "drafted",
                 draftSource=source, draftModel=model)
     persist()
     return item
@@ -258,4 +267,5 @@ def dismiss(item_id: str, by: str = "Operator") -> Dict[str, Any]:
 def summary() -> Dict[str, Any]:
     items = store.ENGAGEMENT
     return {**STATUS, "total": len(items), "open": sum(1 for i in items if i["status"] in ("new", "drafted")),
-            "replied": sum(1 for i in items if i["status"] == "replied"), "persistent": _file.persistent()}
+            "replied": sum(1 for i in items if i["status"] == "replied"),
+            "skipped": sum(1 for i in items if i["status"] == "skipped"), "persistent": _file.persistent()}

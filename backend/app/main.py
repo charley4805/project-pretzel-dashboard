@@ -79,6 +79,8 @@ async def _start_orchestrator():
     from app.agents import notify, orchestrator
     orchestrator.restore()  # goal, plans and month history (Railway volume)
     notify.restore()  # alert history + cooldowns
+    from app.agents import facts
+    facts.restore()  # the company fact sheet every writing agent is grounded in
     orchestrator.start_loop()
 
 

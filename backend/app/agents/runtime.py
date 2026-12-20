@@ -20,7 +20,7 @@ import copy
 import logging
 import re
 from contextlib import asynccontextmanager
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.agents import store
 from app.agents.config import LeadgenConfig, SocialConfig, SupportConfig
@@ -400,9 +400,40 @@ def find_prohibited(text: str, words: List[str]) -> List[str]:
     return hits
 
 
+# Opening styles the autopilot rotates through, so the feed doesn't open every post the same way.
+# Each post records its hook, so the orchestrator can later compare which ones earn visits.
+HOOKS: Dict[str, str] = {
+    "situation": "Open with a specific job-site or office situation the reader will recognise.",
+    "opinion": "Open with a clear, defensible opinion that cuts against how most crews do it.",
+    "question": "Open with one pointed, specific question (not a rhetorical 'ever wondered').",
+    "how-to": "Open by promising one concrete how-to, then deliver it in a few short steps.",
+    "mistake": "Open with a common, costly mistake, then the fix.",
+}
+
+
+async def _post_grounding(brief: str) -> Tuple[str, List[str]]:
+    """Approved product documentation relevant to the brief (knowledge base), if there is any."""
+    if not brief.strip():
+        return "", []
+    try:
+        from app.knowledge import store as kb_store
+
+        if not await kb_store.ready():
+            return "", []
+        found = await kb_store.search(brief, audience="public", k=3)
+    except Exception as exc:  # noqa: BLE001 - grounding is a bonus; a missing KB must not stop a post
+        logger.info("no knowledge grounding for post: %s", exc)
+        return "", []
+    rows = [r for r in found.get("results") or [] if not r.get("stale")]
+    text = "\n\n".join(f"[{r['heading']}]\n{r['content']}" for r in rows)[:3000]
+    return text, [r["path"] for r in rows]
+
+
 async def generate_post(brief: str, platforms: List[str], post_type: str, campaign_id: Optional[str],
                         *, cfg: Optional[SocialConfig] = None, dry_run: bool = False,
-                        origin: str = "operator") -> Dict[str, Any]:
+                        origin: str = "operator", hook: Optional[str] = None) -> Dict[str, Any]:
+    from app.agents import exemplars, facts
+
     cfg = cfg or config_store.get("social")
     _require_enabled(cfg, "social")
     platforms = [p for p in platforms if p in PLATFORM_LIMITS] or ["twitter"]
@@ -410,13 +441,19 @@ async def generate_post(brief: str, platforms: List[str], post_type: str, campai
     campaign = next((c for c in store.CAMPAIGNS if c["id"] == campaign_id), None)
     system = social_system(cfg)
     llm = get_llm()
+    grounding, grounding_paths = ("", [])
     async with working(agent_id, dry_run):
         if llm.available:
+            grounding, grounding_paths = await _post_grounding(brief)
             limits = ", ".join(f"{p}: max {PLATFORM_LIMITS[p]} characters" for p in platforms)
             result = await llm.generate(
                 system=system,
                 prompt=(
-                    f"Post type: {post_type}\nPlatforms and hard limits: {limits}\n"
+                    exemplars.social(platforms) + exemplars.recent_posts()
+                    + (f"<product_docs>\nApproved product documentation on this topic. Facts here are confirmed "
+                       f"and you may use them.\n\n{grounding}\n</product_docs>\n\n" if grounding else "")
+                    + f"Post type: {post_type}\nPlatforms and hard limits: {limits}\n"
+                    + (f"Opening: {HOOKS[hook]}\n" if hook in HOOKS else "")
                     + (f"Campaign: {campaign['name']} — {campaign['description']}\n" if campaign else "")
                     + f"Brief from the operator:\n{brief or '(none — pick a useful topic for our audience)'}\n\n"
                     "Write one variant per platform."
@@ -434,7 +471,9 @@ async def generate_post(brief: str, platforms: List[str], post_type: str, campai
         hashtags = list(dict.fromkeys([*cfg.brandedHashtags, *data.get("hashtags", [])]))
         post = {"id": store.new_id("post"), "platforms": platforms, "type": post_type, "variants": variants,
                 "hashtags": hashtags, "campaignId": campaign_id, "systemPrompt": system if dry_run else None,
-                "brief": brief, "origin": origin, "createdAt": store.now().isoformat(), **meta}
+                "brief": brief, "origin": origin, "createdAt": store.now().isoformat(),
+                "hook": hook if hook in HOOKS else None, "factsVersion": facts.version(),
+                "grounding": grounding or None, "groundingPaths": grounding_paths or None, **meta}
         from app.agents.social_ops import persist, track_post  # local: social_ops imports this module
         track_post(post, cfg)  # the human approves the exact text that goes out, UTM links included
 

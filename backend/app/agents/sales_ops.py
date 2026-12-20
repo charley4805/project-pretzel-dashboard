@@ -46,7 +46,7 @@ from email.message import EmailMessage
 from email.utils import formataddr
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.agents import gmail_tickets, store
+from app.agents import facts, gmail_tickets, store
 from app.agents.config import LeadgenConfig
 from app.agents.config import store as config_store
 from app.agents.jsonstate import JsonFile
@@ -341,12 +341,12 @@ def _lead_context(lead: Dict[str, Any]) -> str:
 
 
 def sales_system(c: LeadgenConfig) -> str:
-    from app.agents.prompts import COMPANY_CONTEXT, _custom
+    from app.agents.prompts import NUMBERS_RULE, _custom, company_context
 
     return f"""You are the outbound sales rep for Project Pretzel, and you carry a number. Every email
 you write exists to start a real conversation with someone who has the problem we solve.
 
-{COMPANY_CONTEXT}
+{company_context()}
 
 Ideal customer:
 {c.idealCustomerProfile}
@@ -355,11 +355,15 @@ What we offer them right now: {c.outreach.offer}
 
 How you write cold email (these rules are what get replies; break them and you get spam-foldered):
 - 50 to 110 words. Short paragraphs. Plain text. Write like a busy founder, not a marketer.
-- Open with something specific to THEM (their trade, company, location, a detail from the notes).
+- Open with something specific to THEM: a detail from <research> (quoted from their own website)
+  first, then their trade, company, location or notes. Use research quotes as they are written;
+  never embellish them or guess at things the page didn't say. With nothing specific, open with
+  the plain problem their trade has; never fake familiarity.
   Never "I hope this finds you well", never "I came across your profile".
 - One problem they plausibly have, in their words. One sentence on how Pretzel fixes it.
 - One low-friction ask: a yes/no question or "want me to send the 2-minute walkthrough?".
 - Never invent customers, numbers, case studies, discounts or deadlines. No fake urgency.
+{NUMBERS_RULE}
 - Subject: honest and short, never "Re:" or "Fwd:" on a first email.
 - Follow-ups (touch 2+): shorter (under 60 words), add one new angle or useful detail, never guilt-trip.
 - Existing Pretzel.io users on the free plan: speak to them as users, offer help getting more out
@@ -381,20 +385,27 @@ async def draft_email(lead: Dict[str, Any], *, instructions: Optional[str] = Non
     if any(m["leadId"] == lead["id"] and m.get("outcomeUnknown") for m in MESSAGES):
         raise AgentRuntimeError("An earlier email to this lead may have gone out (send interrupted); "
                                 "the agent is checking Gmail's Sent folder first", 409)
+    from app.agents import exemplars, research
+
     history = _history(lead)
     touch = len(history) + 1
     llm = get_llm()
     async with working(store.ROUTING["lead_outreach"]):
         if llm.available:
+            if touch == 1 and c.outreach.researchLeads and research.enabled():
+                await research.research_lead(lead)
+            found = research.context(lead)
             past = "\n\n".join(f"[Touch {m['touch']}, sent {m.get('sentAt', '')[:10]}]\nSubject: {m['subject']}\n{m['body']}"
                                for m in history)
-            prompt = (f"<lead>\n{_lead_context(lead)}\n</lead>\n\n"
+            prompt = (exemplars.email(touch, exclude_lead=lead["id"])
+                      + f"<lead>\n{_lead_context(lead)}\n</lead>\n\n"
+                      + (f"<research>\n{found}\n</research>\n\n" if found else "")
                       + (f"<already_sent>\n{past}\n</already_sent>\n\n" if past else "")
                       + (f"Operator guidance: {instructions}\n\n" if instructions else "")
                       + (f"Write touch {touch} (a follow-up in the same thread; no reply yet)." if history
                          else "Write the first email."))
             result = await llm.generate(system=sales_system(c), prompt=prompt, max_tokens=1500,
-                                        model=c.model, effort=c.effort, json_schema=EMAIL_SCHEMA)
+                                        model=c.model, effort=c.outreach.draftEffort, json_schema=EMAIL_SCHEMA)
             data = result.data or {}
             source, model = result.source, result.model
         else:
@@ -411,6 +422,8 @@ async def draft_email(lead: Dict[str, Any], *, instructions: Optional[str] = Non
     msg = {"id": _id("om"), "leadId": lead["id"], "to": norm_email(lead["email"]), "toName": lead.get("name"),
            "touch": touch, "subject": subject, "body": (data.get("body") or "").strip()[:5000],
            "status": "draft", "source": source, "model": model, "createdAt": store.now().isoformat(),
+           "researched": (lead.get("research") or {}).get("status") == "ok",
+           "factsVersion": facts.version(),
            "threadId": history[-1].get("threadId") if history else None,
            "originalSubject": subject, "originalBody": (data.get("body") or "").strip()[:5000]}
     from app.agents import review  # rules always; the Claude reviewer here only in shadow mode

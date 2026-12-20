@@ -99,6 +99,15 @@ function DraftCard({ post, onChanged }: { post: SocialPostRecord; onChanged: () 
         <span className="ml-auto text-[11px] text-slate-500">{post.id} · {fmt(post.createdAt)}</span>
       </div>
       {post.brief && <p className="text-[12px] text-slate-500 italic">Brief: {post.brief}</p>}
+      {(post.hook || (post.groundingPaths && post.groundingPaths.length > 0)) && (
+        <p className="text-[11px] text-slate-500">
+          {post.hook && <>Opening: <span className="text-slate-400">{post.hook}</span></>}
+          {post.hook && post.groundingPaths && post.groundingPaths.length > 0 && ' · '}
+          {post.groundingPaths && post.groundingPaths.length > 0 && (
+            <>Grounded in <span className="text-slate-400">{post.groundingPaths.join(', ')}</span></>
+          )}
+        </p>
+      )}
       {post.flaggedWords && post.flaggedWords.length > 0 && (
         <p className="text-[12px] text-amber-400 flex items-center gap-1.5">
           <ShieldAlert size={13} /> Prohibited words: {post.flaggedWords.join(', ')} — edit before approving.

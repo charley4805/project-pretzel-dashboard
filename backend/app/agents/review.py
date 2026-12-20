@@ -106,6 +106,12 @@ def _recent_posts(exclude_id: str) -> List[Dict[str, Any]]:
             and (_parse_ts(p.get("createdAt")) or store.now()) >= cutoff]
 
 
+def _campaign_text(post: Dict[str, Any]) -> str:
+    """The campaign's words only: its ids, dates and cadence would whitelist numbers like 1-31 and the year."""
+    c = next((c for c in store.CAMPAIGNS if c.get("id") == post.get("campaignId")), None)
+    return "\n".join(str(c.get(k) or "") for k in ("name", "description", "goal", "audience")) if c else ""
+
+
 def post_rules(post: Dict[str, Any], cfg) -> List[str]:
     from app.agents.runtime import find_prohibited, over_limit
 
@@ -122,12 +128,14 @@ def post_rules(post: Dict[str, Any], cfg) -> List[str]:
     text = "\n".join(variants.values())
     if PLACEHOLDER_RE.search(text):
         issues.append("Contains placeholder text")
-    from app.agents.prompts import COMPANY_CONTEXT
-    campaign = next((c for c in store.CAMPAIGNS if c.get("id") == post.get("campaignId")), None)
-    figures = unsupported_figures(text, [post.get("brief") or "", COMPANY_CONTEXT, cfg.customInstructions,
-                                         cfg.brandVoice, str(campaign or "")])
+    from app.agents import facts
+    figures = unsupported_figures(text, [post.get("brief") or "", *facts.sources(), cfg.customInstructions,
+                                         cfg.brandVoice, _campaign_text(post), post.get("grounding") or ""])
     if figures:
         issues.append("Figures not in the brief or company facts (possibly invented): " + ", ".join(figures))
+    banned = facts.banned_hits(text)
+    if banned:
+        issues.append("Banned claim (company facts): " + ", ".join(banned))
     for other in _recent_posts(post.get("id", "")):
         for p, v in variants.items():
             theirs = (other.get("variants") or {}).get(p)
@@ -141,7 +149,7 @@ def post_rules(post: Dict[str, Any], cfg) -> List[str]:
 
 
 def email_rules(msg: Dict[str, Any], lead: Dict[str, Any], cfg, history: List[Dict[str, Any]]) -> List[str]:
-    from app.agents.prompts import COMPANY_CONTEXT
+    from app.agents import facts
 
     issues: List[str] = []
     subject, body = (msg.get("subject") or "").strip(), (msg.get("body") or "").strip()
@@ -164,10 +172,16 @@ def email_rules(msg: Dict[str, Any], lead: Dict[str, Any], cfg, history: List[Di
         issues.append("Spam-trigger phrasing: " + ", ".join(spam))
     lead_text = " ".join(str(lead.get(k) or "") for k in ("name", "role", "company", "industry", "companySize",
                                                           "location", "website", "painPoint", "notes"))
-    figures = unsupported_figures(subject + " " + body,
-                                  [lead_text, cfg.outreach.offer, COMPANY_CONTEXT, cfg.customInstructions])
+    research = lead.get("research") or {}
+    # Only words verified on their website count as a source; the model's paraphrase doesn't.
+    research_text = " ".join(f.get("quote", "") for f in research.get("facts") or [])
+    figures = unsupported_figures(subject + " " + body, [lead_text, research_text, cfg.outreach.offer,
+                                                         *facts.sources(), cfg.customInstructions])
     if figures:
         issues.append("Figures not in the lead record or offer (possibly invented): " + ", ".join(figures))
+    banned = facts.banned_hits(subject + " " + body)
+    if banned:
+        issues.append("Banned claim (company facts): " + ", ".join(banned))
     if touch == 1:
         first = (lead.get("name") or "").split()[0] if lead.get("name") else ""
         specifics = [t for t in (first, lead.get("company"), lead.get("industry"), lead.get("location"))
@@ -242,7 +256,10 @@ def _error_text(exc: Exception) -> str:
 
 
 def _hash(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()[:16]
+    # The fact sheet is part of what was judged: a new banned claim or fact must trigger a fresh review.
+    from app.agents import facts
+
+    return hashlib.sha256(f"{text}\x00facts:{facts.version() or 0}".encode()).hexdigest()[:16]
 
 
 def _result(text: str, rule_issues: List[str], judged: Optional[Dict[str, Any]], error: Optional[str],
@@ -270,7 +287,7 @@ def _post_text(post: Dict[str, Any]) -> str:
 
 async def review_post(post: Dict[str, Any], cfg, *, critic_on: bool) -> Dict[str, Any]:
     """Review a post; the result is stored on post["review"]. Cached while the text is unchanged."""
-    from app.agents.prompts import COMPANY_CONTEXT, social_system
+    from app.agents.prompts import company_context, social_system
 
     text = _post_text(post)
     if _reusable(post.get("review"), text, critic_on):
@@ -278,9 +295,11 @@ async def review_post(post: Dict[str, Any], cfg, *, critic_on: bool) -> Dict[str
     rule_issues = post_rules(post, cfg)
     judged, error = None, None
     if critic_on and not rule_issues:  # a rules failure already holds it: don't pay for a second opinion
-        campaign = next((c for c in store.CAMPAIGNS if c.get("id") == post.get("campaignId")), None)
-        facts = "\n".join(x for x in (COMPANY_CONTEXT, f"Brief: {post.get('brief') or ''}",
-                                      f"Campaign: {campaign}" if campaign else "") if x)
+        campaign = _campaign_text(post)
+        facts = "\n".join(x for x in (company_context(), f"Brief: {post.get('brief') or ''}",
+                                      f"Campaign: {campaign}" if campaign else "",
+                                      f"Product documentation:\n{post['grounding']}" if post.get("grounding") else "")
+                          if x)
         try:
             judged = await critic("social media post", text, rules=social_system(cfg), facts=facts)
         except Exception as exc:  # noqa: BLE001 - any reviewer failure holds the post, never crashes the tick
@@ -294,7 +313,7 @@ async def review_post(post: Dict[str, Any], cfg, *, critic_on: bool) -> Dict[str
 async def review_email(msg: Dict[str, Any], lead: Dict[str, Any], cfg, history: List[Dict[str, Any]],
                        *, critic_on: bool) -> Dict[str, Any]:
     """Review a cold email; the result is stored on msg["review"]."""
-    from app.agents.prompts import COMPANY_CONTEXT
+    from app.agents.prompts import company_context
     from app.agents.sales_ops import _lead_context, sales_system
 
     text = f"Subject: {msg.get('subject') or ''}\n\n{msg.get('body') or ''}"
@@ -303,12 +322,17 @@ async def review_email(msg: Dict[str, Any], lead: Dict[str, Any], cfg, history: 
     rule_issues = email_rules(msg, lead, cfg, history)
     judged, error = None, None
     if critic_on and not rule_issues:
-        facts = "\n\n".join([COMPANY_CONTEXT, f"Offer: {cfg.outreach.offer}", f"<lead>\n{_lead_context(lead)}\n</lead>",
+        from app.agents import research
+
+        facts = "\n\n".join([company_context(), f"Offer: {cfg.outreach.offer}", f"<lead>\n{_lead_context(lead)}\n</lead>",
+                             f"<research>\n{research.context(lead)}\n</research>",
                              *[f"Already sent (touch {h.get('touch')}): {h.get('body')}" for h in history]])
         try:
             judged = await critic("cold email", text, rules=sales_system(cfg), facts=facts,
-                                  extra="6. Personal to this lead: it uses something real from the lead record, "
-                                        "and invents nothing about them.\n")
+                                  extra="6. Personal to this lead: it uses something real from the lead record "
+                                        "or <research>, and invents nothing about them. <research> is quoted from "
+                                        "the lead's own website: it describes the lead only and never supports a "
+                                        "claim about us, our product, pricing, offers or results.\n")
         except Exception as exc:  # noqa: BLE001 - any reviewer failure holds the email, never crashes the tick
             error = _error_text(exc)
     msg["review"] = _result(text, rule_issues, judged, error, critic_on and not rule_issues)

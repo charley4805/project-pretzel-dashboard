@@ -344,6 +344,10 @@ export interface OutreachConfig {
   signature: string;
   postalAddress: string;
   offer: string;
+  /** How hard Claude thinks over each email. Higher reads better and costs more. */
+  draftEffort?: 'low' | 'medium' | 'high';
+  /** Read the lead's public website before the first email (also needs LEAD_RESEARCH on the server). */
+  researchLeads?: boolean;
 }
 
 export interface LeadgenConfig extends BaseAgentConfig {
@@ -432,6 +436,11 @@ export interface SocialPostRecord {
   outcomeUnknown?: boolean;
   publisher?: string;
   error?: string | null;
+  /** The opening style the agent was asked to use (autopilot rotates these so variants can be compared later). */
+  hook?: string | null;
+  /** Knowledge base documents that grounded the post. */
+  groundingPaths?: string[];
+  factsVersion?: number | null;
 }
 
 export interface PublisherStatus {
@@ -780,7 +789,8 @@ export interface EngagementItem {
   url: string;
   likes: number;
   replies: number;
-  status: 'new' | 'drafted' | 'replied' | 'dismissed';
+  /** skipped: Claude judged it spam, so it left the queue without a reply. */
+  status: 'new' | 'drafted' | 'skipped' | 'replied' | 'dismissed';
   draft: string | null;
   intent?: string;
   worthReplying?: boolean;
@@ -800,6 +810,7 @@ export interface EngagementStatus {
   total: number;
   open: number;
   replied: number;
+  skipped?: number;
 }
 
 export const fetchEngagement = () => request<{ items: EngagementItem[]; status: EngagementStatus }>('/social/engagement');
@@ -836,6 +847,27 @@ export interface LeadRecord {
   lastReply?: string;
   unsubscribed?: boolean;
   sequence?: { touch: number; nextAt: string | null; threadId: string | null; stoppedReason?: string };
+  research?: LeadResearch;
+}
+
+export type LeadResearchStatus =
+  | 'ok' | 'existing_user' | 'free_mail' | 'no_domain' | 'blocked' | 'robots' | 'unreachable' | 'empty' | 'error';
+
+/** What the agent read on the lead's public website. Only facts quoted word-for-word from a page are kept. */
+export interface LeadResearch {
+  status: LeadResearchStatus;
+  at: string;
+  host?: string | null;
+  url?: string | null;
+  summary?: string;
+  facts?: { fact: string; quote: string; url: string }[];
+  services?: string[];
+  serviceArea?: string;
+  dropped?: number;
+  error?: string | null;
+  /** A later "Research again" failed; the verified result above was kept. */
+  refreshError?: string;
+  refreshedAt?: string;
 }
 
 export type OutreachStatus = 'draft' | 'approved' | 'sending' | 'sent' | 'failed' | 'cancelled';
@@ -858,6 +890,9 @@ export interface OutreachMessage {
   outcomeUnknown?: boolean;
   review?: QualityReview;
   humanDecision?: HumanDecision;
+  /** The first email was written with website research in hand. */
+  researched?: boolean;
+  factsVersion?: number | null;
 }
 
 export interface QualityReview {
@@ -946,6 +981,31 @@ export const approveSalesEmail = (id: string, body: { subject?: string; body?: s
 export const rejectSalesEmail = (id: string) => post<OutreachMessage>(`/sales/messages/${encodeURIComponent(id)}/reject`, {});
 export const fetchSalesHealth = () => request<MailboxHealth>('/sales/health');
 export const resetSalesBreaker = () => post<MailboxHealth>('/sales/breaker/reset', {});
+export const researchLead = (leadId: string) =>
+  post<LeadResearch>(`/sales/leads/${encodeURIComponent(leadId)}/research`, {});
+
+// ── Company facts (what every agent may say about us) ───────
+
+export interface CompanyFactSheet {
+  overview: string;
+  facts: string[];
+  pricing: string;
+  proofPoints: string[];
+  bannedClaims: string[];
+}
+
+export interface CompanyFacts extends CompanyFactSheet {
+  version: number;
+  updatedAt: string | null;
+  updatedBy: string | null;
+  defaultOverview: string;
+  isSet: boolean;
+  persistent: boolean;
+}
+
+export const fetchCompanyFacts = () => request<CompanyFacts>('/facts');
+export const saveCompanyFacts = (patch: Partial<CompanyFactSheet>) =>
+  request<CompanyFacts>('/facts', { method: 'PUT', body: JSON.stringify(patch) });
 export const suppressEmail = (email: string) => post<{ suppressed: string }>('/sales/suppress', { email });
 
 // ── Autonomy: readiness per channel, kill switch, alerts ───────────────────

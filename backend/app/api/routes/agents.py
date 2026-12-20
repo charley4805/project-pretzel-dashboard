@@ -393,6 +393,21 @@ async def draft_sales_email(lead_id: str, payload: DraftEmailRequest):
         _raise(exc)
 
 
+@router.post("/sales/leads/{lead_id}/research")
+async def research_sales_lead(lead_id: str):
+    """Read the lead's company website again now (otherwise cached for LEAD_RESEARCH_TTL_DAYS)."""
+    from app.agents import research
+
+    lead = store.LEADS.get(lead_id)
+    if lead is None:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    if not research.enabled():
+        raise HTTPException(status_code=409, detail="Lead research is off: set LEAD_RESEARCH=true on the backend")
+    result = await research.research_lead(lead, force=True)
+    sales_ops.persist()
+    return result
+
+
 class ApproveEmailRequest(BaseModel):
     subject: Optional[str] = Field(None, max_length=200)
     body: Optional[str] = Field(None, max_length=5000)
@@ -433,6 +448,35 @@ class SuppressRequest(BaseModel):
 async def suppress_email(payload: SuppressRequest):
     sales_ops.suppress(payload.email, payload.reason)
     return {"suppressed": sales_ops.norm_email(payload.email)}
+
+
+# ════════════════════════════════════════════════════════════
+# COMPANY FACTS (grounding for every writing agent)
+# ════════════════════════════════════════════════════════════
+
+class FactsUpdate(BaseModel):
+    overview: Optional[str] = Field(None, max_length=2000)
+    facts: Optional[List[str]] = None
+    pricing: Optional[str] = Field(None, max_length=1500)
+    proofPoints: Optional[List[str]] = None
+    bannedClaims: Optional[List[str]] = None
+
+
+@router.get("/facts")
+async def get_company_facts():
+    from app.agents import facts
+
+    return facts.payload()
+
+
+@router.put("/facts")
+async def put_company_facts(payload: FactsUpdate, session: dict = Depends(require_admin)):
+    from app.agents import facts
+
+    try:
+        return facts.update(payload.model_dump(exclude_none=True), session.get("sub") or "Operator")
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)[:500])
 
 
 @router.get("/sales/health")

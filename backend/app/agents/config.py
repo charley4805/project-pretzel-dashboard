@@ -51,7 +51,7 @@ DEFAULT_ICP = (
 )
 DEFAULT_BRAND_VOICE = (
     "Practical, confident, a little dry-witted; written for builders and operators, not marketers. "
-    "Lead with something useful (a tip, a number the reader can verify, a sharp observation)."
+    "Lead with something useful (a tip, a concrete situation from the job, a sharp observation)."
 )
 DEFAULT_AUTOPILOT_TOPICS = [
     "One practical tip for keeping subcontractors on schedule without another meeting",
@@ -210,6 +210,10 @@ class OutreachConfig(BaseModel):
     postalAddress: str = Field("", max_length=300)
     offer: str = Field("A free Lite Renovation workspace, or a 14-day trial of Pro for contractors.",
                        max_length=1000)
+    # Cold email is low volume and every send spends domain reputation: draft it with more
+    # thought than lead scoring (which uses the Lead Gen agent's own effort setting).
+    draftEffort: Literal["low", "medium", "high"] = "high"
+    researchLeads: bool = True            # read the lead's company website before the first email
 
     @field_validator("sendHoursUtc")
     @classmethod

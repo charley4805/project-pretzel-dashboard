@@ -78,6 +78,12 @@ function MentionCard({ item, canReply, onChanged }: { item: EngagementItem; canR
         )}
       </div>
 
+      {item.status === 'skipped' && (
+        <p className="mt-3 text-[12px] text-slate-400">
+          Claude judged this spam, so it left the open queue. Add instructions and draft a reply if it was wrong.
+        </p>
+      )}
+
       {item.status === 'replied' && item.reply && (
         <div className="mt-3 rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3 text-[12px] text-emerald-200">
           <span className="flex items-center gap-1 font-semibold"><CheckCircle2 size={12} /> Replied by {item.reply.by}</span>
@@ -151,7 +157,7 @@ export function EngagementPanel() {
         <div className="flex items-center gap-2 text-[13px] text-slate-300">
           <AtSign size={15} className="text-sky-400" />
           {status?.configured
-            ? <>Watching mentions of <span className="font-semibold text-slate-100">@{status.username}</span> · {status.open} open · {status.replied} replied</>
+            ? <>Watching mentions of <span className="font-semibold text-slate-100">@{status.username}</span> · {status.open} open · {status.replied} replied{status.skipped ? ` · ${status.skipped} skipped as spam` : ''}</>
             : <span className="text-amber-300">X isn&apos;t connected: set TWITTER_BEARER_TOKEN and TWITTER_USERNAME on the backend.</span>}
           {status?.lastSyncAt && <span className="text-[11px] text-slate-500">· synced {ago(status.lastSyncAt)} ago</span>}
         </div>

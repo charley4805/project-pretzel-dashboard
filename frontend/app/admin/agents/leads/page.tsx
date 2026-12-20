@@ -16,7 +16,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle, Ban, CheckCircle2, Clock, FileUp, HeartPulse, Loader2, Mail, Play, RefreshCw, Search, Send,
-  Settings2, ShieldAlert, Sparkles, Target, Trash2, Upload, Users, X,
+  Globe, Settings2, ShieldAlert, Sparkles, Target, Trash2, Upload, Users, X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { usePolling } from '@/lib/use-polling';
@@ -25,8 +25,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { RuntimeBadge, SourceTag } from '@/components/agents/runtime-badge';
 import {
   approveSalesEmail, deleteLead, draftSalesEmail, fetchLeads, fetchSalesMessages, fetchSalesStatus, importLeads,
-  importPretzelUsers, rejectSalesEmail, resetSalesBreaker, runSales, scoreLead, suppressEmail, updateLeadStage,
-  type ImportResult, type MailboxHealth, type LeadRecord, type LeadStage, type OutreachMessage, type SalesStatus,
+  importPretzelUsers, rejectSalesEmail, researchLead, resetSalesBreaker, runSales, scoreLead, suppressEmail, updateLeadStage,
+  type ImportResult, type LeadResearch, type MailboxHealth, type LeadRecord, type LeadStage, type OutreachMessage, type SalesStatus,
 } from '@/lib/api';
 
 type TabKey = 'outreach' | 'pipeline' | 'import';
@@ -55,6 +55,73 @@ function scoreTone(s: number | null) {
 }
 
 // ── Outreach queue ──────────────────────────────────────────
+
+const RESEARCH_NOTE: Partial<Record<LeadResearch['status'], string>> = {
+  existing_user: 'Existing Pretzel user: no website research needed.',
+  free_mail: 'Personal email address, no company website to read.',
+  no_domain: 'No company website on file.',
+  blocked: 'Website resolves to a private address, so it was not fetched.',
+  robots: "The site's robots.txt asks bots not to read it.",
+  unreachable: 'Website could not be reached.',
+  empty: 'Website had no readable text.',
+  error: 'Research failed.',
+};
+
+/** What the agent learned from the lead's website, so the operator can check the opening line against it. */
+function ResearchNote({ lead, onChanged }: { lead: LeadRecord; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const r = lead.research;
+
+  const refresh = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await researchLead(lead.id);
+      onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-2 rounded-lg border border-[#2F2A25] bg-slate-950/40 px-3 py-2 text-[12px] text-slate-300" data-testid="lead-research">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 font-semibold text-slate-200">
+          <Globe size={13} /> Website research
+          {r?.url && <a href={r.url} target="_blank" rel="noreferrer" className="font-normal text-slate-500 underline">{r.host}</a>}
+        </span>
+        <button type="button" onClick={refresh} disabled={busy} className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-200 disabled:opacity-50">
+          {busy ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />} {r ? 'Research again' : 'Research now'}
+        </button>
+      </div>
+      {!r && <p className="mt-1 text-slate-500">Not researched. The first email was written from the lead record alone.</p>}
+      {r && r.status !== 'ok' && <p className="mt-1 text-slate-500">{RESEARCH_NOTE[r.status] ?? r.status}{r.error ? ` (${r.error})` : ''}</p>}
+      {r?.status === 'ok' && (
+        <>
+          {r.summary && <p className="mt-1 text-slate-500" title="Claude's one-line summary. Not given to the email writer.">{r.summary}</p>}
+          {r.facts && r.facts.length > 0 ? (
+            <>
+              <p className="mt-1 text-[11px] text-slate-500">Quoted word for word from their site (the only research the writer sees):</p>
+              <ul className="mt-0.5 list-disc space-y-0.5 pl-5">
+                {r.facts.map((f) => (
+                  <li key={f.quote}>
+                    &ldquo;{f.quote}&rdquo; <a href={f.url} target="_blank" rel="noreferrer" className="text-slate-500 underline">source</a>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : <p className="mt-1 text-slate-500">No facts could be quoted word-for-word from the site.</p>}
+          {r.refreshError && <p className="mt-1 text-[11px] text-amber-300/80">Last refresh failed ({r.refreshError}); showing the earlier result.</p>}
+          {!!r.dropped && <p className="mt-1 text-[11px] text-slate-500">{r.dropped} claimed fact(s) dropped: not found on the page.</p>}
+        </>
+      )}
+      {error && <p className="mt-1 text-red-400">{error}</p>}
+    </div>
+  );
+}
 
 function DraftCard({ m, lead, blocked, onChanged }: { m: OutreachMessage; lead?: LeadRecord; blocked: boolean; onChanged: () => void }) {
   const [subject, setSubject] = useState(m.subject);
@@ -104,6 +171,7 @@ function DraftCard({ m, lead, blocked, onChanged }: { m: OutreachMessage; lead?:
           <p className="mt-1 text-amber-200/70">In auto mode this would wait for you. Fix it or send it as is: your call.</p>
         </div>
       )}
+      {lead && m.touch === 1 && <ResearchNote lead={lead} onChanged={onChanged} />}
       <input className={cn(field, 'mt-3 font-medium')} value={subject} onChange={(e) => setSubject(e.target.value)} />
       <Textarea className="mt-2 text-[13px]" rows={7} value={body} onChange={(e) => setBody(e.target.value)} />
       <p className="mt-1 text-[11px] text-slate-500">The unsubscribe link and postal address footer are added when it sends.</p>

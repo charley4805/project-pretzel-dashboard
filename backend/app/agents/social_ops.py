@@ -415,9 +415,17 @@ async def sync_states() -> int:
 # AUTOPILOT
 # ════════════════════════════════════════════════════════════
 
-AUTOPILOT_STATE: Dict[str, Any] = {"topicIndex": 0, "topicPosts": {}, "lastRunAt": None, "lastResult": None,
-                                   "loop": False}
+AUTOPILOT_STATE: Dict[str, Any] = {"topicIndex": 0, "topicPosts": {}, "hookIndex": 0, "lastRunAt": None,
+                                   "lastResult": None, "loop": False}
 _POST_TYPES = ["educational", "educational", "engagement", "promotional"]  # ~25% promotional
+
+
+def next_hook() -> str:
+    """The next opening style in rotation (runtime.HOOKS); recorded on the post for later comparison."""
+    names = list(runtime.HOOKS)
+    i = int(AUTOPILOT_STATE.get("hookIndex") or 0)
+    AUTOPILOT_STATE["hookIndex"] = i + 1
+    return names[i % len(names)]
 
 
 def _recent_autopilot_posts(days: int = 7) -> List[Dict[str, Any]]:
@@ -498,7 +506,8 @@ async def autopilot_tick(force: bool = False) -> Dict[str, Any]:
     post_type = _POST_TYPES[(idx + times_posted) % len(_POST_TYPES)]
     counts[topic] = times_posted + 1
     AUTOPILOT_STATE["topicPosts"] = {t: n for t, n in counts.items() if t in ap.topics}  # drop retired topics
-    post = await runtime.generate_post(topic, list(ap.platforms), post_type, None, origin="autopilot")
+    hook = next_hook()
+    post = await runtime.generate_post(topic, list(ap.platforms), post_type, None, origin="autopilot", hook=hook)
 
     if cfg.publishMode == "auto" and post["status"] == "draft" and post.get("source") == "claude":
         return done({**await _auto_publish(post, cfg), "topic": topic})
