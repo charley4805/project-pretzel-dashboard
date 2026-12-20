@@ -41,6 +41,7 @@ class FakeLLM:
 @pytest.fixture(autouse=True)
 def clean(monkeypatch):
     monkeypatch.setenv("AGENT_LEARNING", "true")
+    monkeypatch.setattr(learning, "SOCIAL_OBJECTIVE", "visits")  # most tests here exercise the visits path
     learning.reset()
     store.POSTS.clear()
     sales_ops.reset()
@@ -144,14 +145,33 @@ def test_what_counts_toward_visits():
 
 def test_a_late_first_x_reading_is_shown_but_not_learned_from():
     p = _post("question", None, x=40, links=False)
-    p["outcome"]["x"]["late"] = True          # first read on day 20: a lifetime total
+    p["externalIds"] = {"twitter": "111"}
     learning.update("social_hook", objective="engagement")
+    assert learning.observations("social_hook", HOOKS)["question"]["n"] == 1
+    p["outcome"]["x"]["late"] = True          # first read on day 20: a lifetime total
     assert learning.observations("social_hook", HOOKS)["question"]["n"] == 0
+
+
+def test_posts_are_scored_on_x_engagement_by_default(monkeypatch):
+    monkeypatch.setattr(learning, "SOCIAL_OBJECTIVE", "engagement")
+    learning.reset()
+    on_x = _post("question", None, x=9, links=False)
+    on_x["externalIds"] = {"twitter": "111"}
+    _post("question", 30)                                 # LinkedIn only, week over: can't have X engagement
+    waiting = _post("question", None, days_ago=2)         # still in its week
+    waiting["externalIds"] = {"twitter": "222"}
+    s = learning.observations("social_hook", HOOKS)["question"]
+    assert (s["n"], s["total"], s["pending"], s["tries"]) == (1, 9.0, 1, 3)
+    rep = {e["name"]: e for e in learning.report()["experiments"]}
+    assert rep["social_hook"]["objective"] == rep["social_topic"]["objective"] == "engagement"
+    assert rep["email_angle"]["objective"] == "positive_reply"
 
 
 def test_engagement_objective_learns_from_x():
     _post("question", None, x=12)
     learning.update("social_hook", objective="engagement")
+    p = store.POSTS[-1]
+    p["externalIds"] = {"twitter": "111"}
     assert learning.observations("social_hook", HOOKS)["question"]["total"] == 12.0
     with pytest.raises(ValueError):
         learning.update("social_hook", objective="followers")
@@ -434,6 +454,16 @@ def test_suggests_switching_objective_when_posts_carry_no_links(goal):
     pace = orc.compute_pace(orc.STATE["goal"], 10, at=MID_DEC)
     actions = orc.plan_actions(orc.STATE["goal"], pace, None, MID_DEC)
     assert any("switch this experiment's objective to X engagement" in a["description"] for a in actions)
+
+
+def test_a_tracking_gap_is_raised_only_while_something_learns_from_visits(goal):
+    learning.STATE["trackingGap"] = "the site doesn't record UTM data"
+    pace = orc.compute_pace(orc.STATE["goal"], 10, at=MID_DEC)
+    gap = lambda: [a for a in orc.plan_actions(orc.STATE["goal"], pace, None, MID_DEC) if "can't see visits" in a["description"]]
+    assert gap()
+    learning.update("social_hook", objective="engagement")
+    learning.update("social_topic", objective="engagement")
+    assert not gap()
 
 
 def test_a_learning_failure_never_blocks_the_plan(goal, monkeypatch):

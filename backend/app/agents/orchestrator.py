@@ -779,7 +779,8 @@ def _learning_actions(at: dt.datetime) -> List[Dict[str, Any]]:
 
     out: List[Dict[str, Any]] = []
     rep = {e["name"]: e for e in learning.report(at)["experiments"]}
-    if learning.STATE.get("trackingGap"):
+    uses_visits = any(e["objective"] == "visits" for e in rep.values())
+    if learning.STATE.get("trackingGap") and uses_visits:  # only matters while something learns from visits
         out.append(_action("operator_task", "The learning loop can't see visits from posts: "
                            f"{learning.STATE['trackingGap']}. Until that's fixed, it learns nothing from links."))
     has_x = any(((p.get("outcome") or {}).get("x") or {}).get("final") for p in store.POSTS)

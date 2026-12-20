@@ -68,6 +68,10 @@ LEAN_CONFIDENCE = 0.80
 MIN_N = {"count": 6, "rate": 40}   # results the leader needs before it's called a winner
 PRIOR_WEIGHT = {"count": 2.0, "rate": 20.0}  # how many results' worth the pooled prior is worth
 SIGNUP_EVENTS = ("signup", "sign_up", "user_signed_up")
+# What posts are scored on until a person picks otherwise. X engagement by default: no site records
+# UTM-tagged visits yet (analytics_events is empty in production), so a visits objective learns nothing.
+_SOCIAL_DEFAULT = os.getenv("LEARNING_SOCIAL_OBJECTIVE", "engagement").strip().lower()
+SOCIAL_OBJECTIVE = _SOCIAL_DEFAULT if _SOCIAL_DEFAULT in ("visits", "engagement") else "engagement"
 
 # Framing of a lead's first email. Each works with or without research, so every lead can get any
 # of them (an opening that needs research would only reach researched leads and bias the result).
@@ -91,7 +95,7 @@ OBJECTIVES = {
 
 def _default_settings(name: str) -> Dict[str, Any]:
     return {"paused": False, "pinned": None, "suspended": {},
-            "objective": "visits" if EXPERIMENTS[name]["social"] else "positive_reply"}
+            "objective": SOCIAL_OBJECTIVE if EXPERIMENTS[name]["social"] else "positive_reply"}
 
 
 STATE: Dict[str, Any] = {
@@ -255,6 +259,9 @@ def observations(name: str, arms: List[str], at: Optional[dt.datetime] = None) -
             stats[arm]["tries"] += 1
             if p.get("status") in DEAD:
                 continue
+            if objective == "engagement" and not tweet_id(p) and p.get("status") == "published" \
+                    and (w := window(p)) and at >= w[1]:
+                continue  # never went out on X: it can't have X engagement, so neither a result nor pending
             reward = _post_reward(p, objective, at) if p.get("status") == "published" else None
             if reward is None:
                 stats[arm]["pending"] += 1
