@@ -470,6 +470,7 @@ async def fetch_x_metrics(ids: List[str]) -> Tuple[Optional[Dict[str, Dict[str, 
     return {str(t["id"]): t.get("public_metrics") or {} for t in data.get("data") or [] if t.get("id")}, ""
 
 
+HOUR = dt.timedelta(hours=1)
 X_LATE_DAYS = 2  # an X reading first taken this long after day 7 is a lifetime total: shown, not learned from
 
 
@@ -514,7 +515,9 @@ async def refresh_post_outcomes(at: Optional[dt.datetime] = None) -> Dict[str, A
             latest = max((r["hour"] for r in rows if r["hour"] and r["visits"]), default=None)
             for p in tracked:
                 start, end = window(p)
-                hits = [r for r in by_post.get(p["id"], []) if r["hour"] and start <= r["hour"] < end]
+                # Buckets that overlap the window: the hour the post went up counts (its first clicks
+                # land there), so the window runs up to an hour long at each edge, never short.
+                hits = [r for r in by_post.get(p["id"], []) if r["hour"] and start - HOUR < r["hour"] < end]
                 visits = sum(r["visits"] for r in hits)
                 # A total is final only once the window is over AND tracking demonstrably still worked
                 # after it closed: this post's own visits, or any social visit recorded since. Otherwise

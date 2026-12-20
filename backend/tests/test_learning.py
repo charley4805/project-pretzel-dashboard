@@ -219,11 +219,13 @@ def _hour(t):
 def test_visits_are_counted_inside_the_window_only(monkeypatch):
     p = _post("mistake", days_ago=10)
     p.pop("outcome", None)
-    start = dt.datetime.fromisoformat(p["publishedAt"])
+    start = (NOW - dt.timedelta(days=10)).replace(minute=52, second=0, microsecond=0)
+    p["publishedAt"] = start.isoformat()
     h = dt.timedelta(hours=1)
 
     async def rows(since):
         return [{"postId": p["id"], "hour": _hour(start - h), "visits": 40, "signups": 0},     # before it went up
+                {"postId": p["id"], "hour": _hour(start), "visits": 7, "signups": 0},          # its first minutes
                 {"postId": p["id"], "hour": _hour(start + h), "visits": 3, "signups": 1},
                 {"postId": p["id"], "hour": _hour(start + dt.timedelta(days=7) - h), "visits": 2, "signups": 0},
                 {"postId": p["id"], "hour": _hour(start + dt.timedelta(days=7, hours=1)), "visits": 50, "signups": 5}], ""
@@ -231,7 +233,7 @@ def test_visits_are_counted_inside_the_window_only(monkeypatch):
     monkeypatch.setattr(learning, "fetch_post_visits", rows)
     res = run(learning.refresh_post_outcomes())
     assert res["visitsUpdated"] == 1
-    assert p["outcome"]["visits"] == 5 and p["outcome"]["signups"] == 1 and p["outcome"]["final"] is True
+    assert p["outcome"]["visits"] == 12 and p["outcome"]["signups"] == 1 and p["outcome"]["final"] is True
 
 
 def test_a_zero_is_final_only_if_tracking_still_worked_after_the_week(monkeypatch):
