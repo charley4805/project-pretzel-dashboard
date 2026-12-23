@@ -1,6 +1,13 @@
-# Approving social posts from Slack
+# The agents in Slack
 
-Every open draft appears in a Slack channel with **Approve**, **Edit** and **Reject** buttons.
+On first run the backend creates four private channels and invites you:
+
+| Channel | What arrives |
+|---|---|
+| `#pretzel-social` | every draft with **Approve**, **Edit**, **Reject**; publish failures; unanswered X mentions |
+| `#pretzel-sales` | cold email paused or blocked; drafts waiting |
+| `#pretzel-support` | tickets waiting over a day for a reply |
+| `#pretzel-daily` | the orchestrator's end-of-day check-in, goal and system problems |
 
 ```
 draft ──▶ card in Slack ──▶ Approve ─▶ next free posting slot ─▶ publisher
@@ -21,7 +28,7 @@ draft ──▶ card in Slack ──▶ Approve ─▶ next free posting slot �
        display_name: Pretzel Approvals
    oauth_config:
      scopes:
-       bot: [chat:write]
+       bot: [chat:write, groups:write, groups:read]
    settings:
      interactivity:
        is_enabled: true
@@ -29,18 +36,23 @@ draft ──▶ card in Slack ──▶ Approve ─▶ next free posting slot �
    ```
 
 2. **Install** it to the workspace (*Install App*).
-3. **Invite the bot** to a private channel: `/invite @Pretzel Approvals`.
-4. **Set four variables** on the Railway backend service:
+3. **Set three variables** on the Railway backend service:
 
    | Variable | Where to find it |
    |---|---|
    | `SLACK_BOT_TOKEN` | *OAuth & Permissions* → Bot User OAuth Token (`xoxb-…`) |
    | `SLACK_SIGNING_SECRET` | *Basic Information* → App Credentials |
-   | `SLACK_APPROVAL_CHANNEL` | channel name → *View channel details* → Channel ID at the bottom (`C…`) |
    | `SLACK_APPROVER_IDS` | your Slack profile → ⋮ → *Copy member ID* (`U…`), comma-separated for several |
 
-After the redeploy, open drafts appear within a minute, five every 30 seconds if there is a backlog.
-`ALERT_WEBHOOK_URL` alerts keep working as before.
+After the redeploy the channels appear within a minute, and open drafts follow (five every 30 seconds
+if there is a backlog). Alerts move from `ALERT_WEBHOOK_URL` to the new channels; the webhook stays
+as the fallback if the bot can't post.
+
+To use a channel you already have, set `SLACK_CHANNEL_SOCIAL`, `_SALES`, `_SUPPORT` or `_DAILY` to
+its ID and `/invite` the bot to it.
+
+The check-in is sent once a day after `CHECKIN_HOUR` in the orchestrator's check-in time zone.
+It is one-way: replies in Slack are not read.
 
 ## Behaviour worth knowing
 
@@ -56,6 +68,6 @@ After the redeploy, open drafts appear within a minute, five every 30 seconds if
 
 | Symptom | Cause |
 |---|---|
-| No cards | A variable is missing (the startup log names it), or the bot isn't in the channel (`not_in_channel` in the log) |
+| No channels or cards | A variable is missing (the startup log names it), a scope is missing (`missing_scope` in the log: add it, reinstall the app), or a channel with that name already exists without the bot |
 | Button shows a warning triangle | Request URL wrong, or `SLACK_SIGNING_SECRET` doesn't match (403 in the log) |
 | "You're not on the approver list" | Your member ID isn't in `SLACK_APPROVER_IDS` |

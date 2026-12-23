@@ -27,8 +27,9 @@ def run(coro):
 @pytest.fixture(autouse=True)
 def fake_slack(monkeypatch):
     calls, notes, queued = [], [], []
-    for name, value in zip(slack.ENV, ("xoxb-test", SECRET, "C123", "U_OK")):
+    for name, value in zip(slack.ENV, ("xoxb-test", SECRET, "U_OK")):
         monkeypatch.setenv(name, value)
+    monkeypatch.setenv("SLACK_APPROVAL_CHANNEL", "C123")
     for name in ("SOCIAL_PUBLISHER", "POSTIZ_API_KEY"):
         monkeypatch.delenv(name, raising=False)
 

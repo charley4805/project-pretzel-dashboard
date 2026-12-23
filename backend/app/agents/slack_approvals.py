@@ -4,12 +4,13 @@ Approve, edit and reject social drafts from Slack.
     draft in store.POSTS ──sync()──▶ card in #channel (chat.postMessage)
     button click ──▶ POST /api/hooks/slack/interactions ──▶ social_ops ──▶ sync() redraws the card
 
-All four must be set, otherwise this module does nothing:
+All three must be set, otherwise this module does nothing:
 
-    SLACK_BOT_TOKEN         xoxb-… (scope chat:write; invite the bot to the channel)
+    SLACK_BOT_TOKEN         xoxb-… (see slack_channels for the scopes)
     SLACK_SIGNING_SECRET    proves a click really came from Slack
-    SLACK_APPROVAL_CHANNEL  channel ID (C…) the cards are posted in
     SLACK_APPROVER_IDS      comma-separated member IDs (U…) allowed to press the buttons
+
+Cards go to the social channel from slack_channels, which creates it on first run.
 
 Cards follow the post, not the other way round: a loop compares each open draft with what Slack
 last showed, so a draft made by any path gets a card, and approving in the dashboard removes the
@@ -30,14 +31,14 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
-from app.agents import runtime, social_ops, store
+from app.agents import runtime, slack_channels, social_ops, store
 from app.agents.llm import AgentRuntimeError
 from app.agents.publisher import get_publisher
 
 logger = logging.getLogger(__name__)
 
 API = "https://slack.com/api"
-ENV = ("SLACK_BOT_TOKEN", "SLACK_SIGNING_SECRET", "SLACK_APPROVAL_CHANNEL", "SLACK_APPROVER_IDS")
+ENV = ("SLACK_BOT_TOKEN", "SLACK_SIGNING_SECRET", "SLACK_APPROVER_IDS")
 MAX_NEW_CARDS = 5        # per sync, so a backlog doesn't flood the channel or hit Slack's rate limit
 TEXT_CHUNK = 3000        # Slack's limit for a section and for a modal text input
 SIGNATURE_MAX_AGE = 300  # seconds
@@ -52,6 +53,7 @@ def _lock(name: str) -> asyncio.Lock:
 
 def reset() -> None:
     _locks.clear()
+    slack_channels.reset()
 
 
 def _env(name: str) -> str:
@@ -76,11 +78,11 @@ def verify_signature(body: bytes, timestamp: str, signature: str) -> bool:
 
 # ── Slack I/O (tests replace these two) ──────────────────────
 
-async def _api(method: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+async def _api(method: str, payload: Dict[str, Any], form: bool = False) -> Dict[str, Any]:
+    """`form` for Slack's read methods, which ignore a JSON body."""
     async with httpx.AsyncClient(timeout=10.0) as client:
-        r = await client.post(f"{API}/{method}", json=payload,
-                              headers={"Authorization": f"Bearer {_env('SLACK_BOT_TOKEN')}",
-                                       "Content-Type": "application/json; charset=utf-8"})
+        r = await client.post(f"{API}/{method}", headers={"Authorization": f"Bearer {_env('SLACK_BOT_TOKEN')}"},
+                              **({"data": payload} if form else {"json": payload}))
         r.raise_for_status()
         return r.json()  # Slack reports failures as 200 {"ok": false, "error": …}
 
@@ -234,7 +236,7 @@ def edit_view(post: Dict[str, Any]) -> Dict[str, Any]:
 
 async def sync() -> int:
     """Post cards for new drafts and redraw cards whose post changed. Returns # of Slack writes."""
-    if not configured():
+    if not configured() or not slack_channels.channel_id("social"):
         return 0
     async with _lock("sync"):
         written = new = 0
@@ -250,7 +252,7 @@ async def sync() -> int:
                 if shown:
                     result = await _api("chat.update", {**message, "channel": shown["channel"], "ts": shown["ts"]})
                 else:
-                    result = await _api("chat.postMessage", {**message, "channel": _env("SLACK_APPROVAL_CHANNEL")})
+                    result = await _api("chat.postMessage", {**message, "channel": slack_channels.channel_id("social")})
                 if result.get("ok"):
                     post["slack"] = {"channel": result["channel"], "ts": result["ts"], "fp": fp}
                     written += 1
@@ -345,6 +347,7 @@ _task: Optional[asyncio.Task] = None
 async def _loop(interval: float) -> None:
     while True:
         try:
+            await slack_channels.ensure()
             await sync()
         except Exception:  # noqa: BLE001 - a Slack outage must not end the loop
             logger.exception("Slack approval sync failed")
