@@ -367,6 +367,52 @@ def test_end_of_day_check_in_is_sent_as_a_digest(monkeypatch):
     assert sent and sent[0]["title"].startswith("Daily check-in")
 
 
+def _capture_channels(monkeypatch):
+    from app.agents import gmail_tickets
+
+    hooks, mails = [], []
+
+    async def webhook(payload):
+        hooks.append(payload)
+
+    async def mail(subject, body, to=None):
+        mails.append({"subject": subject, "to": to or "ALERT_EMAIL"})
+
+    monkeypatch.setenv("ALERT_WEBHOOK_URL", "https://hooks.test/x")
+    monkeypatch.delenv("ALERT_EMAIL", raising=False)
+    monkeypatch.setattr(notify, "_post_webhook", webhook)
+    monkeypatch.setattr(notify, "_send_email", mail)
+    monkeypatch.setattr(gmail_tickets, "configured", lambda: True)
+    return hooks, mails
+
+
+def test_daily_summary_goes_by_email_alone_and_alerts_stay_on_the_webhook(monkeypatch):
+    hooks, mails = _capture_channels(monkeypatch)
+    monkeypatch.setenv("DIGEST_EMAIL", "boss@example.test")
+    entry = run(notify.digest({"date": "2026-12-23", "summary": {"headline": "Quiet day"}}))
+    assert entry["delivered"] == ["email"] and not hooks
+    assert mails == [{"subject": "[Pretzel agents] Daily check-in 2026-12-23", "to": "boss@example.test"}]
+    alert = run(notify.alert("breaker", "Sending paused", "Bounce rate"))
+    assert alert["delivered"] == ["webhook"] and len(hooks) == 1 and len(mails) == 1
+
+
+def test_daily_summary_falls_back_to_the_alert_channels_when_gmail_is_down(monkeypatch):
+    from app.agents import gmail_tickets
+
+    hooks, mails = _capture_channels(monkeypatch)
+    monkeypatch.setattr(gmail_tickets, "configured", lambda: False)
+    monkeypatch.setenv("DIGEST_EMAIL", "boss@example.test")
+    entry = run(notify.digest({"date": "2026-12-24", "summary": {"headline": "Quiet day"}}))
+    assert entry["delivered"] == ["webhook"] and hooks and not mails
+
+
+def test_without_a_digest_address_the_summary_goes_wherever_alerts_go(monkeypatch):
+    hooks, mails = _capture_channels(monkeypatch)
+    monkeypatch.delenv("DIGEST_EMAIL", raising=False)
+    entry = run(notify.digest({"date": "2026-12-25", "summary": {"headline": "Quiet day"}}))
+    assert entry["delivered"] == ["webhook"] and hooks and not mails
+
+
 # ── Review findings (Phase 2 guest review) ──────────────────
 
 def test_kill_switch_pressed_mid_generation_wins_over_the_running_autopilot_tick(monkeypatch):

@@ -561,7 +561,8 @@ async def press_kill_switch(session: dict = Depends(require_admin)):
 async def get_alerts():
     from app.agents import notify
 
-    return {"channels": notify.channels(), "recent": notify.STATE["recent"][:50],
+    return {"channels": notify.channels(), "digestChannels": notify.digest_channels(),
+            "recent": notify.STATE["recent"][:50],
             "open": notify.conditions()}
 
 
