@@ -49,10 +49,10 @@ def _cooldown() -> dt.timedelta:
 
 
 def channels() -> List[str]:
-    from app.agents import gmail_tickets
+    from app.agents import gmail_tickets, slack_channels
 
     out = []
-    if os.getenv("ALERT_WEBHOOK_URL", "").strip():
+    if os.getenv("ALERT_WEBHOOK_URL", "").strip() or slack_channels.ready():  # the chat channel, either way
         out.append("webhook")
     if os.getenv("ALERT_EMAIL", "").strip() and gmail_tickets.configured():
         out.append("email")
@@ -69,7 +69,10 @@ def digest_channels() -> List[str]:
     from app.agents import gmail_tickets
 
     if digest_email() and gmail_tickets.configured():
-        return ["email"]
+        from app.agents import slack_channels
+
+        # With the Slack bot, the check-in also lands in its own channel.
+        return ["email", "webhook"] if slack_channels.ready() else ["email"]
     return channels()
 
 
@@ -119,6 +122,22 @@ async def _send_email(subject: str, body: str, to: Optional[str] = None) -> None
     await asyncio.to_thread(gmail_tickets._send_blocking, {"raw": raw})
 
 
+async def _chat(key: str, payload: Dict[str, Any]) -> str:
+    """The Slack bot's channel for this alert, else the plain webhook. Returns which one took it."""
+    from app.agents import slack_channels
+
+    if slack_channels.ready():
+        try:
+            await slack_channels.post(key, payload["text"])
+            return "slack"
+        except Exception as exc:  # noqa: BLE001 - the webhook is the fallback
+            if not os.getenv("ALERT_WEBHOOK_URL", "").strip():
+                raise
+            logger.warning("alert via Slack bot failed, using the webhook: %s", exc)
+    await _post_webhook(payload)
+    return "webhook"
+
+
 def _dashboard_link() -> str:
     base = os.getenv("PUBLIC_DASHBOARD_URL", "").strip().rstrip("/")
     return f"\n\nOpen the dashboard: {base}/admin/agents/orchestrator" if base else ""
@@ -141,12 +160,13 @@ async def alert(key: str, title: str, detail: str, *, severity: str = "warning",
     text = f"[Pretzel agents] {title}\n{detail}"
     for channel in chans:
         try:
+            sent_via = channel
             if channel == "webhook":
-                await _post_webhook({"text": text, "title": title, "detail": detail, "severity": severity,
-                                     "key": key, "at": entry["at"]})
+                sent_via = await _chat(key, {"text": text, "title": title, "detail": detail, "severity": severity,
+                                             "key": key, "at": entry["at"]})
             else:
                 await _send_email(f"[Pretzel agents] {title}", detail + _dashboard_link(), to=email_to)
-            entry["delivered"].append(channel)
+            entry["delivered"].append(sent_via)
         except Exception as exc:  # noqa: BLE001 - an alert must never take a loop down
             logger.warning("alert via %s failed: %s", channel, exc)
             entry["errors"].append(f"{channel}: {str(exc)[:200]}")
@@ -218,6 +238,12 @@ def conditions(at: Optional[dt.datetime] = None) -> List[Dict[str, str]]:
                     "detail": "Posts are waiting for review (Social → Publishing)."
                               + (" Some were held by the quality review: see the reasons on each."
                                  if any((p.get("review") or {}).get("passed") is False for p in held) else "")})
+    tickets = [c for c in store.CONVERSATIONS.values() if c.get("status") == "active"  # the customer spoke last
+               and (t := _ts(c.get("updatedAt"))) and t < stall]
+    if tickets:
+        out.append({"key": "support-waiting", "severity": "warning",
+                    "title": f"{len(tickets)} support ticket(s) waiting over a day for a reply",
+                    "detail": "Open the Support console to answer them."})
     mentions = [i for i in store.ENGAGEMENT if i.get("status") in ("new", "drafted")
                 and (t := _ts(i.get("createdAt"))) and t < stall]
     if mentions:
@@ -263,4 +289,4 @@ async def digest(checkin: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         lines += ["", "Next moves:"] + [f"- {m.get('move')}" for m in s["nextMoves"]]
     return await alert(f"digest:{checkin.get('date')}", f"Daily check-in {checkin.get('date')}",
                        "\n".join(lines), severity="info", to=chans,
-                       email_to=digest_email() if chans == ["email"] and digest_email() else None)
+                       email_to=digest_email() if "email" in chans and digest_email() else None)

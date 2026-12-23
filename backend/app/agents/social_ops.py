@@ -340,6 +340,37 @@ def reject_post(post_id: str, *, by: str = "Operator") -> Dict[str, Any]:
     return post
 
 
+def edit_post(post_id: str, variants: Dict[str, str], *, by: str = "Operator") -> Dict[str, Any]:
+    """Change a draft's text without approving it. Nothing is stored unless every platform passes."""
+    cfg: SocialConfig = config_store.get("social")
+    post = get_post(post_id)
+    if post.get("status") not in OPEN_STATES:
+        raise AgentRuntimeError(f"Post is {post.get('status')}; it can no longer be edited", 409)
+    changed = {p: v.strip() for p, v in variants.items() if p in post.get("variants", {})}
+    names = {"twitter": "X", "linkedin": "LinkedIn", "instagram": "Instagram", "facebook": "Facebook"}
+    for p, v in changed.items():
+        if not v:
+            raise AgentRuntimeError(f"{names.get(p, p)}: the post can't be empty", 422)
+
+    # Same link rules as approval, applied to a copy, so the length checked is the length sent.
+    draft = track_post({**post, "variants": {**post.get("variants", {}), **changed}}, cfg)
+    for p, v in draft["variants"].items():
+        limit = runtime.PLATFORM_LIMITS.get(p, 10**6)
+        if counted_length(p, v) > limit:
+            raise AgentRuntimeError(f"{names.get(p, p)}: {counted_length(p, v)} characters, the limit is {limit}", 422)
+
+    post.update({k: draft[k] for k in ("variants", "trackedLinks", "xLinksRemoved") if k in draft})
+    post["overLimit"] = []
+    post["flaggedWords"] = sorted({w for v in post["variants"].values()
+                                   for w in runtime.find_prohibited(v, cfg.prohibitedWords)})
+    if post["status"] != "failed":  # a failed post keeps its error until it is retried or rejected
+        post["status"] = "needs_review" if post["flaggedWords"] else "draft"
+    post["editedAt"], post["editedBy"] = store.now().isoformat(), by
+    store.log_activity(store.ROUTING["social_post"], "Draft edited", f"{post_id} by {by}")
+    persist()
+    return post
+
+
 async def cancel_post(post_id: str) -> Dict[str, Any]:
     post = get_post(post_id)
     if post.get("status") == "published":
