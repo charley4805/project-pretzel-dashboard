@@ -2,11 +2,15 @@
 Alerts: tell the founder when something needs them, instead of waiting for a dashboard visit.
 
     ALERT_WEBHOOK_URL   POST {"text": ...} (works with Slack/Discord-style incoming webhooks)
-    ALERT_EMAIL         email via the connected Gmail account
+    ALERT_EMAIL         email via the connected Gmail account (every alert, plus the check-in)
+    DIGEST_EMAIL        email only the end-of-day check-in here, so alerts can stay on the webhook
     ALERT_COOLDOWN_HOURS  the same alert is repeated at most this often (default 12)
-    ALERT_DIGEST        "false" turns off emailing the end-of-day check-in (default on)
+    ALERT_DIGEST        "false" turns off the end-of-day check-in (default on)
 
 Use both if you can: a webhook still works when the thing that broke is Gmail.
+A common split: ALERT_WEBHOOK_URL for alerts (Slack) and DIGEST_EMAIL for the daily summary.
+If DIGEST_EMAIL is set but Gmail isn't connected, the check-in goes to the alert channels instead
+of being lost.
 
 watch() runs from the orchestrator loop (every ORCHESTRATOR_INTERVAL, 15 min) and raises an
 alert when a condition starts holding: the email breaker tripped, sending blocked while cold
@@ -55,6 +59,20 @@ def channels() -> List[str]:
     return out
 
 
+def digest_email() -> str:
+    return os.getenv("DIGEST_EMAIL", "").strip()
+
+
+def digest_channels() -> List[str]:
+    """Where the end-of-day check-in goes: email alone when DIGEST_EMAIL is set and Gmail works,
+    otherwise wherever alerts go."""
+    from app.agents import gmail_tickets
+
+    if digest_email() and gmail_tickets.configured():
+        return ["email"]
+    return channels()
+
+
 def persist() -> None:
     _file.save({"lastSent": STATE["lastSent"], "recent": STATE["recent"][:MAX_RECENT]})
 
@@ -90,11 +108,11 @@ async def _post_webhook(payload: Dict[str, Any]) -> None:
         r.raise_for_status()
 
 
-async def _send_email(subject: str, body: str) -> None:
+async def _send_email(subject: str, body: str, to: Optional[str] = None) -> None:
     from app.agents import gmail_tickets
 
     msg = EmailMessage()
-    msg["To"] = os.environ["ALERT_EMAIL"].strip()
+    msg["To"] = (to or os.environ["ALERT_EMAIL"]).strip()
     msg["Subject"] = subject
     msg.set_content(body)
     raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
@@ -107,8 +125,13 @@ def _dashboard_link() -> str:
 
 
 async def alert(key: str, title: str, detail: str, *, severity: str = "warning",
-                force: bool = False) -> Optional[Dict[str, Any]]:
-    """Record and deliver one alert. Repeats of `key` within the cooldown are dropped. Never raises."""
+                force: bool = False, to: Optional[List[str]] = None,
+                email_to: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Record and deliver one alert. Repeats of `key` within the cooldown are dropped. Never raises.
+
+    `to` limits delivery to some of the configured channels (default: all of them); `email_to`
+    sends the email channel to that address instead of ALERT_EMAIL."""
+    chans = channels() if to is None else list(to)
     now = store.now()
     last = _ts(STATE["lastSent"].get(key))
     if not force and last is not None and now - last < _cooldown():
@@ -116,20 +139,20 @@ async def alert(key: str, title: str, detail: str, *, severity: str = "warning",
     entry = {"id": f"al-{hashlib.sha256(f'{key}{now}'.encode()).hexdigest()[:10]}", "key": key, "title": title,
              "detail": detail, "severity": severity, "at": now.isoformat(), "delivered": [], "errors": []}
     text = f"[Pretzel agents] {title}\n{detail}"
-    for channel in channels():
+    for channel in chans:
         try:
             if channel == "webhook":
                 await _post_webhook({"text": text, "title": title, "detail": detail, "severity": severity,
                                      "key": key, "at": entry["at"]})
             else:
-                await _send_email(f"[Pretzel agents] {title}", detail + _dashboard_link())
+                await _send_email(f"[Pretzel agents] {title}", detail + _dashboard_link(), to=email_to)
             entry["delivered"].append(channel)
         except Exception as exc:  # noqa: BLE001 - an alert must never take a loop down
             logger.warning("alert via %s failed: %s", channel, exc)
             entry["errors"].append(f"{channel}: {str(exc)[:200]}")
-    if not channels():
+    if not chans:
         logger.warning("ALERT (no channel configured): %s — %s", title, detail)
-    if channels() and not entry["delivered"]:
+    if chans and not entry["delivered"]:
         # Nobody heard it: a webhook that's briefly down must not silence a breaker for 12 hours.
         STATE["lastSent"][key] = (now - _cooldown() + RETRY_AFTER).isoformat()
     else:
@@ -226,8 +249,9 @@ async def watch(at: Optional[dt.datetime] = None) -> List[Dict[str, Any]]:
 
 
 async def digest(checkin: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Email/post the end-of-day check-in."""
-    if os.getenv("ALERT_DIGEST", "true").lower() == "false" or not channels():
+    """Email/post the end-of-day check-in (to DIGEST_EMAIL alone when that is set)."""
+    chans = digest_channels()
+    if os.getenv("ALERT_DIGEST", "true").lower() == "false" or not chans:
         return None
     s = checkin.get("summary") or {}
     lines = [s.get("headline", "")]
@@ -238,4 +262,5 @@ async def digest(checkin: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if s.get("nextMoves"):
         lines += ["", "Next moves:"] + [f"- {m.get('move')}" for m in s["nextMoves"]]
     return await alert(f"digest:{checkin.get('date')}", f"Daily check-in {checkin.get('date')}",
-                       "\n".join(lines), severity="info")
+                       "\n".join(lines), severity="info", to=chans,
+                       email_to=digest_email() if chans == ["email"] and digest_email() else None)
