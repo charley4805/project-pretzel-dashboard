@@ -59,6 +59,8 @@ async def _start_social_autopilot():
     campaigns.restore()
     engagement.restore()
     social_ops.start_loop()
+    from app.agents import slack_approvals
+    slack_approvals.start_loop()  # draft cards with Approve / Edit / Reject (off until SLACK_* is set)
 
 
 @app.on_event("startup")
@@ -88,7 +90,8 @@ async def _start_orchestrator():
 
 @app.on_event("shutdown")
 async def _stop_social_autopilot():
-    from app.agents import social_ops
+    from app.agents import slack_approvals, social_ops
+    await slack_approvals.stop_loop()
     await social_ops.stop_loop()
 
 

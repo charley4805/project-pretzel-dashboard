@@ -2,12 +2,16 @@
 Inbound webhooks from third parties. Mounted OUTSIDE /api/admin, so the admin
 token is not required; each hook authenticates with its own shared secret.
 """
+import asyncio
 import hmac
+import json
 import os
+from urllib.parse import parse_qs
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
 
-from app.agents import social_ops
+from app.agents import slack_approvals, social_ops
 
 router = APIRouter()
 
@@ -22,6 +26,63 @@ async def postiz_webhook(request: Request, token: str = ""):
     body = await request.json()
     records = body if isinstance(body, list) else [body]
     return {"changed": social_ops.apply_external_states(records)}
+
+
+# ── Slack approval buttons ─────────────────────────────────────────────────────
+
+_slack_tasks: set = set()  # keeps background work referenced until it finishes
+
+
+def _later(coro) -> None:
+    task = asyncio.create_task(coro)
+    _slack_tasks.add(task)
+    task.add_done_callback(_slack_tasks.discard)
+
+
+@router.post("/slack/interactions")
+async def slack_interactions(request: Request):
+    """Slack app → Interactivity → Request URL: <api>/api/hooks/slack/interactions.
+    Slack wants an answer within 3 seconds, so approving and rejecting run after the reply."""
+    body = await request.body()
+    if not slack_approvals.configured() or not slack_approvals.verify_signature(
+            body, request.headers.get("x-slack-request-timestamp", ""),
+            request.headers.get("x-slack-signature", "")):
+        raise HTTPException(status_code=403, detail="Bad or missing Slack signature")
+    try:
+        payload = json.loads(parse_qs(body.decode())["payload"][0])
+    except (KeyError, IndexError, ValueError):
+        raise HTTPException(status_code=400, detail="Not a Slack interaction")
+
+    person = payload.get("user") or {}
+    allowed = person.get("id") in slack_approvals.approvers()
+    user = f"Slack: {person.get('username') or person.get('id')}"
+    refusal = "You're not on the approver list for Pretzel posts."
+
+    if payload.get("type") == "view_submission":
+        view = payload.get("view") or {}
+        if view.get("callback_id") != "post_edit_submit":
+            return Response(status_code=200)
+        if allowed:
+            errors = slack_approvals.save_edit(view, user)
+        else:
+            first = next(iter((view.get("state") or {}).get("values") or {}), None)
+            errors = {first: refusal} if first else None
+        if errors:
+            return JSONResponse({"response_action": "errors", "errors": errors})
+        _later(slack_approvals.sync())
+        return Response(status_code=200)  # empty 200 closes the editor
+
+    action = next(iter(payload.get("actions") or []), {})
+    name, value = action.get("action_id"), action.get("value", "")
+    response_url = payload.get("response_url", "")
+    if name in ("post_approve", "post_reject", "post_edit"):
+        if not allowed:
+            _later(slack_approvals._respond(response_url, refusal))
+        elif name == "post_edit":
+            await slack_approvals.open_editor(value, payload.get("trigger_id", ""), response_url)
+        else:
+            _later(slack_approvals.decide(name, value, user, response_url))
+    return Response(status_code=200)
 
 
 # ── Cold email opt-out (CAN-SPAM + RFC 8058 one-click) ─────────────────────────
