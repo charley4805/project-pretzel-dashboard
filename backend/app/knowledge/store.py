@@ -206,6 +206,10 @@ def _d(v) -> Optional[dt.date]:
     return dt.date.fromisoformat(v[:10]) if v else None
 
 
+# Bumped whenever what is served changes, so cached expert verdicts are asked again.
+revision = 0
+
+
 async def approve(doc_id: int, actor: Optional[str]) -> Dict[str, Any]:
     """Build the served chunks (with embeddings when a key is set) and mark the document approved."""
     current = await get_doc(doc_id)
@@ -237,6 +241,8 @@ async def approve(doc_id: int, actor: Optional[str]) -> Dict[str, Any]:
         doc.status = "approved"
         await _version(db, doc_id, version, "approved", actor, doc)
         await db.commit()
+    global revision
+    revision += 1
     return await get_doc(doc_id)
 
 
@@ -259,6 +265,8 @@ async def set_status(doc_id: int, status: str, actor: Optional[str]) -> Dict[str
             {"s": status, "v": version, "id": doc_id})
         await _version(db, doc_id, version, "retired" if status == "retired" else "restored", actor, doc)
         await db.commit()
+    global revision
+    revision += 1
     return await get_doc(doc_id)
 
 

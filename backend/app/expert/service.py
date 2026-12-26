@@ -34,6 +34,9 @@ from app.knowledge import core, store
 logger = logging.getLogger(__name__)
 
 AUDIENCES = ("public", "internal")
+# Plan limits ("5 projects") are too small for the general figure rule.
+LIMIT_RE = re.compile(r"\b(\d+)\s+(?:AI\s+)?(?:messages|projects|users|members|seats|photos|GB)\b", re.I)
+PRODUCT_RE = re.compile(r"\b(?:pretzel(?:\.io)?|knot)\b", re.I)
 CHARTER = (Path(__file__).parent / "charter.md").read_text(encoding="utf-8")
 FACTS_ID = "company-facts"
 
@@ -174,6 +177,11 @@ def rule_issues(draft: str, sources: Dict[str, Dict[str, Any]], trusted: List[st
     for figure in unsupported_figures(draft, [s["text"] for s in sources.values()] + trusted):
         issues.append({"claim": figure, "problem": "This figure is in no approved source",
                        "fix": "Remove it or add the source to the knowledge base."})
+    allowed = " ".join([s["text"] for s in sources.values()] + trusted)
+    for m in LIMIT_RE.finditer(draft):
+        if not re.search(rf"(?<![\d.,]){m.group(1)}(?![\d])", allowed):
+            issues.append({"claim": m.group(0), "problem": "This limit is in no approved source",
+                           "fix": "Remove it or add the source to the knowledge base."})
     return issues
 
 
@@ -214,8 +222,11 @@ async def check(draft: str, *, kind: str = "action", audience: str = "public", c
     if verdict == "aligned" and issues:
         verdict = "revise"
     summary = (data.get("summary") or "").strip()
+    cited = _cited(data.get("citations"), got["sources"])
+    if verdict == "aligned" and not cited and PRODUCT_RE.search(draft):
+        verdict, summary = "unverified", "It talks about the product but cites no approved source."
     if verdict == "aligned" and got["problem"]:
         # Judged without the knowledge base: that is not enough to pass anything.
         verdict, summary = "unverified", f"{got['problem']} A person should review this."
     return {**base, "verdict": verdict, "summary": summary, "issues": issues,
-            "citations": _cited(data.get("citations"), got["sources"]), "model": result.model}
+            "citations": cited, "model": result.model}

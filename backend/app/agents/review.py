@@ -305,7 +305,12 @@ def _hash(text: str) -> str:
     # The fact sheet is part of what was judged: a new banned claim or fact must trigger a fresh review.
     from app.agents import facts
 
-    return hashlib.sha256(f"{text}\x00facts:{facts.version() or 0}".encode()).hexdigest()[:16]
+    stamp = f"facts:{facts.version() or 0}"
+    if expert_gate_on():
+        from app.knowledge import store as knowledge
+
+        stamp += f" kb:{knowledge.revision}"
+    return hashlib.sha256(f"{text}\x00{stamp}".encode()).hexdigest()[:16]
 
 
 def _result(text: str, rule_issues: List[str], judged: Optional[Dict[str, Any]], error: Optional[str],

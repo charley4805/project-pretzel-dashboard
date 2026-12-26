@@ -378,6 +378,13 @@ async def draft_outreach(lead_data: Dict[str, Any], channel: str, instructions: 
 
         draft = {"id": store.new_id("draft"), "leadId": lead["id"], "channel": channel,
                  "subject": data.get("subject") or None, "message": data["message"], "status": "draft", **meta}
+        from app.agents import review
+
+        verdict = await review.expert_verdict(
+            "outreach message", f"{draft['subject'] or ''}\n\n{draft['message']}".strip(),
+            context=_lead_brief(lead), trusted=[_lead_brief(lead), instructions or ""])
+        if verdict:
+            draft["expert"] = verdict
         if not dry_run:
             store.OUTREACH_DRAFTS.insert(0, draft)
             store.log_activity(agent_id, f"Drafted {channel} outreach", f"{lead.get('name', lead['id'])} — {lead.get('company', '')}")

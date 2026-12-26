@@ -231,3 +231,9 @@ def test_an_expert_outage_is_asked_again(llm, monkeypatch):
     result = {"textHash": review._hash("t"), "critic": {}, "expertError": True}
     assert review._reusable(result, "t", True) is False
 
+
+
+def test_small_plan_limits_need_a_source():
+    sources = {"a": {"title": "Plans", "text": "Pro includes 100 AI messages.", "stale": False}}
+    assert service.rule_issues("Pro includes 100 AI messages.", sources, []) == []
+    assert [i["claim"] for i in service.rule_issues("Free plans get 5 projects.", sources, [])] == ["5 projects"]
