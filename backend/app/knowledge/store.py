@@ -206,6 +206,10 @@ def _d(v) -> Optional[dt.date]:
     return dt.date.fromisoformat(v[:10]) if v else None
 
 
+# Bumped whenever what is served changes, so cached expert verdicts are asked again.
+revision = 0
+
+
 async def approve(doc_id: int, actor: Optional[str]) -> Dict[str, Any]:
     """Build the served chunks (with embeddings when a key is set) and mark the document approved."""
     current = await get_doc(doc_id)
@@ -237,6 +241,8 @@ async def approve(doc_id: int, actor: Optional[str]) -> Dict[str, Any]:
         doc.status = "approved"
         await _version(db, doc_id, version, "approved", actor, doc)
         await db.commit()
+    global revision
+    revision += 1
     return await get_doc(doc_id)
 
 
@@ -259,6 +265,8 @@ async def set_status(doc_id: int, status: str, actor: Optional[str]) -> Dict[str
             {"s": status, "v": version, "id": doc_id})
         await _version(db, doc_id, version, "retired" if status == "retired" else "restored", actor, doc)
         await db.commit()
+    global revision
+    revision += 1
     return await get_doc(doc_id)
 
 
@@ -309,6 +317,24 @@ async def search(query: str, audience: str = "public", k: int = 6) -> Dict[str, 
             m[key] = m[key].isoformat() if m[key] else None
         results.append(m)
     return {"results": results, "mode": mode}
+
+
+async def corpus(audience: str = "public") -> List[Dict[str, Any]]:
+    """Every approved chunk the audience may see, in document order (for full-context reading)."""
+    audiences = ["public"] if audience == "public" else ["public", "internal"]
+    async with _session() as db:
+        rows = (await db.execute(text(
+            "select d.id as doc_id, d.path, d.title, d.audience, d.review_by, c.heading, c.content "
+            "from kb.chunks c join kb.documents d on d.id = c.doc_id "
+            "where d.status = 'approved' and d.audience = any(cast(:a as text[])) "
+            "order by d.path, c.ord"), {"a": audiences})).fetchall()
+    out = []
+    for r in rows:
+        m = dict(r._mapping)
+        m["stale"] = bool(m["review_by"] and m["review_by"] < dt.date.today())
+        m["review_by"] = m["review_by"].isoformat() if m["review_by"] else None
+        out.append(m)
+    return out
 
 
 async def matching_drafts(query: str, limit: int = 3) -> List[Dict[str, Any]]:

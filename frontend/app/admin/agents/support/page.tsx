@@ -1006,6 +1006,12 @@ export default function SupportConsole() {
                 {draftResult && <span className="opacity-70">Review, edit, then send.</span>}
               </div>
             )}
+            {draftResult?.expert && !draftResult.expert.passed && (
+              <div className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200 space-y-1">
+                <p className="font-semibold">Product expert did not pass this draft. Check it before sending.</p>
+                {draftResult.expert.issues.map((issue) => <p key={issue}>{issue}</p>)}
+              </div>
+            )}
             {draftResult && ((draftResult.unconfirmedTopics?.length ?? 0) > 0 || (draftResult.knowledgeGaps?.length ?? 0) > 0) && (
               <div className="mt-2 rounded-lg px-3 py-2 text-[11px] space-y-1" style={{ background: 'rgba(255,200,87,0.07)', border: '1px solid rgba(255,200,87,0.2)', color: '#FFE3A3' }}>
                 {(draftResult.unconfirmedTopics?.length ?? 0) > 0 && (

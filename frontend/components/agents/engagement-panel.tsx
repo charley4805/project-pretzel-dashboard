@@ -37,6 +37,13 @@ function MentionCard({ item, canReply, onChanged }: { item: EngagementItem; canR
   const [error, setError] = useState<string | null>(item.error ?? null);
   const done = item.status === 'replied' || item.status === 'dismissed';
 
+  // A redraft made elsewhere replaces an untouched box, so the warning below matches what Send posts.
+  const [seenDraft, setSeenDraft] = useState(item.draft);
+  if (item.draft !== seenDraft) {
+    setSeenDraft(item.draft);
+    if (text === (seenDraft ?? '')) setText(item.draft ?? '');
+  }
+
   const run = async (kind: 'draft' | 'send' | 'dismiss') => {
     setBusy(kind);
     setError(null);
@@ -109,6 +116,12 @@ function MentionCard({ item, canReply, onChanged }: { item: EngagementItem; canR
             {item.draftSource && item.draft && <SourceTag source={item.draftSource} model={null} />}
             {(item.flaggedWords?.length ?? 0) > 0 && <span className="text-[11px] text-amber-300">Check wording: {item.flaggedWords!.join(', ')}</span>}
           </div>
+          {item.expert && !item.expert.passed && item.draft && (
+            <div className="space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+              <p className="font-semibold">Product expert did not pass the drafted reply. Check it before sending.</p>
+              {item.expert.issues.map((issue) => <p key={issue}>{issue}</p>)}
+            </div>
+          )}
           {error && <p className="text-[12px] text-red-400">{error}</p>}
         </div>
       )}

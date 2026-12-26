@@ -159,6 +159,17 @@ export interface SupportReplyResult extends GenerationMeta {
   /** Facts the agent needed that the vault doesn't have, phrased as questions for the owner. */
   knowledgeGaps?: string[];
   sentMessage: Record<string, unknown> | null;
+  /** The product expert's view of the draft; null when its gate is off. */
+  expert?: ExpertVerdict | null;
+  /** Asked to send, but the expert did not pass it. */
+  held?: boolean;
+}
+
+export interface ExpertVerdict {
+  passed: boolean;
+  verdict: 'aligned' | 'revise' | 'blocked' | 'unverified';
+  summary: string;
+  issues: string[];
 }
 
 export interface LeadScoreResult extends GenerationMeta {
@@ -818,6 +829,7 @@ export interface EngagementItem {
   worthReplying?: boolean;
   flaggedWords?: string[];
   draftSource?: 'claude' | 'template';
+  expert?: ExpertVerdict | null;
   reply: { text: string; url: string; by: string; at: string } | null;
   error?: string | null;
 }

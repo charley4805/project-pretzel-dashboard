@@ -151,6 +151,13 @@ def scan_secrets(text: str) -> None:
             raise KnowledgeError(f"This looks like it contains {what}. Remove it: the knowledge base never stores credentials.")
 
 
+def redact_secrets(text: str) -> str:
+    """For quoted material that is only background: drop what looks like a credential, keep the rest."""
+    for pat, _what in SECRET_PATTERNS:
+        text = pat.sub("[redacted]", text)
+    return text
+
+
 ANSWER_NEEDED = "[ANSWER NEEDED]"
 OWNER_NOTE = "[OWNER NOTE]"
 _PLACEHOLDERS = (
