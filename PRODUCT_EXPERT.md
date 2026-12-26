@@ -55,7 +55,8 @@ documents; its `gaps` field tells you which are missing. While the knowledge bas
   | Support reply asked to send | not sent; kept as a draft |
   | Support reply draft, X comment reply | warning shown next to the draft |
 
-  It never blocks a person from sending what they have read.
+  It never blocks a person from sending what they have read. Posts and emails in approval mode are
+  only checked when `QUALITY_REVIEW_ALL=true` is also set.
 - Rate limits are in memory, per backend process.
 - Figures are matched by number, not meaning: a right number on the wrong thing is left to the model.
 

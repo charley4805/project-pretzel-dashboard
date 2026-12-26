@@ -204,3 +204,30 @@ def test_comment_reply_draft_carries_the_verdict(llm, monkeypatch):
     item = asyncio.run(engagement.draft_reply("x-gate"))
     assert item["status"] == "drafted" and item["expert"]["passed"] is False
     assert item["expert"]["issues"] == ["Product expert: no"]
+
+
+def test_a_pass_without_the_knowledge_base_is_unverified(llm, monkeypatch):
+    async def down():
+        return False
+
+    monkeypatch.setattr(kb, "ready", down)
+    monkeypatch.setattr(service.facts, "is_set", lambda: True)
+    monkeypatch.setattr(service.facts, "render", lambda: "We make software.")
+    llm.data = {"verdict": "aligned", "summary": "ok", "citations": [], "issues": []}
+    assert asyncio.run(service.check("We make software."))["verdict"] == "unverified"
+
+
+def test_credentials_are_redacted_from_context_and_refused_in_questions(llm):
+    token = "sk-ant-" + "a" * 40
+    llm.data = {"verdict": "aligned", "summary": "ok", "citations": [], "issues": []}
+    out = asyncio.run(service.check("Thanks, we are looking into it.", context=f"Customer pasted {token}"))
+    assert out["verdict"] == "aligned" and token not in llm.calls[0]["prompt"]
+    assert asyncio.run(service.ask(f"Is {token} right?"))["status"] == "declined" and len(llm.calls) == 1
+
+
+def test_an_expert_outage_is_asked_again(llm, monkeypatch):
+    from app.agents import review
+
+    result = {"textHash": review._hash("t"), "critic": {}, "expertError": True}
+    assert review._reusable(result, "t", True) is False
+

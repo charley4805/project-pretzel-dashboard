@@ -136,7 +136,13 @@ def _cited(ids: List[str], sources: Dict[str, Dict[str, Any]]) -> List[Dict[str,
 
 async def ask(question: str, *, audience: str = "public", context: str = "") -> Dict[str, Any]:
     """Answer a question from the approved sources. Raises AgentRuntimeError when Claude can't be reached."""
-    question, context = question.strip(), context.strip()
+    question, context = question.strip(), core.redact_secrets(context.strip())
+    try:
+        core.scan_secrets(question)
+    except core.KnowledgeError:
+        return {"audience": audience, "knowledge": "none", "warning": None, "status": "declined",
+                "citations": [], "gaps": [],
+                "answer": "The question contains what looks like a credential. Remove it and ask again."}
     got = await gather(audience, question)
     base = {"audience": audience, "knowledge": got["mode"], "warning": got["problem"]}
     if not got["sources"]:
@@ -179,12 +185,13 @@ async def check(draft: str, *, kind: str = "action", audience: str = "public", c
     """
     base: Dict[str, Any] = {"audience": audience, "kind": kind, "citations": []}
     try:
-        core.scan_secrets(draft + "\n" + context)
+        core.scan_secrets(draft)
     except core.KnowledgeError:
         # Never send a credential on to the model API.
         return {**base, "verdict": "blocked", "summary": "The text contains what looks like a credential.",
                 "issues": [{"claim": "credential", "problem": "Secrets must never be shared",
                             "fix": "Remove it, and rotate it if it has been exposed."}]}
+    context = core.redact_secrets(context)
     got = await gather(audience, draft[:2000])
     base.update(knowledge=got["mode"], warning=got["problem"])
     if not got["sources"]:
@@ -206,5 +213,9 @@ async def check(draft: str, *, kind: str = "action", audience: str = "public", c
     issues = rules + [i for i in data.get("issues") or [] if isinstance(i, dict)][:8]
     if verdict == "aligned" and issues:
         verdict = "revise"
-    return {**base, "verdict": verdict, "summary": (data.get("summary") or "").strip(), "issues": issues,
+    summary = (data.get("summary") or "").strip()
+    if verdict == "aligned" and got["problem"]:
+        # Judged without the knowledge base: that is not enough to pass anything.
+        verdict, summary = "unverified", f"{got['problem']} A person should review this."
+    return {**base, "verdict": verdict, "summary": summary, "issues": issues,
             "citations": _cited(data.get("citations"), got["sources"]), "model": result.model}

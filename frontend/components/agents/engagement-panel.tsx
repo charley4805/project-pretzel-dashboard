@@ -37,6 +37,13 @@ function MentionCard({ item, canReply, onChanged }: { item: EngagementItem; canR
   const [error, setError] = useState<string | null>(item.error ?? null);
   const done = item.status === 'replied' || item.status === 'dismissed';
 
+  // A redraft made elsewhere replaces an untouched box, so the warning below matches what Send posts.
+  const [seenDraft, setSeenDraft] = useState(item.draft);
+  if (item.draft !== seenDraft) {
+    setSeenDraft(item.draft);
+    if (text === (seenDraft ?? '')) setText(item.draft ?? '');
+  }
+
   const run = async (kind: 'draft' | 'send' | 'dismiss') => {
     setBusy(kind);
     setError(null);

@@ -52,8 +52,11 @@ async def _run(tool: str, body: BaseModel, level: str) -> Dict[str, Any]:
     except AgentRuntimeError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     # What was asked is not logged: it can hold customer details.
-    store.log_activity("or-1", f"Product expert: {tool}", f"{level} key, {out['audience']} audience: {outcome}",
-                       None, "sky")
+    line = f"{level} key, {out['audience']} audience: {outcome}"
+    logger.info("product expert %s: %s", tool, line)
+    # The feed holds only 200 entries: routine calls must not push other agents' work out of it.
+    if tool == "check" and outcome != "aligned":
+        store.log_activity("or-1", "Product expert: check", line, None, "sky")
     return out
 
 

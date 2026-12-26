@@ -269,7 +269,7 @@ async def expert_verdict(kind: str, draft: str, *, context: str = "",
                                   trusted=trusted or [])
     except Exception as exc:  # noqa: BLE001 - never crash the caller
         message = f"Product expert unavailable ({_error_text(exc)}); held for a person"
-        return {"passed": False, "verdict": "unverified", "summary": message, "issues": [message]}
+        return {"passed": False, "verdict": "unverified", "summary": message, "issues": [message], "error": True}
     passed = out["verdict"] == "aligned"
     found = [f"Product expert: {i.get('claim')}: {i.get('problem')}" for i in out["issues"]]
     return {"passed": passed, "verdict": out["verdict"], "summary": out["summary"],
@@ -284,6 +284,8 @@ async def _expert_gate(review: Dict[str, Any], kind: str, draft: str, trusted: L
     if out is None:
         return
     review["expert"] = {"verdict": out["verdict"], "summary": out["summary"]}
+    if out.get("error"):
+        review["expertError"] = True  # asked again next time, see _reusable
     if not out["passed"]:
         review["issues"] = (review["issues"] + out["issues"])[:8]
         review["passed"] = False
@@ -321,7 +323,7 @@ def _result(text: str, rule_issues: List[str], judged: Optional[Dict[str, Any]],
 
 
 def _reusable(previous: Optional[Dict[str, Any]], text: str, wanted_critic: bool) -> bool:
-    return bool(previous and previous.get("textHash") == _hash(text)
+    return bool(previous and previous.get("textHash") == _hash(text) and not previous.get("expertError")
                 and (not wanted_critic or previous.get("critic") is not None))
 
 
@@ -353,7 +355,8 @@ async def review_post(post: Dict[str, Any], cfg, *, critic_on: bool) -> Dict[str
         post["review"]["passed"] = False
     if critic_on:
         await _expert_gate(post["review"], "social post", text,
-                           [post.get("brief") or "", _campaign_text(post), post.get("grounding") or ""])
+                           [post.get("brief") or "", _campaign_text(post), post.get("grounding") or "",
+                            cfg.customInstructions, cfg.brandVoice])
     return post["review"]
 
 
@@ -386,7 +389,9 @@ async def review_email(msg: Dict[str, Any], lead: Dict[str, Any], cfg, history: 
     if rule_issues:
         msg["review"]["passed"] = False
     if critic_on:
+        # The same sources email_rules accepts figures from.
+        quotes = " ".join(f.get("quote", "") for f in (lead.get("research") or {}).get("facts") or [])
         await _expert_gate(msg["review"], "cold email", text, [
-            cfg.outreach.offer, " ".join(str(lead.get(k) or "") for k in (
-                "name", "role", "company", "industry", "companySize", "location", "painPoint"))])
+            cfg.outreach.offer, cfg.customInstructions, quotes, " ".join(str(lead.get(k) or "") for k in (
+                "name", "role", "company", "industry", "companySize", "location", "painPoint", "notes", "website"))])
     return msg["review"]

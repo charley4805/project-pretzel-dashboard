@@ -248,14 +248,15 @@ async def draft_reply(item_id: str, instructions: Optional[str] = None) -> Dict[
     # Spam the agent wouldn't answer leaves the queue (still visible under "all", and can be redrafted):
     # it shouldn't count as a mention waiting for the founder.
     skip = not worth and data.get("intent") == "spam" and not instructions
-    item.update(draft=text, originalDraft=original or text, intent=data.get("intent"), worthReplying=worth,
-                flaggedWords=find_prohibited(text, cfg.prohibitedWords), status="skipped" if skip else "drafted",
-                draftSource=source, draftModel=model)
     from app.agents import review
 
-    # Advisory here: a person sends every X reply, and sees this next to the draft.
-    item["expert"] = None if skip else await review.expert_verdict(
+    # Advisory here: a person sends every X reply, and sees this next to the draft. It is fetched
+    # before the item changes, so a new draft is never visible without its own verdict.
+    expert = None if skip else await review.expert_verdict(
         "social comment reply", text, context=f"Mention from {item['userHandle']}: {item['content']}")
+    item.update(draft=text, originalDraft=original or text, intent=data.get("intent"), worthReplying=worth,
+                flaggedWords=find_prohibited(text, cfg.prohibitedWords), status="skipped" if skip else "drafted",
+                draftSource=source, draftModel=model, expert=expert)
     persist()
     return item
 
