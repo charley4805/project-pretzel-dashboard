@@ -160,7 +160,8 @@ def _outcome(post: Dict[str, Any]) -> str:
     if status == "rejected":
         return ":x: Rejected."
     if status == "cancelled":
-        return ":no_entry_sign: Cancelled."
+        by = _esc(post.get("cancelledBy") or "")
+        return f":no_entry_sign: Cancelled{f' by {by}' if by else ''}. It won't be posted."
     return f"Status: {_esc(status)}"
 
 
@@ -231,6 +232,10 @@ def card(post: Dict[str, Any]) -> Dict[str, Any]:
         blocks.append({"type": "actions", "elements": buttons})
     else:
         blocks.append(_md(_outcome(post)))
+        if status == "scheduled":
+            blocks.append({"type": "actions", "elements": [
+                _button("Cancel post", "post_cancel", f"{post['id']}|{text_fp(post)}", style="danger",
+                        confirm="It won't be posted.")]})
 
     preview = next(iter((post.get("variants") or {}).values()), "")[:150]
     return {"text": _esc(f"{title}: {preview}"), "blocks": blocks, "unfurl_links": False, "unfurl_media": False}
@@ -307,10 +312,13 @@ def _current(post_id: str, fp: str) -> Dict[str, Any]:
 
 
 async def decide(action: str, value: str, user: str, response_url: str) -> None:
-    """Approve or reject. Runs after Slack has been acknowledged, so problems go back as a private note."""
+    """Approve, reject or cancel. Runs after Slack has been acknowledged, so problems go back as a private note."""
     post_id, _, fp = value.partition("|")
     try:
         async with _lock("decide"):  # two quick clicks must not send one post twice
+            if action == "post_cancel":
+                await _cancel(post_id, user)
+                return
             post = _current(post_id, fp)
             if action == "post_reject":
                 social_ops.reject_post(post_id, by=user)
@@ -328,6 +336,19 @@ async def decide(action: str, value: str, user: str, response_url: str) -> None:
         await _respond(response_url, "That didn't work. Check the dashboard for the post's state.")
     finally:
         await sync()
+
+
+async def _cancel(post_id: str, user: str) -> None:
+    """Pull a scheduled post back. No text check: stopping a post is safe whatever it says now."""
+    try:
+        post = social_ops.get_post(post_id)
+    except KeyError:
+        raise AgentRuntimeError("That post no longer exists.", 404)
+    if post.get("status") != "scheduled":
+        raise AgentRuntimeError(f"Too late or already done: the post is {post.get('status')}.", 409)
+    await social_ops.cancel_post(post_id)
+    post["cancelledBy"] = user
+    social_ops.persist()
 
 
 async def open_editor(value: str, trigger_id: str, response_url: str) -> None:

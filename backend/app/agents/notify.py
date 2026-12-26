@@ -38,6 +38,7 @@ _file = JsonFile("ALERTS_STATE_PATH", "alerts-state.json")
 STATE: Dict[str, Any] = {"lastSent": {}, "recent": [], "open": {}}  # open: problems already announced
 MAX_RECENT = 100
 STALL_HOURS = 24
+TOKEN_WARNING = dt.timedelta(days=7)
 RETRY_AFTER = dt.timedelta(minutes=15)  # when every channel failed, try again this soon, not after the cooldown
 
 
@@ -253,6 +254,12 @@ def conditions(at: Optional[dt.datetime] = None) -> List[Dict[str, str]]:
         out.append({"key": "social-linkedin-token", "severity": "critical",
                     "title": "LinkedIn rejected the access token",
                     "detail": "Nothing can be posted to LinkedIn until you replace LINKEDIN_ACCESS_TOKEN on the backend."})
+    elif rail and rail.expires_at and rail.expires_at - at < TOKEN_WARNING:
+        days = max(0, (rail.expires_at - at).days)
+        out.append({"key": f"social-linkedin-expiry:{rail.expires_at:%Y-%m-%d}", "severity": "warning",
+                    "title": "LinkedIn token expires " + (f"in {days} day(s)" if days else "today"),
+                    "detail": f"Replace LINKEDIN_ACCESS_TOKEN before {rail.expires_at:%d %b %Y} and set "
+                              "LINKEDIN_TOKEN_EXPIRES_AT to the new date."})
     tickets = [c for c in store.CONVERSATIONS.values() if c.get("status") == "active"  # the customer spoke last
                and (t := _ts(c.get("updatedAt"))) and t < stall]
     if tickets:

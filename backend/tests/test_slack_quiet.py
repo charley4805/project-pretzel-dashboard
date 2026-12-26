@@ -6,7 +6,7 @@ import json
 import httpx
 import pytest
 
-from app.agents import notify, slack_approvals as slack, store
+from app.agents import notify, slack_approvals as slack, social_ops, store
 from app.agents.config import store as config_store
 from app.agents.publisher import LinkedInPublisher, reset_publisher, set_publisher
 
@@ -115,6 +115,62 @@ def test_a_click_on_an_old_card_cannot_use_a_dead_token(monkeypatch):
     linkedin(401)
     run(slack.decide("post_approve", f"{post['id']}|{slack.text_fp(post)}", "Slack: me", ""))
     assert post["status"] == "draft" and "rejected the access token" in notes[0]
+
+
+def buttons(post):
+    return [e["action_id"] for b in slack.card(post)["blocks"] if b["type"] == "actions" for e in b["elements"]]
+
+
+def cancel(post):
+    run(slack.decide("post_cancel", f"{post['id']}|stale-fingerprint", "Slack: me", ""))
+
+
+def test_a_scheduled_card_can_be_cancelled():
+    post = draft(status="scheduled", localSchedule=True, scheduledFor=store.now().isoformat())
+    assert buttons(post) == ["post_cancel"]
+    cancel(post)
+    assert post["status"] == "cancelled" and buttons(post) == []
+    assert "Cancelled by Slack: me" in json.dumps(slack.card(post))
+
+
+@pytest.mark.parametrize("status", ["published", "publishing", "draft"])
+def test_cancel_only_applies_to_a_scheduled_post(monkeypatch, status):
+    notes = []
+
+    async def respond(url, text):
+        notes.append(text)
+
+    monkeypatch.setattr(slack, "_respond", respond)
+    post = draft(status=status)
+    cancel(post)
+    assert post["status"] == status and status in notes[0]
+
+
+def test_cancelling_during_a_batch_stops_the_later_post():
+    due = (store.now() - dt.timedelta(minutes=5)).isoformat()
+    later_due = (store.now() - dt.timedelta(minutes=1)).isoformat()
+    second = draft(status="scheduled", localSchedule=True, scheduledFor=later_due)
+    draft(status="scheduled", localSchedule=True, scheduledFor=due)
+    requests = []
+
+    def linkedin_api(request):
+        requests.append(request)
+        second["status"] = "cancelled"  # the click lands while the first post is in flight
+        return httpx.Response(201, headers={"x-restli-id": "urn:li:share:1"})
+
+    set_publisher(LinkedInPublisher("t", "urn:li:person:1", transport=httpx.MockTransport(linkedin_api)))
+    assert run(social_ops.publish_due()) == 1
+    assert len(requests) == 1 and second["status"] == "cancelled"
+
+
+@pytest.mark.parametrize("days, warned", [(30, False), (6, True)])
+def test_token_expiry_is_announced_a_week_ahead(days, warned):
+    set_publisher(LinkedInPublisher("t", "urn:li:person:1", expires_at=store.now() + dt.timedelta(days=days, hours=1),
+                                    transport=httpx.MockTransport(lambda r: httpx.Response(200))))
+    found = [e for e in run(notify.watch()) if e["key"].startswith("social-linkedin-expiry")]
+    assert bool(found) is warned
+    if warned:
+        assert "in 6 day(s)" in found[0]["title"] and run(notify.watch()) == []
 
 
 def test_slack_check_in_leads_with_the_cause(monkeypatch):
