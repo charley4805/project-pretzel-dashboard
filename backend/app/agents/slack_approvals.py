@@ -33,7 +33,7 @@ import httpx
 
 from app.agents import runtime, slack_channels, social_ops, store
 from app.agents.llm import AgentRuntimeError
-from app.agents.publisher import get_publisher
+from app.agents.publisher import check_tokens, get_publisher, linkedin_rail
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +116,21 @@ def _when(value: Any) -> str:
     return f"<!date^{int(ts.timestamp())}^{{date_short_pretty}} at {{time}}|{ts:%a %d %b %H:%M} UTC>"
 
 
+def _dead_linkedin(post: Dict[str, Any]) -> Optional[str]:
+    """"blocked" when the only place this post could go is a LinkedIn that rejects our token,
+    "partial" when other networks would still get it, None when LinkedIn is fine."""
+    publisher = get_publisher()
+    rail = linkedin_rail(publisher)
+    variants = post.get("variants") or {}
+    if not (rail and rail.token_rejected and "linkedin" in variants):
+        return None
+    others = set(variants) - set(publisher.skipped_for(variants)) - {"linkedin"}
+    return "partial" if others else "blocked"
+
+
+TOKEN_HELP = "LinkedIn rejected the access token. Replace LINKEDIN_ACCESS_TOKEN on the backend"
+
+
 def _delivery_note(post: Dict[str, Any]) -> str:
     """What pressing Approve will really do, so a dry run can't pass for a publish."""
     publisher = get_publisher()
@@ -123,6 +138,8 @@ def _delivery_note(post: Dict[str, Any]) -> str:
         return ":warning: *Dry run:* approving records the post but sends nothing."
     note = f"Approve sends it through *{_esc(getattr(publisher, 'label', publisher.name))}*."
     skipped = publisher.skipped_for(post.get("variants") or {}) if hasattr(publisher, "skipped_for") else {}
+    if _dead_linkedin(post) == "partial":
+        note = f":rotating_light: {TOKEN_HELP}; approving now would post to the other networks only."
     if skipped:
         note += " Will skip " + "; ".join(f"{NAMES.get(p, p)} ({_esc(why)})" for p, why in skipped.items()) + "."
     return note
@@ -198,6 +215,8 @@ def card(post: Dict[str, Any]) -> Dict[str, Any]:
         if post.get("outcomeUnknown"):
             blocks.append(_md(":rotating_light: It may already be live. Check the network, then retry from the "
                               "dashboard."))
+        elif _dead_linkedin(post) == "blocked":
+            blocks.append(_md(f":rotating_light: {TOKEN_HELP}. Approve comes back once it works."))
         else:
             blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": _delivery_note(post)}]})
             buttons.append(_button("Approve", "post_approve", value, style="primary",
@@ -239,6 +258,7 @@ async def sync() -> int:
     if not configured() or not slack_channels.channel_id("social"):
         return 0
     async with _lock("sync"):
+        await check_tokens()  # so a card never offers to publish through a dead token
         written = new = 0
         try:
             for post in list(reversed(store.POSTS)):  # oldest first, so the channel reads in order
@@ -297,6 +317,9 @@ async def decide(action: str, value: str, user: str, response_url: str) -> None:
             elif post.get("outcomeUnknown"):
                 raise AgentRuntimeError("It may already be live. Check the network and retry from the dashboard.", 409)
             else:
+                await check_tokens(max_age=60)
+                if _dead_linkedin(post) == "blocked":
+                    raise AgentRuntimeError(f"{TOKEN_HELP}, then approve.", 503)
                 await social_ops.approve_post(post_id, approved_by=user)
     except AgentRuntimeError as exc:
         await _respond(response_url, str(exc))

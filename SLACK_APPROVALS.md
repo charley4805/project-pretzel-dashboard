@@ -56,6 +56,10 @@ It is one-way: replies in Slack are not read.
 
 ## Behaviour worth knowing
 
+- A problem is announced once, then every `ALERT_REMINDER_DAYS` (7) until it is fixed.
+- If LinkedIn rejects the access token, cards say so and drop Approve until a working token is in place.
+- The Slack check-in leads with what needs fixing and why posts failed; the dashboard has the full report.
+
 - Each card says what Approve will do. **Dry run** means nothing is sent: turn a channel on under
   Settings → Social Agent → Publishing channels.
 - Approving or rejecting in the dashboard updates the Slack card too.
