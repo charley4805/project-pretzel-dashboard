@@ -29,4 +29,4 @@ Besides the roles in the project roles article, a project can have a Bookkeeper,
 ## What are Groups?
 Groups let a company manage several project managers and their projects together, under one group plan.
 
-[OWNER NOTE] The website chat assistant advertises GPS check-in. The check-in records I read store times and notes, not location. Confirm which is true before anyone promises GPS, then delete this paragraph.
+[OWNER NOTE] The app checks GPS distance (75 m) in the browser before a check-in on a mapped project. The server does not verify it and saves no location. Confirm how you want this described.
