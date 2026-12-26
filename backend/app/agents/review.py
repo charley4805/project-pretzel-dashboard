@@ -246,6 +246,33 @@ async def critic(kind: str, draft: str, *, rules: str, facts: str, extra: str = 
 
 
 # ════════════════════════════════════════════════════════════
+# PRODUCT EXPERT (opt-in second gate: EXPERT_GATE=true)
+# ════════════════════════════════════════════════════════════
+
+def expert_gate_on() -> bool:
+    return os.getenv("EXPERT_GATE", "").lower() in ("1", "true", "yes")
+
+
+async def _expert_gate(review: Dict[str, Any], kind: str, draft: str, trusted: List[str]) -> None:
+    """Hold a draft the product expert does not call aligned. Fails closed, like the reviewer."""
+    if not (expert_gate_on() and review["passed"]):
+        return
+    from app.expert import service
+
+    try:
+        out = await service.check(draft, kind=kind, audience="public", context="\n".join(trusted)[:8000],
+                                  trusted=trusted)
+        review["expert"] = {"verdict": out["verdict"], "summary": out["summary"]}
+        if out["verdict"] == "aligned":
+            return
+        found = [f"Product expert: {i.get('claim')}: {i.get('problem')}" for i in out["issues"]]
+        review["issues"] = (review["issues"] + (found or [f"Product expert: {out['summary']}"]))[:8]
+    except Exception as exc:  # noqa: BLE001 - never crash the tick
+        review["issues"] = review["issues"] + [f"Product expert unavailable ({_error_text(exc)}); held for a person"]
+    review["passed"] = False
+
+
+# ════════════════════════════════════════════════════════════
 # ENTRY POINTS
 # ════════════════════════════════════════════════════════════
 
@@ -307,6 +334,9 @@ async def review_post(post: Dict[str, Any], cfg, *, critic_on: bool) -> Dict[str
     post["review"] = _result(text, rule_issues, judged, error, critic_on and not rule_issues)
     if rule_issues:
         post["review"]["passed"] = False
+    if critic_on:
+        await _expert_gate(post["review"], "social post", text,
+                           [post.get("brief") or "", _campaign_text(post), post.get("grounding") or ""])
     return post["review"]
 
 
@@ -338,4 +368,8 @@ async def review_email(msg: Dict[str, Any], lead: Dict[str, Any], cfg, history: 
     msg["review"] = _result(text, rule_issues, judged, error, critic_on and not rule_issues)
     if rule_issues:
         msg["review"]["passed"] = False
+    if critic_on:
+        await _expert_gate(msg["review"], "cold email", text, [
+            cfg.outreach.offer, " ".join(str(lead.get(k) or "") for k in (
+                "name", "role", "company", "industry", "companySize", "location", "painPoint"))])
     return msg["review"]

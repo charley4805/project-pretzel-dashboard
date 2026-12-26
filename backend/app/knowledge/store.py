@@ -311,6 +311,24 @@ async def search(query: str, audience: str = "public", k: int = 6) -> Dict[str, 
     return {"results": results, "mode": mode}
 
 
+async def corpus(audience: str = "public") -> List[Dict[str, Any]]:
+    """Every approved chunk the audience may see, in document order (for full-context reading)."""
+    audiences = ["public"] if audience == "public" else ["public", "internal"]
+    async with _session() as db:
+        rows = (await db.execute(text(
+            "select d.id as doc_id, d.path, d.title, d.audience, d.review_by, c.heading, c.content "
+            "from kb.chunks c join kb.documents d on d.id = c.doc_id "
+            "where d.status = 'approved' and d.audience = any(cast(:a as text[])) "
+            "order by d.path, c.ord"), {"a": audiences})).fetchall()
+    out = []
+    for r in rows:
+        m = dict(r._mapping)
+        m["stale"] = bool(m["review_by"] and m["review_by"] < dt.date.today())
+        m["review_by"] = m["review_by"].isoformat() if m["review_by"] else None
+        out.append(m)
+    return out
+
+
 async def matching_drafts(query: str, limit: int = 3) -> List[Dict[str, Any]]:
     """Drafts (unapproved answers or open questions) that look related: shown, never used."""
     async with _session() as db:
