@@ -21,6 +21,6 @@ Trade skills, service areas, a portfolio with before and after photos, licenses,
 To claim a listing, sign up with the email on file for the business. If it does not match, contact support. Anyone can request removal of a listing with a contact email, and the team reviews it.
 
 ## How are contractors verified?
-[DECIDE: what is checked, by whom and how long it takes. The site says 1 to 3 business days; I found no screen or endpoint that marks a profile verified.]
+Our team checks license and insurance documents by hand. Review takes 1 to 3 business days.
 
 Project Pretzel does not guarantee third-party information. Check a contractor's qualifications yourself before hiring.

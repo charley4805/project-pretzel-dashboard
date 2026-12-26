@@ -17,4 +17,4 @@ review_by: 2027-03-26
 - Group trial: the pricing page says Group Power; the app's plan table and the beta activation grant Group Base.
 - Languages: the pricing page picker and the app support different sets.
 - Plan limits: AI, dashboard, calendar and budgeting limits have no plan check that I found on the feature endpoints themselves.
-- Contractor verification: profiles have verified flags and the site states 1 to 3 business days; no code path I found sets them.
+- Contractor verification is manual (confirmed by the owner, 2026-12-26): no screen or endpoint in the code sets the verified flags.
