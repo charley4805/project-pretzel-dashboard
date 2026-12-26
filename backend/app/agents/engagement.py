@@ -251,6 +251,11 @@ async def draft_reply(item_id: str, instructions: Optional[str] = None) -> Dict[
     item.update(draft=text, originalDraft=original or text, intent=data.get("intent"), worthReplying=worth,
                 flaggedWords=find_prohibited(text, cfg.prohibitedWords), status="skipped" if skip else "drafted",
                 draftSource=source, draftModel=model)
+    from app.agents import review
+
+    # Advisory here: a person sends every X reply, and sees this next to the draft.
+    item["expert"] = None if skip else await review.expert_verdict(
+        "social comment reply", text, context=f"Mention from {item['userHandle']}: {item['content']}")
     persist()
     return item
 

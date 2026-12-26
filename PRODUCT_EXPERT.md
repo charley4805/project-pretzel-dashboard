@@ -47,8 +47,15 @@ documents; its `gaps` field tells you which are missing. While the knowledge bas
 ## Limits
 
 - Advisory: it cannot stop an external agent that ignores it. Inside the dashboard,
-  `EXPERT_GATE=true` makes auto-mode posts and emails wait for a person unless it says `aligned`.
-  It adds one model call per draft.
+  `EXPERT_GATE=true` checks these, at one extra model call per draft:
+
+  | Draft | When the expert does not say `aligned` |
+  |---|---|
+  | Auto-mode social post, cold email | waits for a person |
+  | Support reply asked to send | not sent; kept as a draft |
+  | Support reply draft, X comment reply | warning shown next to the draft |
+
+  It never blocks a person from sending what they have read.
 - Rate limits are in memory, per backend process.
 - Figures are matched by number, not meaning: a right number on the wrong thing is left to the model.
 

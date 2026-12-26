@@ -155,3 +155,52 @@ def test_gate_holds_what_the_expert_rejects(llm, monkeypatch):
     monkeypatch.setenv("EXPERT_GATE", "true")
     asyncio.run(review._expert_gate(result, "social post", "We do x.", []))
     assert result["passed"] is False and result["issues"] == ["Product expert: x: unsupported"]
+
+
+def _ticket(monkeypatch, conv_id):
+    from app.agents import store
+
+    monkeypatch.setitem(store.CONVERSATIONS, conv_id, {
+        "id": conv_id, "userName": "Sam Lee", "email": "sam@example.com", "plan": "free", "priority": "medium",
+        "subject": "Price", "ticketNumber": "TK-1", "status": "active", "unread": 1, "tags": [],
+        "lastMessage": "What does it cost?",
+        "messages": [{"id": "m1", "type": "customer", "content": "What does it cost?", "timestamp": "t"}]})
+    return store.CONVERSATIONS[conv_id]
+
+
+def test_a_support_reply_the_expert_rejects_is_not_sent(llm, monkeypatch):
+    from app.agents import runtime
+
+    conv = _ticket(monkeypatch, "gate-1")
+    monkeypatch.setenv("EXPERT_GATE", "true")
+    llm.data = {"verdict": "revise", "summary": "wrong", "citations": [],
+                "issues": [{"claim": "x", "problem": "unsupported", "fix": "drop"}]}
+    out = asyncio.run(runtime.support_reply("gate-1", send=True))
+    assert out["held"] is True and out["sentMessage"] is None and len(conv["messages"]) == 1
+    assert out["expert"]["issues"] == ["Product expert: x: unsupported"]
+
+    llm.data = {"verdict": "aligned", "summary": "ok", "citations": [], "issues": []}
+    out = asyncio.run(runtime.support_reply("gate-1", send=True))
+    assert out["held"] is False and len(conv["messages"]) == 2
+
+
+def test_support_reply_is_unchanged_with_the_gate_off(llm, monkeypatch):
+    from app.agents import runtime
+
+    conv = _ticket(monkeypatch, "gate-2")
+    out = asyncio.run(runtime.support_reply("gate-2", send=True))
+    assert out["expert"] is None and out["held"] is False and len(conv["messages"]) == 2 and not llm.calls
+
+
+def test_comment_reply_draft_carries_the_verdict(llm, monkeypatch):
+    from app.agents import engagement
+    from app.agents import store
+
+    monkeypatch.setattr(store, "ENGAGEMENT", [{"id": "x-gate", "status": "new", "userHandle": "@sam",
+                                               "userName": "Sam", "content": "Is it free?",
+                                               "createdAt": "2026-12-26T00:00:00Z"}])
+    monkeypatch.setenv("EXPERT_GATE", "true")
+    llm.data = {"verdict": "blocked", "summary": "no", "citations": [], "issues": []}
+    item = asyncio.run(engagement.draft_reply("x-gate"))
+    assert item["status"] == "drafted" and item["expert"]["passed"] is False
+    assert item["expert"]["issues"] == ["Product expert: no"]

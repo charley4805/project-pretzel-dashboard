@@ -253,23 +253,40 @@ def expert_gate_on() -> bool:
     return os.getenv("EXPERT_GATE", "").lower() in ("1", "true", "yes")
 
 
-async def _expert_gate(review: Dict[str, Any], kind: str, draft: str, trusted: List[str]) -> None:
-    """Hold a draft the product expert does not call aligned. Fails closed, like the reviewer."""
-    if not (expert_gate_on() and review["passed"]):
-        return
+async def expert_verdict(kind: str, draft: str, *, context: str = "",
+                         trusted: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
+    """The product expert's view of a public draft; None when the gate is off. Never raises.
+
+    {passed, verdict, summary, issues: [str]}. Fails closed, like the reviewer. `context` describes the
+    situation and supports no claim; `trusted` is text a figure may legitimately come from.
+    """
+    if not expert_gate_on():
+        return None
     from app.expert import service
 
     try:
-        out = await service.check(draft, kind=kind, audience="public", context="\n".join(trusted)[:8000],
-                                  trusted=trusted)
-        review["expert"] = {"verdict": out["verdict"], "summary": out["summary"]}
-        if out["verdict"] == "aligned":
-            return
-        found = [f"Product expert: {i.get('claim')}: {i.get('problem')}" for i in out["issues"]]
-        review["issues"] = (review["issues"] + (found or [f"Product expert: {out['summary']}"]))[:8]
-    except Exception as exc:  # noqa: BLE001 - never crash the tick
-        review["issues"] = review["issues"] + [f"Product expert unavailable ({_error_text(exc)}); held for a person"]
-    review["passed"] = False
+        out = await service.check(draft, kind=kind, audience="public", context=context[-8000:],
+                                  trusted=trusted or [])
+    except Exception as exc:  # noqa: BLE001 - never crash the caller
+        message = f"Product expert unavailable ({_error_text(exc)}); held for a person"
+        return {"passed": False, "verdict": "unverified", "summary": message, "issues": [message]}
+    passed = out["verdict"] == "aligned"
+    found = [f"Product expert: {i.get('claim')}: {i.get('problem')}" for i in out["issues"]]
+    return {"passed": passed, "verdict": out["verdict"], "summary": out["summary"],
+            "issues": [] if passed else (found or [f"Product expert: {out['summary']}"])[:8]}
+
+
+async def _expert_gate(review: Dict[str, Any], kind: str, draft: str, trusted: List[str]) -> None:
+    """Hold a draft the product expert does not call aligned."""
+    if not review["passed"]:
+        return
+    out = await expert_verdict(kind, draft, context="\n".join(trusted), trusted=trusted)
+    if out is None:
+        return
+    review["expert"] = {"verdict": out["verdict"], "summary": out["summary"]}
+    if not out["passed"]:
+        review["issues"] = (review["issues"] + out["issues"])[:8]
+        review["passed"] = False
 
 
 # ════════════════════════════════════════════════════════════

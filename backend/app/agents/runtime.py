@@ -202,7 +202,19 @@ async def support_reply(
         needs_escalation = bool(data.get("needs_escalation"))
         auto_escalated = False
         sent_message = None
+        verdict = None
         if not dry_run:
+            from app.agents import review
+
+            # Only what we retrieved can vouch for a figure; the customer's own messages cannot.
+            verdict = await review.expert_verdict("support reply", data["reply"], context=_transcript(history),
+                                                  trusted=[a["content"] for a in articles])
+        held = bool(send and verdict and not verdict["passed"])
+        send = send and not held
+        if not dry_run:
+            if held:
+                store.log_activity(agent_id, f"Held reply for {conv['ticketNumber']}",
+                                   verdict["summary"][:160], "Held", "amber")
             if send:
                 sent_message = store.append_message(conv, "agent", data["reply"], agent_name)
                 conv["unread"] = 0
@@ -233,6 +245,9 @@ async def support_reply(
         "unconfirmedTopics": unconfirmed,
         "knowledgeGaps": [g.strip() for g in (data.get("knowledge_gaps") or []) if isinstance(g, str) and g.strip()][:5],
         "sentMessage": sent_message,
+        # The product expert's view (EXPERT_GATE). held: asked to send, but it did not pass.
+        "expert": verdict,
+        "held": held,
         "systemPrompt": system if dry_run else None,
         **meta,
     }
