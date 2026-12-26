@@ -3,7 +3,7 @@ import os
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app import auth
-from app.api.routes import admin_analytics, marketing, sales, traffic, gmail_inbox, crm, social, agents, hooks, knowledge, expert
+from app.api.routes import admin_analytics, marketing, sales, traffic, gmail_inbox, crm, social, agents, hooks, knowledge, expert, verifications
 
 app = FastAPI(
     title="Project Pretzel Analytics API",
@@ -42,6 +42,7 @@ app.include_router(crm.router,             prefix="/api/admin/crm",         tags
 app.include_router(social.router,          prefix="/api/admin/social",      tags=["Social"], dependencies=_admin)
 app.include_router(agents.router,           prefix="/api/admin/agents",      tags=["Agents"], dependencies=_admin)
 app.include_router(knowledge.router,        prefix="/api/admin/knowledge",   tags=["Knowledge"], dependencies=_admin)
+app.include_router(verifications.router,    prefix="/api/admin/verifications", tags=["Verifications"], dependencies=_admin)
 
 
 # The product expert: outside /api/admin so other agents can call it with their own key.

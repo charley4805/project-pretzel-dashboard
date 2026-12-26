@@ -1,5 +1,5 @@
 """
-Read-only client for PretzelKnot's REST API (KNOT_API_URL).
+Client for PretzelKnot's REST API (KNOT_API_URL).
 
 Every call returns (data, reason): data is the parsed JSON on a 200, else None
 with a short human-readable reason the dashboard shows in place of the panel.
@@ -52,3 +52,19 @@ async def knot_get(path: str, params: Optional[dict] = None, timeout: float = 5.
         return resp.json(), ""
     except ValueError:
         return _fail(path, "PretzelKnot returned a non-JSON response")
+
+
+async def knot_post(path: str, body: dict, timeout: float = 20.0) -> Tuple[int, Any]:
+    """POST to Knot. Returns (status, parsed JSON or {"error": reason}); 502 if it cannot be reached."""
+    base = os.getenv("KNOT_API_URL", "").rstrip("/")
+    if not base:
+        return 503, {"error": "PretzelKnot not connected (KNOT_API_URL is not set)"}
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.post(f"{base}{path}", json=body, headers=_headers())
+    except httpx.HTTPError as exc:
+        return 502, {"error": f"PretzelKnot unreachable ({type(exc).__name__}). Reload before deciding again."}
+    try:
+        return resp.status_code, resp.json()
+    except ValueError:
+        return resp.status_code, {"error": f"PretzelKnot returned HTTP {resp.status_code}"}
