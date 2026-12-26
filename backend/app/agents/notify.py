@@ -35,7 +35,7 @@ from app.agents.jsonstate import JsonFile
 logger = logging.getLogger(__name__)
 
 _file = JsonFile("ALERTS_STATE_PATH", "alerts-state.json")
-STATE: Dict[str, Any] = {"lastSent": {}, "recent": []}
+STATE: Dict[str, Any] = {"lastSent": {}, "recent": [], "open": {}}  # open: problems already announced
 MAX_RECENT = 100
 STALL_HOURS = 24
 RETRY_AFTER = dt.timedelta(minutes=15)  # when every channel failed, try again this soon, not after the cooldown
@@ -77,18 +77,19 @@ def digest_channels() -> List[str]:
 
 
 def persist() -> None:
-    _file.save({"lastSent": STATE["lastSent"], "recent": STATE["recent"][:MAX_RECENT]})
+    _file.save({"lastSent": STATE["lastSent"], "recent": STATE["recent"][:MAX_RECENT], "open": STATE["open"]})
 
 
 def restore() -> None:
     raw = _file.load()
     STATE["lastSent"].update(raw.get("lastSent") or {})
+    STATE["open"].update(raw.get("open") or {})
     known = {a.get("id") for a in STATE["recent"]}
     STATE["recent"].extend(a for a in raw.get("recent") or [] if isinstance(a, dict) and a.get("id") not in known)
 
 
 def reset() -> None:
-    STATE.update(lastSent={}, recent=[])
+    STATE.update(lastSent={}, recent=[], open={})
 
 
 def _ts(value: Any) -> Optional[dt.datetime]:
@@ -145,11 +146,12 @@ def _dashboard_link() -> str:
 
 async def alert(key: str, title: str, detail: str, *, severity: str = "warning",
                 force: bool = False, to: Optional[List[str]] = None,
-                email_to: Optional[str] = None) -> Optional[Dict[str, Any]]:
+                email_to: Optional[str] = None, chat_detail: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """Record and deliver one alert. Repeats of `key` within the cooldown are dropped. Never raises.
 
     `to` limits delivery to some of the configured channels (default: all of them); `email_to`
-    sends the email channel to that address instead of ALERT_EMAIL."""
+    sends the email channel to that address instead of ALERT_EMAIL; `chat_detail` is a shorter
+    body for Slack, where email and the dashboard keep `detail`."""
     chans = channels() if to is None else list(to)
     now = store.now()
     last = _ts(STATE["lastSent"].get(key))
@@ -157,12 +159,13 @@ async def alert(key: str, title: str, detail: str, *, severity: str = "warning",
         return None
     entry = {"id": f"al-{hashlib.sha256(f'{key}{now}'.encode()).hexdigest()[:10]}", "key": key, "title": title,
              "detail": detail, "severity": severity, "at": now.isoformat(), "delivered": [], "errors": []}
-    text = f"[Pretzel agents] {title}\n{detail}"
+    body = chat_detail or detail
+    text = f"[Pretzel agents] {title}\n{body}"
     for channel in chans:
         try:
             sent_via = channel
             if channel == "webhook":
-                sent_via = await _chat(key, {"text": text, "title": title, "detail": detail, "severity": severity,
+                sent_via = await _chat(key, {"text": text, "title": title, "detail": body, "severity": severity,
                                              "key": key, "at": entry["at"]})
             else:
                 await _send_email(f"[Pretzel agents] {title}", detail + _dashboard_link(), to=email_to)
@@ -186,6 +189,12 @@ async def alert(key: str, title: str, detail: str, *, severity: str = "warning",
 # ════════════════════════════════════════════════════════════
 # WATCHDOG
 # ════════════════════════════════════════════════════════════
+
+def _held_drafts(at: dt.datetime) -> List[Dict[str, Any]]:
+    stall = at - dt.timedelta(hours=STALL_HOURS)
+    return [p for p in store.POSTS if p.get("status") in ("draft", "needs_review")
+            and (t := _ts(p.get("createdAt"))) and t < stall]
+
 
 def conditions(at: Optional[dt.datetime] = None) -> List[Dict[str, str]]:
     """Everything that needs a person right now, as alert candidates (key, title, detail, severity)."""
@@ -230,14 +239,20 @@ def conditions(at: Optional[dt.datetime] = None) -> List[Dict[str, str]]:
         out.append({"key": f"publish-failed:{failed[0]['id']}", "severity": "warning",
                     "title": f"{len(failed)} post(s) failed to publish",
                     "detail": "; ".join(f"{p['id']}: {str(p.get('error'))[:120]}" for p in failed[:3])})
-    held = [p for p in store.POSTS if p.get("status") in ("draft", "needs_review")
-            and (t := _ts(p.get("createdAt"))) and t < stall]
+    held = _held_drafts(at)
     if held:
         out.append({"key": "social-queue-stalled", "severity": "info",
                     "title": f"{len(held)} post draft(s) waiting over a day",
                     "detail": "Posts are waiting for review (Social → Publishing)."
                               + (" Some were held by the quality review: see the reasons on each."
                                  if any((p.get("review") or {}).get("passed") is False for p in held) else "")})
+    from app.agents.publisher import get_publisher, linkedin_rail
+
+    rail = linkedin_rail(get_publisher())
+    if rail and rail.token_rejected:
+        out.append({"key": "social-linkedin-token", "severity": "critical",
+                    "title": "LinkedIn rejected the access token",
+                    "detail": "Nothing can be posted to LinkedIn until you replace LINKEDIN_ACCESS_TOKEN on the backend."})
     tickets = [c for c in store.CONVERSATIONS.values() if c.get("status") == "active"  # the customer spoke last
                and (t := _ts(c.get("updatedAt"))) and t < stall]
     if tickets:
@@ -264,14 +279,71 @@ def conditions(at: Optional[dt.datetime] = None) -> List[Dict[str, str]]:
     return out
 
 
+def _reminder() -> dt.timedelta:
+    try:
+        return dt.timedelta(days=max(0.0, float(os.getenv("ALERT_REMINDER_DAYS", "7"))))
+    except ValueError:
+        return dt.timedelta(days=7)
+
+
 async def watch(at: Optional[dt.datetime] = None) -> List[Dict[str, Any]]:
-    """Raise every current condition (each key at most once per cooldown). Returns what was sent."""
+    """Announce each problem once, then remind every ALERT_REMINDER_DAYS while it stays unfixed.
+    A problem that goes away and comes back is announced again (no sooner than the cooldown)."""
+    from app.agents import slack_approvals
+    from app.agents.publisher import check_tokens
+
+    await check_tokens()
+    at = at or store.now()
+    current = conditions(at)
+    keys = {c["key"] for c in current}
+    changed = any(k not in keys for k in STATE["open"])
+    STATE["open"] = {k: v for k, v in STATE["open"].items() if k in keys}
     sent = []
-    for c in conditions(at):
+    for c in current:
+        # Each draft already has its own card in Slack; don't also nag about the queue.
+        if (c["key"] == "social-queue-stalled" and slack_approvals.configured()
+                and all(p.get("slack") for p in _held_drafts(at))):
+            continue
+        last = _ts(STATE["open"].get(c["key"]))
+        if last and store.now() - last < _reminder():
+            continue
         entry = await alert(c["key"], c["title"], c["detail"], severity=c["severity"])
         if entry:
             sent.append(entry)
+            if entry["delivered"] or not channels():
+                STATE["open"][c["key"]] = entry["at"]
+                changed = True
+    if changed:
+        persist()
     return sent
+
+
+def _short(text: Any, limit: int = 220) -> str:
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def chat_digest(checkin: Dict[str, Any]) -> str:
+    """The check-in for Slack: what's broken and why first, then the numbers and three moves."""
+    s = checkin.get("summary") or {}
+    lines: List[str] = []
+    blockers = sorted((c for c in conditions() if c["severity"] in ("critical", "warning")
+                       and not c["key"].startswith("publish-failed:")), key=lambda c: c["severity"] != "critical")
+    if blockers:
+        lines += ["*Fix first*"] + [f"• {c['title']}: {_short(c['detail'])}" for c in blockers[:3]] + [""]
+    reasons: Dict[str, int] = {}
+    for post in store.POSTS:
+        if post.get("status") == "failed":
+            why = _short(post.get("error") or "no reason recorded", 160)
+            reasons[why] = reasons.get(why, 0) + 1
+    if reasons:
+        lines += ["*Why posts failed*"]
+        lines += [f"• {n} × {why}" for why, n in sorted(reasons.items(), key=lambda r: -r[1])[:3]] + [""]
+    lines.append(_short(s.get("headline"), 300))
+    moves = [_short(m.get("move"), 180) for m in (s.get("nextMoves") or [])[:3]]
+    if moves:
+        lines += ["", "*Do next*"] + [f"{i}. {m}" for i, m in enumerate(moves, 1)]
+    return "\n".join(lines) + _dashboard_link()
 
 
 async def digest(checkin: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -287,6 +359,9 @@ async def digest(checkin: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         lines += ["", "Gaps:"] + [f"- {g}" for g in s["gaps"]]
     if s.get("nextMoves"):
         lines += ["", "Next moves:"] + [f"- {m.get('move')}" for m in s["nextMoves"]]
+    from app.agents import slack_channels
+
     return await alert(f"digest:{checkin.get('date')}", f"Daily check-in {checkin.get('date')}",
                        "\n".join(lines), severity="info", to=chans,
-                       email_to=digest_email() if "email" in chans and digest_email() else None)
+                       email_to=digest_email() if "email" in chans and digest_email() else None,
+                       chat_detail=chat_digest(checkin) if slack_channels.ready() else None)

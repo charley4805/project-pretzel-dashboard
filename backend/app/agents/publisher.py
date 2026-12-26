@@ -244,6 +244,7 @@ class PostizPublisher:
 # ════════════════════════════════════════════════════════════
 
 LINKEDIN_API = "https://api.linkedin.com/rest"
+LINKEDIN_USERINFO = "https://api.linkedin.com/v2/userinfo"
 # LinkedIn versions its REST API monthly and retires each version after about a
 # year; a retired version gets 426. Postiz's production provider pins 202611.
 LINKEDIN_DEFAULT_VERSION = "202611"
@@ -290,6 +291,22 @@ class LinkedInPublisher:
         self._version = version
         self._expires_at = expires_at
         self._transport = transport
+        self.token_rejected = False  # a new token arrives with a redeploy, which builds a new publisher
+        self._checked_at = 0.0
+
+    async def check_token(self, max_age: float = 3600) -> None:
+        """Ask LinkedIn whether the token still works, without posting anything. 401 means it doesn't;
+        403 only means it can't read the profile, which posting doesn't need."""
+        if time.time() - self._checked_at < max_age:
+            return
+        try:
+            async with httpx.AsyncClient(timeout=10, transport=self._transport) as client:
+                resp = await client.get(LINKEDIN_USERINFO, headers={"Authorization": f"Bearer {self._token}"})
+        except httpx.HTTPError as exc:
+            logger.warning("Could not check the LinkedIn token: %s", exc)
+            return
+        if resp.status_code < 500 and resp.status_code != 429:
+            self.token_rejected, self._checked_at = resp.status_code == 401, time.time()
 
     def _headers(self) -> Dict[str, str]:
         return {
@@ -310,7 +327,9 @@ class LinkedInPublisher:
 
     async def status(self) -> Dict[str, Any]:
         reason, ok = None, True
-        if not self.author:
+        if self.token_rejected:
+            ok, reason = False, "LinkedIn rejected the token; generate a new one and update LINKEDIN_ACCESS_TOKEN"
+        elif not self.author:
             ok, reason = False, "Set LINKEDIN_AUTHOR_URN (or LINKEDIN_PERSON_URN) to the person or organization URN to post as"
         elif self._expires_at:
             left = self._expires_at - dt.datetime.now(dt.timezone.utc)
@@ -358,6 +377,7 @@ class LinkedInPublisher:
                                outcome_unknown=True) from exc
 
         if resp.status_code == 401:
+            self.token_rejected, self._checked_at = True, time.time()
             raise PublishError("LinkedIn rejected the token (expired or revoked); generate a new one and "
                                "update LINKEDIN_ACCESS_TOKEN, then retry", 502)
         if resp.status_code == 403:
@@ -371,6 +391,7 @@ class LinkedInPublisher:
         if resp.status_code >= 400:
             raise PublishError(f"LinkedIn {resp.status_code}: {resp.text[:400]}", 502)
 
+        self.token_rejected = False
         urn = resp.headers.get("x-restli-id") or resp.headers.get("x-linkedin-id") or ""
         if not urn:
             raise PublishError("LinkedIn accepted the post but returned no id; check the page", 502,
@@ -390,6 +411,18 @@ class LinkedInPublisher:
 
     async def fetch_states(self, start: dt.datetime, end: dt.datetime) -> List[Dict[str, Any]]:
         return []
+
+
+def linkedin_rail(publisher) -> Optional[LinkedInPublisher]:
+    """The direct LinkedIn publisher inside whatever is configured, if there is one."""
+    rail = getattr(publisher, "rails", {}).get("linkedin", publisher)
+    return rail if isinstance(rail, LinkedInPublisher) else None
+
+
+async def check_tokens(max_age: float = 3600) -> None:
+    rail = linkedin_rail(get_publisher())
+    if rail:
+        await rail.check_token(max_age)
 
 
 def _parse_expiry(raw: str) -> Optional[dt.datetime]:
