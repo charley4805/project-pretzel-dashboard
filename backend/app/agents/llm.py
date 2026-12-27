@@ -118,8 +118,8 @@ class AgentLLM:
         chars = len(system) + len(prompt) + (len(json.dumps(json_schema)) if json_schema else 0)
         run_id = spend.reserve(purpose, spend.estimate(model, chars, max_tokens), essential)
         if run_id is None:
-            raise AgentRuntimeError("This month's AI budget is used up; this waits until next month (UTC) "
-                                    "or a higher AGENT_MONTHLY_BUDGET_USD", 429)
+            raise AgentRuntimeError("The AI budget is used up for today or this month (UTC); this waits, or "
+                                    "raise AGENT_DAILY_BUDGET_USD / AGENT_MONTHLY_BUDGET_USD", 429)
         started = time.monotonic()
         # Until we hear back, the call may have been billed: an unknown outcome is charged in full.
         bill: Dict[str, Any] = {"model": model, "status": "unknown", "cost": None, "usage": None}

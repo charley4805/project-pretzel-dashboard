@@ -15,6 +15,7 @@ from app.agents.llm import AgentLLM, AgentRuntimeError
 def ledger(tmp_path, monkeypatch):
     monkeypatch.setenv("SPEND_STATE_PATH", str(tmp_path / "spend.json"))
     monkeypatch.setenv("AGENT_RUNS_PATH", str(tmp_path / "runs.jsonl"))
+    monkeypatch.setenv("AGENT_DAILY_BUDGET_USD", "off")  # tests that need the daily cap set it
     spend.reset()
     yield tmp_path
     spend.reset()
@@ -93,6 +94,23 @@ def test_the_cap_covers_the_calendar_month_not_the_day(monkeypatch):
     assert spend.report()["state"] == "essential_only"
     at = dt.datetime(2027, 2, 1, tzinfo=dt.timezone.utc)
     assert spend.spent_this_month() == 0 and spend.reserve("x", 0.05, True)
+
+
+def test_a_call_must_fit_under_the_daily_cap_too(monkeypatch, ledger):
+    monkeypatch.delenv("AGENT_DAILY_BUDGET_USD")
+    at = dt.datetime(2027, 1, 5, tzinfo=dt.timezone.utc)
+    monkeypatch.setattr(spend, "_now", lambda: at)
+    assert spend.daily_budget() == 1.0
+    spend.settle(spend.reserve("x", 0.0, True), "x", "claude-opus-5-5", "ok", cost=0.79)
+    assert spend.reserve("social.post", 0.05, False) is None
+    assert runs(ledger)[-1]["limit"] == "day"
+    run_id = spend.reserve("support.reply", 0.05, True)
+    spend.settle(run_id, "support.reply", "claude-opus-5-5", "ok", cost=0.05)
+    report = spend.report()
+    assert (report["dayState"], report["monthState"], report["state"]) == ("essential_only", "ok", "essential_only")
+    assert any(c["title"].endswith("today's AI budget") for c in notify.conditions())
+    at = dt.datetime(2027, 1, 6, tzinfo=dt.timezone.utc)
+    assert spend.reserve("social.post", 0.05, False)
 
 
 def test_calls_in_flight_count_against_the_cap(monkeypatch):

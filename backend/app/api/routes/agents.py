@@ -543,7 +543,7 @@ async def reset_sales_breaker(session: dict = Depends(require_admin)):
 
 @router.get("/spend")
 async def get_spend(days: int = 14):
-    """This month's AI spend against the cap, and totals by purpose for recent days."""
+    """AI spend against the daily and monthly caps, and totals by purpose for recent days."""
     from app.agents import spend
 
     return spend.report(days=max(1, min(days, 90)))
