@@ -1,5 +1,5 @@
 """
-What the agents cost, and the daily cap on it (roadmap stage 1: measure).
+What the agents cost, and the monthly cap on it (roadmap stage 1: measure).
 
     AgentLLM.generate() ──▶ reserve(worst case) ──▶ Claude ──▶ settle(real tokens)
                                │ over budget                       │
@@ -8,9 +8,9 @@ What the agents cost, and the daily cap on it (roadmap stage 1: measure).
     person approves/rejects ─┐
     email or post goes out ──┴─▶ event() ──▶ agent-runs.jsonl   (joined to the call by runId)
 
-    AGENT_DAILY_BUDGET_USD   cap per UTC day (default 10; "off" removes it; 0 blocks every call)
+    AGENT_MONTHLY_BUDGET_USD cap per UTC calendar month (default 30; "off" removes it; 0 blocks every call)
     AGENT_BUDGET_SOFT        share of the cap at which non-essential work stops (default 0.8)
-    SPEND_STATE_PATH         daily totals (default: next to AGENT_CONFIG_PATH)
+    SPEND_STATE_PATH         totals per day (default: next to AGENT_CONFIG_PATH)
     AGENT_RUNS_PATH          run log (default: next to AGENT_CONFIG_PATH)
 
 Essential work (answering customers, reading prospects' replies) may use the whole cap; everything
@@ -41,7 +41,7 @@ PRICES = {
 }
 HAIKU_LONG_PROMPT = 100_000          # above this many prompt tokens Haiku 5.5 costs five times more
 UNKNOWN_PRICE = (4.0, 20.0, 0.20, 5.0)   # a model we don't know is priced as the dearest one we do
-DEFAULT_BUDGET_USD = 10.0
+DEFAULT_BUDGET_USD = 30.0
 KEEP_DAYS = 90
 MAX_LOG_BYTES = 20_000_000           # then rotated once to .1
 
@@ -69,13 +69,13 @@ def _today() -> str:
 
 
 def budget() -> Optional[float]:
-    raw = os.getenv("AGENT_DAILY_BUDGET_USD", "").strip().lower()
+    raw = os.getenv("AGENT_MONTHLY_BUDGET_USD", "").strip().lower()
     if raw in ("off", "none", "unlimited"):
         return None
     try:
         value = float(raw) if raw else DEFAULT_BUDGET_USD
     except ValueError:
-        logger.error("AGENT_DAILY_BUDGET_USD=%r is not a number; using %s", raw, DEFAULT_BUDGET_USD)
+        logger.error("AGENT_MONTHLY_BUDGET_USD=%r is not a number; using %s", raw, DEFAULT_BUDGET_USD)
         return DEFAULT_BUDGET_USD
     return max(value, 0.0) if value == value else DEFAULT_BUDGET_USD   # NaN would disable the cap
 
@@ -141,6 +141,12 @@ def spent_today() -> float:
         return float((_load().get(_today()) or {}).get("costUsd") or 0.0)
 
 
+def spent_this_month() -> float:
+    month = _today()[:7]
+    with _lock:
+        return sum(float(v.get("costUsd") or 0.0) for d, v in _load().items() if d.startswith(month))
+
+
 def _append(line: Dict[str, Any]) -> None:
     path = _log.path()
     if path is None:
@@ -165,12 +171,12 @@ def event(kind: str, **fields: Any) -> None:
 
 
 def reserve(purpose: str, amount: float, essential: bool) -> Optional[str]:
-    """Hold `amount` against today's cap. Returns a run id, or None when the call must not happen."""
+    """Hold `amount` against this month's cap. Returns a run id, or None when the call must not happen."""
     with _lock:
         cap = budget()
         if cap is not None:
             limit = cap if essential else cap * soft_share()
-            if spent_today() + sum(_reserved.values()) + amount > limit:
+            if spent_this_month() + sum(_reserved.values()) + amount > limit:
                 _day(_today())["blocked"] += 1
                 _save()
                 event("call", purpose=purpose, status="blocked", costUsd=0.0)
@@ -202,12 +208,13 @@ def _save() -> None:
 
 def report(days: int = 14) -> Dict[str, Any]:
     with _lock:
-        cap, spent = budget(), spent_today()
+        cap, spent = budget(), spent_this_month()
         today = _load().get(_today()) or {}
         state = "off"
         if cap is not None:
             state = "stopped" if spent >= cap else "essential_only" if spent >= cap * soft_share() else "ok"
         history: List[Dict[str, Any]] = [{"date": d, **v} for d, v in sorted(_load().items(), reverse=True)[:days]]
-        return {"date": _today(), "spentUsd": round(spent, 4), "budgetUsd": cap,
+        return {"date": _today(), "month": _today()[:7], "spentUsd": round(spent, 4),
+                "spentTodayUsd": round(spent_today(), 4), "budgetUsd": cap,
                 "softLimitUsd": None if cap is None else round(cap * soft_share(), 4), "state": state,
                 "blockedToday": today.get("blocked", 0), "persistent": _totals.persistent(), "days": history}

@@ -1,5 +1,6 @@
-"""The daily AI budget and the run log."""
+"""The monthly AI budget and the run log."""
 import asyncio
+import datetime as dt
 import json
 from types import SimpleNamespace as NS
 
@@ -62,7 +63,7 @@ def test_totals_survive_a_restart():
 
 
 def test_over_the_cap_nothing_is_sent_to_claude(monkeypatch, ledger):
-    monkeypatch.setenv("AGENT_DAILY_BUDGET_USD", "0")
+    monkeypatch.setenv("AGENT_MONTHLY_BUDGET_USD", "0")
 
     async def create(**kw):
         raise AssertionError("must not be called")
@@ -74,7 +75,7 @@ def test_over_the_cap_nothing_is_sent_to_claude(monkeypatch, ledger):
 
 
 def test_soft_limit_keeps_the_rest_for_essential_work(monkeypatch):
-    monkeypatch.setenv("AGENT_DAILY_BUDGET_USD", "1")
+    monkeypatch.setenv("AGENT_MONTHLY_BUDGET_USD", "1")
     spend.settle(spend.reserve("x", 0.0, True), "x", "claude-opus-5-5", "ok", cost=0.85)
     with pytest.raises(AgentRuntimeError):
         call(llm_with(reply()))
@@ -83,16 +84,27 @@ def test_soft_limit_keeps_the_rest_for_essential_work(monkeypatch):
     assert any(c["key"].startswith("budget:") for c in notify.conditions())
 
 
+def test_the_cap_covers_the_calendar_month_not_the_day(monkeypatch):
+    at = dt.datetime(2027, 1, 5, tzinfo=dt.timezone.utc)
+    monkeypatch.setattr(spend, "_now", lambda: at)
+    spend.settle(spend.reserve("x", 0.0, True), "x", "claude-opus-5-5", "ok", cost=29.99)
+    at = dt.datetime(2027, 1, 31, 23, 0, tzinfo=dt.timezone.utc)
+    assert spend.spent_today() == 0 and spend.reserve("x", 0.05, True) is None
+    assert spend.report()["state"] == "essential_only"
+    at = dt.datetime(2027, 2, 1, tzinfo=dt.timezone.utc)
+    assert spend.spent_this_month() == 0 and spend.reserve("x", 0.05, True)
+
+
 def test_calls_in_flight_count_against_the_cap(monkeypatch):
-    monkeypatch.setenv("AGENT_DAILY_BUDGET_USD", "1")
+    monkeypatch.setenv("AGENT_MONTHLY_BUDGET_USD", "1")
     assert spend.reserve("a", 0.6, True)
     assert spend.reserve("b", 0.6, True) is None
 
 
 def test_budget_setting(monkeypatch):
-    assert spend.budget() == 10.0
-    for raw, want in (("off", None), ("2.5", 2.5), ("-1", 0.0), ("lots", 10.0), ("nan", 10.0)):
-        monkeypatch.setenv("AGENT_DAILY_BUDGET_USD", raw)
+    assert spend.budget() == 30.0
+    for raw, want in (("off", None), ("2.5", 2.5), ("-1", 0.0), ("lots", 30.0), ("nan", 30.0)):
+        monkeypatch.setenv("AGENT_MONTHLY_BUDGET_USD", raw)
         assert spend.budget() == want
 
 
@@ -150,4 +162,4 @@ def test_spend_endpoint_needs_a_login():
     assert client.get("/api/admin/agents/spend").status_code == 401
     assert client.post("/api/auth/login", json={"email": "admin@example.com", "password": "correct horse"}).status_code == 200
     body = client.get("/api/admin/agents/spend").json()
-    assert body["budgetUsd"] == 10.0 and body["state"] == "ok"
+    assert body["budgetUsd"] == 30.0 and body["state"] == "ok"

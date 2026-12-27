@@ -209,10 +209,10 @@ def conditions(at: Optional[dt.datetime] = None) -> List[Dict[str, str]]:
     money = spend.report(days=0)
     if money["state"] in ("essential_only", "stopped"):
         stopped = money["state"] == "stopped"
-        out.append({"key": f"budget:{money['date']}:{money['state']}", "severity": "critical" if stopped else "warning",
-                    "title": "Agents hit today's AI budget" if stopped else "Agents are near today's AI budget",
-                    "detail": f"${money['spentUsd']:.2f} of ${money['budgetUsd']:.2f} (UTC day). "
-                              + ("Every AI call waits until tomorrow." if stopped else
+        out.append({"key": f"budget:{money['month']}:{money['state']}", "severity": "critical" if stopped else "warning",
+                    "title": "Agents hit this month's AI budget" if stopped else "Agents are near this month's AI budget",
+                    "detail": f"${money['spentUsd']:.2f} of ${money['budgetUsd']:.2f} ({money['month']}, UTC). "
+                              + ("Every AI call waits until next month." if stopped else
                                  "Only customer replies still run; marketing and sales drafting waits.")})
 
     lead_cfg = config_store.get("leadgen")
