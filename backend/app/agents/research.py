@@ -378,7 +378,8 @@ async def _extract(host: str, pages: List[Tuple[str, str]]) -> Dict[str, Any]:
         raise ResearchError("error", "Claude unavailable")
     doc = "\n\n".join(f'<page url="{u}">\n{t}\n</page>' for u, t in pages)
     result = await llm.generate(system=RESEARCH_SYSTEM, prompt=f"Company website: {host}\n\n{doc}",
-                                max_tokens=2000, model=RESEARCH_MODEL, effort="low", json_schema=RESEARCH_SCHEMA)
+                                max_tokens=2000, model=RESEARCH_MODEL, effort="low", json_schema=RESEARCH_SCHEMA,
+                                purpose="sales.research")
     data = result.data or {}
     facts = verified_facts(data.get("facts") or [], pages)
     page_blob = _norm(" ".join(t for _, t in pages))

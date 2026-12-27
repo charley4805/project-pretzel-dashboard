@@ -29,7 +29,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from app.agents import runtime, social_state, store
+from app.agents import runtime, social_state, spend, store
 from app.agents.config import SocialConfig
 from app.agents.config import store as config_store
 from app.agents.llm import AgentRuntimeError
@@ -257,6 +257,7 @@ async def approve_post(post_id: str, *, when: Optional[dt.datetime] = None, now:
 
 def _mark_failed(post: Dict[str, Any], exc: Exception) -> None:
     post["status"], post["error"], post["failedAt"] = "failed", str(exc), store.now().isoformat()
+    spend.event("outcome", itemId=post.get("id"), runId=post.get("runId"), result="publish_failed", channel="social")
     if getattr(exc, "outcome_unknown", False):
         post["outcomeUnknown"] = True
     store.log_activity(store.ROUTING["social_post"], "Publish failed", f"{post['id']}: {str(exc)[:80]}", "Failed", "red")
@@ -266,6 +267,7 @@ def _mark_failed(post: Dict[str, Any], exc: Exception) -> None:
 def _mark_published(post: Dict[str, Any], result: Dict[str, Any], *, approved_by: Optional[str] = None,
                     publisher: Optional[str] = None) -> None:
     ts = store.now().isoformat()
+    spend.event("outcome", itemId=post.get("id"), runId=post.get("runId"), result="published", channel="social")
     post.update({
         "status": "published",
         "scheduledFor": post.get("scheduledFor") or ts,
@@ -421,6 +423,8 @@ def apply_external_states(records: List[Dict[str, Any]]) -> int:
             if before != "failed":
                 post["failedAt"] = store.now().isoformat()
         if post["status"] != before:
+            spend.event("outcome", itemId=post.get("id"), runId=post.get("runId"), channel="social",
+                        result="published" if post["status"] == "published" else "publish_failed")
             agent_id = store.ROUTING["social_post"]
             if post["status"] == "published":
                 links = ", ".join(post.get("releaseUrls", {}).values())

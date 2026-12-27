@@ -159,7 +159,8 @@ async def ask(question: str, *, audience: str = "public", context: str = "") -> 
         "of every source you used. Put ids only in citations, not in the answer text."
     )
     result = await get_llm().generate(system=system_prompt(audience, got["sources"]), prompt=prompt,
-                                      max_tokens=8000, model=model(), effort=effort(), json_schema=ANSWER_SCHEMA)
+                                      max_tokens=8000, model=model(), effort=effort(), json_schema=ANSWER_SCHEMA,
+                                      purpose="expert.ask")
     data = result.data or {}
     status, answer = data.get("status") or "unknown", (data.get("answer") or "").strip()
     citations = _cited(data.get("citations"), got["sources"])
@@ -186,10 +187,11 @@ def rule_issues(draft: str, sources: Dict[str, Dict[str, Any]], trusted: List[st
 
 
 async def check(draft: str, *, kind: str = "action", audience: str = "public", context: str = "",
-                trusted: Optional[List[str]] = None) -> Dict[str, Any]:
+                trusted: Optional[List[str]] = None, essential: bool = False) -> Dict[str, Any]:
     """Does this draft or planned action fit the product? Never "aligned" unless everything agrees.
 
     `trusted` is for in-process callers only (lead records, briefs): extra text a figure may come from.
+    So is `essential` (spend the budget reserve): never set it from an API request.
     """
     base: Dict[str, Any] = {"audience": audience, "kind": kind, "citations": []}
     try:
@@ -215,7 +217,8 @@ async def check(draft: str, *, kind: str = "action", audience: str = "public", c
         "the owner, breaks a safety or audience rule, or contradicts the product)."
     )
     result = await get_llm().generate(system=system_prompt(audience, got["sources"]), prompt=prompt,
-                                      max_tokens=8000, model=model(), effort=effort(), json_schema=CHECK_SCHEMA)
+                                      max_tokens=8000, model=model(), effort=effort(), json_schema=CHECK_SCHEMA,
+                                      purpose="expert.check", essential=essential)
     data = result.data or {}
     verdict = data.get("verdict") or "unverified"
     issues = rules + [i for i in data.get("issues") or [] if isinstance(i, dict)][:8]

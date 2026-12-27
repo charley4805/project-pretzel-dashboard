@@ -18,6 +18,8 @@ os.environ.update(
 os.environ["SOCIAL_AUTOPILOT_LOOP"] = "false"
 os.environ["ORCHESTRATOR_LOOP"] = "false"
 os.environ.pop("ORCHESTRATOR_STATE_PATH", None)
+for _k in ("SPEND_STATE_PATH", "AGENT_RUNS_PATH", "AGENT_MONTHLY_BUDGET_USD", "AGENT_BUDGET_SOFT"):
+    os.environ.pop(_k, None)
 # Never fetch real websites from tests; research tests opt in and fake the fetch.
 os.environ["LEAD_RESEARCH"] = "false"
 os.environ.pop("FACTS_STATE_PATH", None)

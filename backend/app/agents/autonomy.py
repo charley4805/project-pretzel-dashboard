@@ -22,7 +22,7 @@ import logging
 import os
 from typing import Any, Dict, List, Optional
 
-from app.agents import store
+from app.agents import spend, store
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +73,8 @@ def record(item: Dict[str, Any], original: Optional[str], final: Optional[str], 
         decision["outcome"] = "approved_unchanged" if a == b else "approved_edited"
         decision["editRatio"] = round(1 - difflib.SequenceMatcher(None, a, b).ratio(), 3)
     item["humanDecision"] = decision
+    spend.event("decision", itemId=item.get("id"), runId=item.get("runId"), outcome=decision["outcome"],
+                editRatio=decision.get("editRatio"), by=by)
 
 
 def post_text(variants: Optional[Dict[str, str]]) -> Optional[str]:

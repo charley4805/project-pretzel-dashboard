@@ -29,7 +29,7 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
-from app.agents import store
+from app.agents import spend, store
 from app.agents.jsonstate import JsonFile
 from app.agents.llm import AgentRuntimeError, get_llm
 
@@ -234,13 +234,14 @@ async def draft_reply(item_id: str, instructions: Optional[str] = None) -> Dict[
                        + f"Mention from {item['userHandle']} ({item['userName']}):\n{item['content']}\n"
                        + (f"\nOperator guidance: {instructions}\n" if instructions else "")
                        + "\nWrite our reply.",
-                max_tokens=1000, model=cfg.model, effort=cfg.effort, json_schema=REPLY_SCHEMA)
+                max_tokens=1000, model=cfg.model, effort=cfg.effort, json_schema=REPLY_SCHEMA,
+                purpose="engagement.reply")
             data = result.data or {}
-            source, model = result.source, result.model
+            source, model, run_id = result.source, result.model, result.run_id
         else:
             data = {"reply": f"{item['userHandle']} thanks for the mention! What are you building right now?",
                     "intent": "other", "worthReplying": True}
-            source, model = "template", None
+            source, model, run_id = "template", None, ""
     text = (data.get("reply") or "")[:280]
     # A redraft keeps the agent's first attempt as the original (see sales_ops.draft_email).
     original = item.get("originalDraft") if item.get("status") == "drafted" and not item.get("humanDecision") else None
@@ -256,7 +257,7 @@ async def draft_reply(item_id: str, instructions: Optional[str] = None) -> Dict[
         "social comment reply", text, context=f"Mention from {item['userHandle']}: {item['content']}")
     item.update(draft=text, originalDraft=original or text, intent=data.get("intent"), worthReplying=worth,
                 flaggedWords=find_prohibited(text, cfg.prohibitedWords), status="skipped" if skip else "drafted",
-                draftSource=source, draftModel=model, expert=expert)
+                draftSource=source, draftModel=model, runId=run_id, expert=expert)
     persist()
     return item
 

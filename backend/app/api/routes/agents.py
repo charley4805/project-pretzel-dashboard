@@ -541,6 +541,14 @@ async def reset_sales_breaker(session: dict = Depends(require_admin)):
 # AUTONOMY + ALERTS
 # ════════════════════════════════════════════════════════════
 
+@router.get("/spend")
+async def get_spend(days: int = 14):
+    """This month's AI spend against the cap, and totals by purpose for recent days."""
+    from app.agents import spend
+
+    return spend.report(days=max(1, min(days, 90)))
+
+
 @router.get("/autonomy/readiness")
 async def get_autonomy_readiness():
     """Per channel: how often people send drafts unedited, and whether it has earned auto mode."""

@@ -17,11 +17,13 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
 
+from app.agents import spend
 from app.agents.config import DEFAULT_EFFORT, DEFAULT_MODEL, MODELS
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -42,6 +44,7 @@ class LLMResult:
     source: str  # "claude" | "template"
     usage: Dict[str, Any] = field(default_factory=dict)
     data: Optional[Dict[str, Any]] = None  # parsed JSON when a schema was requested
+    run_id: str = ""  # joins this call to decisions and outcomes in the run log
 
 
 class AgentLLM:
@@ -93,6 +96,8 @@ class AgentLLM:
         model: Optional[str] = None,
         effort: Optional[str] = None,
         json_schema: Optional[Dict[str, Any]] = None,
+        purpose: str = "unlabelled",
+        essential: bool = False,  # may spend past the soft limit, up to the cap
     ) -> LLMResult:
         if not self.available:
             raise AgentRuntimeError(self._init_error or "LLM unavailable", status_code=503)
@@ -110,51 +115,69 @@ class AgentLLM:
             # model inside the same call instead of returning nothing.
             extra = {"betas": [FALLBACK_BETA], "fallbacks": "default"}
 
+        chars = len(system) + len(prompt) + (len(json.dumps(json_schema)) if json_schema else 0)
+        run_id = spend.reserve(purpose, spend.estimate(model, chars, max_tokens), essential)
+        if run_id is None:
+            raise AgentRuntimeError("This month's AI budget is used up; this waits until next month (UTC) "
+                                    "or a higher AGENT_MONTHLY_BUDGET_USD", 429)
+        started = time.monotonic()
+        # Until we hear back, the call may have been billed: an unknown outcome is charged in full.
+        bill: Dict[str, Any] = {"model": model, "status": "unknown", "cost": None, "usage": None}
         try:
-            response = await self._client.beta.messages.create(
-                model=model,
-                max_tokens=max_tokens,
-                # The system prompt only changes when Settings or the company facts change
-                # (prompts.py), so it is cached: repeat calls pay ~10% for it. Prompts under the
-                # model's minimum cacheable length simply aren't cached; nothing breaks.
-                system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-                messages=[{"role": "user", "content": prompt}],
-                output_config=output_config,
-                **extra,
-            )
-        except anthropic.AuthenticationError as exc:
-            raise AgentRuntimeError(f"Anthropic auth failed: {exc.message}", 503) from exc
-        except anthropic.RateLimitError as exc:
-            raise AgentRuntimeError("Anthropic rate limit hit — retry shortly", 429) from exc
-        except anthropic.BadRequestError as exc:
-            raise AgentRuntimeError(f"Anthropic rejected the request: {exc.message}", 502) from exc
-        except anthropic.APIStatusError as exc:
-            raise AgentRuntimeError(f"Anthropic API error ({exc.status_code})", 502) from exc
-        except anthropic.APIConnectionError as exc:
-            raise AgentRuntimeError("Could not reach the Anthropic API", 504) from exc
-
-        if response.stop_reason == "refusal":
-            raise AgentRuntimeError("The model declined this request", 422)
-
-        text = "".join(b.text for b in response.content if b.type == "text").strip()
-        if response.stop_reason == "max_tokens" and json_schema is not None:
-            raise AgentRuntimeError("Model output was truncated", 502)
-
-        data = None
-        if json_schema is not None:
             try:
-                data = json.loads(text)
-            except json.JSONDecodeError as exc:
-                raise AgentRuntimeError("Model returned invalid JSON", 502) from exc
+                response = await self._client.beta.messages.create(
+                    model=model,
+                    max_tokens=max_tokens,
+                    # The system prompt only changes when Settings or the company facts change
+                    # (prompts.py), so it is cached: repeat calls pay ~10% for it. Prompts under the
+                    # model's minimum cacheable length simply aren't cached; nothing breaks.
+                    system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+                    messages=[{"role": "user", "content": prompt}],
+                    output_config=output_config,
+                    **extra,
+                )
+            except anthropic.APIStatusError as exc:
+                bill.update(status="api_error", cost=0.0)  # an error response is not billed
+                if isinstance(exc, anthropic.AuthenticationError):
+                    raise AgentRuntimeError(f"Anthropic auth failed: {exc.message}", 503) from exc
+                if isinstance(exc, anthropic.RateLimitError):
+                    raise AgentRuntimeError("Anthropic rate limit hit — retry shortly", 429) from exc
+                if isinstance(exc, anthropic.BadRequestError):
+                    raise AgentRuntimeError(f"Anthropic rejected the request: {exc.message}", 502) from exc
+                raise AgentRuntimeError(f"Anthropic API error ({exc.status_code})", 502) from exc
+            except anthropic.APIConnectionError as exc:
+                raise AgentRuntimeError("Could not reach the Anthropic API", 504) from exc
 
-        usage = {
-            "input_tokens": getattr(response.usage, "input_tokens", None),
-            "output_tokens": getattr(response.usage, "output_tokens", None),
-            "cache_read_input_tokens": getattr(response.usage, "cache_read_input_tokens", None),
-            "cache_creation_input_tokens": getattr(response.usage, "cache_creation_input_tokens", None),
-        }
-        return LLMResult(text=text, model=response.model, source="claude", usage=usage, data=data)
+            bill.update(model=response.model, usage=response.usage, status="ok",
+                        cost=spend.cost_of(response.usage, response.model))
 
+            if response.stop_reason == "refusal":
+                bill["status"] = "refusal"
+                raise AgentRuntimeError("The model declined this request", 422)
+
+            text = "".join(b.text for b in response.content if b.type == "text").strip()
+            if response.stop_reason == "max_tokens" and json_schema is not None:
+                bill["status"] = "truncated"
+                raise AgentRuntimeError("Model output was truncated", 502)
+
+            data = None
+            if json_schema is not None:
+                try:
+                    data = json.loads(text)
+                except json.JSONDecodeError as exc:
+                    bill["status"] = "invalid_json"
+                    raise AgentRuntimeError("Model returned invalid JSON", 502) from exc
+
+            usage = {
+                "input_tokens": getattr(response.usage, "input_tokens", None),
+                "output_tokens": getattr(response.usage, "output_tokens", None),
+                "cache_read_input_tokens": getattr(response.usage, "cache_read_input_tokens", None),
+                "cache_creation_input_tokens": getattr(response.usage, "cache_creation_input_tokens", None),
+            }
+            return LLMResult(text=text, model=response.model, source="claude", usage=usage, data=data,
+                             run_id=run_id)
+        finally:
+            spend.settle(run_id, purpose, ms=int((time.monotonic() - started) * 1000), **bill)
 
 _llm: Optional[AgentLLM] = None
 

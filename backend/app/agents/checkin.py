@@ -335,7 +335,7 @@ async def write(reports: List[Dict[str, Any]], pace: Optional[Dict[str, Any]],
     }, default=str)
     try:
         result = await llm.generate(system=CHECKIN_SYSTEM, prompt=prompt, max_tokens=1200,
-                                    effort="low", json_schema=CHECKIN_SCHEMA)
+                                    effort="low", json_schema=CHECKIN_SCHEMA, purpose="checkin")
     except AgentRuntimeError as exc:
         return fallback, "template", str(exc)
     data = result.data or {}

@@ -46,7 +46,7 @@ from email.message import EmailMessage
 from email.utils import formataddr
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.agents import facts, gmail_tickets, store
+from app.agents import facts, gmail_tickets, spend, store
 from app.agents.config import LeadgenConfig
 from app.agents.config import store as config_store
 from app.agents.jsonstate import JsonFile
@@ -427,23 +427,24 @@ async def draft_email(lead: Dict[str, Any], *, instructions: Optional[str] = Non
                       + (f"Write touch {touch} (a follow-up in the same thread; no reply yet)." if history
                          else "Write the first email."))
             result = await llm.generate(system=sales_system(c), prompt=prompt, max_tokens=1500,
-                                        model=c.model, effort=c.outreach.draftEffort, json_schema=EMAIL_SCHEMA)
+                                        model=c.model, effort=c.outreach.draftEffort, json_schema=EMAIL_SCHEMA,
+                                        purpose="sales.email")
             data = result.data or {}
-            source, model = result.source, result.model
+            source, model, run_id = result.source, result.model, result.run_id
         else:
             first = (lead.get("name") or "there").split()[0]
             data = {"subject": f"quick question for {lead.get('company') or first}",
                     "body": f"Hi {first},\n\nDo change orders and job updates still live across texts and email "
                             f"at {lead.get('company') or 'your company'}? Pretzel keeps each project's messages, "
                             "documents and budget in one place.\n\nWorth a 2-minute look?"}
-            source, model = "template", None
+            source, model, run_id = "template", None, ""
     subject = (data.get("subject") or "").strip()[:120]
     if touch > 1 and history:
         first_subject = history[0]["subject"]
         subject = first_subject if first_subject.lower().startswith("re:") else f"Re: {first_subject}"
     msg = {"id": _id("om"), "leadId": lead["id"], "to": norm_email(lead["email"]), "toName": lead.get("name"),
            "touch": touch, "subject": subject, "body": (data.get("body") or "").strip()[:5000],
-           "status": "draft", "source": source, "model": model, "createdAt": store.now().isoformat(),
+           "status": "draft", "source": source, "model": model, "runId": run_id, "createdAt": store.now().isoformat(),
            "researched": (lead.get("research") or {}).get("status") == "ok",
            "angle": angle if source == "claude" else None,  # template output didn't follow it
            "factsVersion": facts.version(),
@@ -672,6 +673,7 @@ async def _send_message(msg: Dict[str, Any], *, force_window: bool = False) -> D
         if exc.status_code == 403:
             gmail_tickets.STATUS["canSend"] = False
         msg.update(status="failed", error=str(exc))
+        spend.event("outcome", itemId=msg.get("id"), runId=msg.get("runId"), result="send_failed", channel="cold_email")
         if getattr(exc, "ambiguous", False):
             # A timeout or 5xx can come after Gmail accepted it: keep the lead blocked until
             # reconcile_unknown() has looked in the Sent folder, or a retry could send it twice.
@@ -722,6 +724,7 @@ def _record_sent(msg: Dict[str, Any], sent: Dict[str, Any], c: LeadgenConfig) ->
                messageIdHeader=sent.get("messageIdHeader"), error=None, outcomeUnknown=False)
     if msg.get("threadId"):
         gmail_tickets.outreach_threads.add(msg["threadId"])
+    spend.event("outcome", itemId=msg.get("id"), runId=msg.get("runId"), result="sent", channel="cold_email")
     STATE["sentByDay"][_today()] = sent_today() + 1
     STATE["sentByDay"] = dict(sorted(STATE["sentByDay"].items())[-60:])
     if lead:
@@ -830,7 +833,8 @@ async def _classify_one(m: Dict[str, str]) -> Tuple[str, str]:
         try:
             result = await llm.generate(system=REPLY_SYSTEM, prompt=f"<reply>\n{text[:3000]}\n</reply>",
                                         max_tokens=300, model=REPLY_CLASSIFIER_MODEL, effort="low",
-                                        json_schema=REPLY_SCHEMA)
+                                        json_schema=REPLY_SCHEMA,
+                                        purpose="sales.classify_reply", essential=True)
             category = (result.data or {}).get("category")
             if category in REPLY_CLASSES:
                 return category, str((result.data or {}).get("reason") or "")[:200]
@@ -868,6 +872,7 @@ async def handle_inbound(lead: Dict[str, Any], inbound: List[Dict[str, str]]) ->
     seen = list(lead.get("seenReplyIds") or [])
     lead["seenReplyIds"] = (seen + [m["id"] for m in inbound if m.get("id") and m["id"] not in seen])[-20:]
     lead.update(lastReplyClass=category, lastReplyReason=reason)
+    spend.event("outcome", leadId=lead.get("id"), result=f"reply_{category}", channel="cold_email")
     seq = lead.get("sequence") or {}
     if category == "bounce":
         suppress(lead["email"], "bounced")
