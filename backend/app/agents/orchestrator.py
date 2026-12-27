@@ -981,7 +981,7 @@ async def write_brief(goal: Dict[str, Any], pace: Dict[str, Any], topics: Option
     }, default=str)
     try:
         result = await llm.generate(system=ORCHESTRATOR_SYSTEM, prompt=prompt, max_tokens=1500,
-                                    effort="low", json_schema=BRIEF_SCHEMA)
+                                    effort="low", json_schema=BRIEF_SCHEMA, purpose="orchestrator.brief")
     except AgentRuntimeError as exc:
         return fallback, "template", str(exc)
     data = result.data or {}

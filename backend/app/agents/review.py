@@ -235,7 +235,8 @@ async def critic(kind: str, draft: str, *, rules: str, facts: str, extra: str = 
     result = await llm.generate(
         system=CRITIC_SYSTEM.format(kind=kind, extra=extra),
         prompt=f"<writer_rules>\n{rules}\n</writer_rules>\n\n<facts>\n{facts}\n</facts>\n\n<draft>\n{draft}\n</draft>",
-        max_tokens=1500, model=REVIEW_MODEL, effort="medium", json_schema=CRITIC_SCHEMA)
+        max_tokens=1500, model=REVIEW_MODEL, effort="medium", json_schema=CRITIC_SCHEMA,
+        purpose="quality.review")
     data = result.data or {}
     score = max(0, min(100, int(data.get("score") or 0)))
     unsupported = [str(x)[:200] for x in data.get("unsupportedClaims") or []][:5]
@@ -266,7 +267,7 @@ async def expert_verdict(kind: str, draft: str, *, context: str = "",
 
     try:
         out = await service.check(draft, kind=kind, audience="public", context=context[-8000:],
-                                  trusted=trusted or [])
+                                  trusted=trusted or [], essential=kind == "support reply")
     except Exception as exc:  # noqa: BLE001 - never crash the caller
         message = f"Product expert unavailable ({_error_text(exc)}); held for a person"
         return {"passed": False, "verdict": "unverified", "summary": message, "issues": [message], "error": True}

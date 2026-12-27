@@ -198,13 +198,22 @@ def _held_drafts(at: dt.datetime) -> List[Dict[str, Any]]:
 
 def conditions(at: Optional[dt.datetime] = None) -> List[Dict[str, str]]:
     """Everything that needs a person right now, as alert candidates (key, title, detail, severity)."""
-    from app.agents import orchestrator, sales_ops
+    from app.agents import orchestrator, sales_ops, spend
     from app.agents.config import store as config_store
     from app.agents.llm import get_llm
 
     at = at or store.now()
     stall = at - dt.timedelta(hours=STALL_HOURS)
     out: List[Dict[str, str]] = []
+
+    money = spend.report(days=0)
+    if money["state"] in ("essential_only", "stopped"):
+        stopped = money["state"] == "stopped"
+        out.append({"key": f"budget:{money['date']}:{money['state']}", "severity": "critical" if stopped else "warning",
+                    "title": "Agents hit today's AI budget" if stopped else "Agents are near today's AI budget",
+                    "detail": f"${money['spentUsd']:.2f} of ${money['budgetUsd']:.2f} (UTC day). "
+                              + ("Every AI call waits until tomorrow." if stopped else
+                                 "Only customer replies still run; marketing and sales drafting waits.")})
 
     lead_cfg = config_store.get("leadgen")
     breaker = sales_ops.STATE.get("breaker")

@@ -74,7 +74,7 @@ async def working(agent_id: str, dry_run: bool = False):
 
 
 def _meta(result) -> Dict[str, Any]:
-    return {"source": result.source, "model": result.model, "usage": result.usage}
+    return {"source": result.source, "model": result.model, "usage": result.usage, "runId": result.run_id}
 
 
 TEMPLATE_META = {"source": "template", "model": None, "usage": {}}
@@ -180,7 +180,8 @@ async def support_reply(
                 + "Write the next support reply to the customer."
             )
             result = await llm.generate(system=system, prompt=prompt, max_tokens=4000,
-                                        model=cfg.model, effort=cfg.effort, json_schema=SUPPORT_SCHEMA)
+                                        model=cfg.model, effort=cfg.effort, json_schema=SUPPORT_SCHEMA,
+                                        purpose="support.reply", essential=True)
             data = result.data or {}
             meta = _meta(result)
         else:
@@ -304,7 +305,7 @@ async def score_lead(lead_data: Dict[str, Any], *, cfg: Optional[LeadgenConfig] 
             result = await llm.generate(
                 system=system,
                 prompt=f"<lead>\n{_lead_brief(lead)}\n</lead>\n\nRate this lead on each dimension.",
-                max_tokens=4000, model=cfg.model, effort=cfg.effort, json_schema=SCORE_SCHEMA,
+                max_tokens=4000, model=cfg.model, effort=cfg.effort, json_schema=SCORE_SCHEMA, purpose="leadgen.score",
             )
             data = result.data or {}
             meta = _meta(result)
@@ -363,7 +364,7 @@ async def draft_outreach(lead_data: Dict[str, Any], channel: str, instructions: 
                     + (f"Operator guidance: {instructions}\n" if instructions else "")
                     + "Write the first-touch outreach message."
                 ),
-                max_tokens=2000, model=cfg.model, effort=cfg.effort, json_schema=OUTREACH_SCHEMA,
+                max_tokens=2000, model=cfg.model, effort=cfg.effort, json_schema=OUTREACH_SCHEMA, purpose="leadgen.outreach",
             )
             data = result.data or {}
             meta = _meta(result)
@@ -481,6 +482,7 @@ async def generate_post(brief: str, platforms: List[str], post_type: str, campai
                     "Write one variant per platform."
                 ),
                 max_tokens=3000, model=cfg.model, effort=cfg.effort, json_schema=_social_schema(platforms),
+                purpose="social.post",
             )
             data = result.data or {}
             meta = _meta(result)
@@ -546,7 +548,7 @@ async def _shorten(system: str, variants: Dict[str, str], platforms: List[str], 
         prompt=("These post variants are too long for their platform. Rewrite each one to at most the given "
                 "number of characters (on twitter every link counts as 23). Keep the point, the voice and the "
                 "call to action; cut words, not meaning. Copy any link exactly as written.\n\n" + drafts),
-        max_tokens=3000, model=cfg.model, effort=cfg.effort,
+        max_tokens=3000, model=cfg.model, effort=cfg.effort, purpose="social.shorten",
         json_schema={"type": "object",
                      "properties": {"variants": {"type": "object",
                                                  "properties": {p: {"type": "string"} for p in platforms},
