@@ -294,6 +294,10 @@ class LinkedInPublisher:
         self.token_rejected = False  # a new token arrives with a redeploy, which builds a new publisher
         self._checked_at = 0.0
 
+    @property
+    def expires_at(self) -> Optional[dt.datetime]:
+        return self._expires_at
+
     async def check_token(self, max_age: float = 3600) -> None:
         """Ask LinkedIn whether the token still works, without posting anything. 401 means it doesn't;
         403 only means it can't read the profile, which posting doesn't need."""

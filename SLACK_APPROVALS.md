@@ -56,6 +56,8 @@ It is one-way: replies in Slack are not read.
 
 ## Behaviour worth knowing
 
+- A scheduled card has **Cancel post**; it works until publishing starts.
+- With `LINKEDIN_TOKEN_EXPIRES_AT` set, `#pretzel-social` warns you a week before the token expires.
 - A problem is announced once, then every `ALERT_REMINDER_DAYS` (7) until it is fixed.
 - If LinkedIn rejects the access token, cards say so and drop Approve until a working token is in place.
 - The Slack check-in leads with what needs fixing and why posts failed; the dashboard has the full report.

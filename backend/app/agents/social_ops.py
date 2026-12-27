@@ -303,6 +303,8 @@ async def publish_due() -> int:
     sent = 0
     cfg: SocialConfig = config_store.get("social")
     for post in sorted(_due_local_posts(), key=lambda p: p.get("scheduledFor") or ""):
+        if post.get("status") != "scheduled":
+            continue  # cancelled while an earlier post in this batch was being sent
         apply_x_link_rule(post, cfg)  # also covers posts scheduled before the setting was turned on
         post["status"] = "publishing"
         persist()  # on disk before the network call: a crash now can't lead to a second send

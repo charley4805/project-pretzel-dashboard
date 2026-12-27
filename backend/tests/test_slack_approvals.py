@@ -132,7 +132,7 @@ def test_approve_schedules_and_redraws_the_card(fake_slack):
     fake_slack.drain()
     assert item["status"] == "scheduled" and item["approvedBy"] == "Slack: charley"
     method, message = fake_slack.calls[-1]
-    assert method == "chat.update" and not actions(message)
+    assert method == "chat.update" and actions(message) == ["post_cancel"]
     assert "dry run" in json.dumps(message)
 
 

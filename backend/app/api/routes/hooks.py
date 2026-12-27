@@ -75,7 +75,7 @@ async def slack_interactions(request: Request):
     action = next(iter(payload.get("actions") or []), {})
     name, value = action.get("action_id"), action.get("value", "")
     response_url = payload.get("response_url", "")
-    if name in ("post_approve", "post_reject", "post_edit"):
+    if name in ("post_approve", "post_reject", "post_edit", "post_cancel"):
         if not allowed:
             _later(slack_approvals._respond(response_url, refusal))
         elif name == "post_edit":
