@@ -16,6 +16,7 @@ type Item = {
   due_at: string;
   overdue: boolean;
   snapshot: string;
+  renewal?: boolean;
 };
 
 type Expiring = { subject_id: string; business_name: string; coverage_type: string; expires_at: string };
@@ -80,7 +81,7 @@ export default function VerificationsPage() {
 
       {queue?.connected && queue.expiring.length > 0 && (
         <section>
-          <h2 className="mb-2 text-lg font-semibold">Verified insurance and licenses expired or expiring within 30 days</h2>
+          <h2 className="mb-2 text-lg font-semibold">Verified insurance expired or expiring within 30 days</h2>
           <ul className="space-y-1 text-sm text-slate-300">
             {queue.expiring.map((e) => (
               <li key={e.subject_id}>
@@ -164,9 +165,15 @@ function ReviewCard({ item, onDone }: { item: Item; onDone: (notice: string) => 
       {item.kind === 'license' && (
         <p className="mt-1 text-xs text-slate-400">No document is uploaded for licenses. Check the number with the state licensing board.</p>
       )}
+      {item.renewal && (
+        <p className="mt-1 text-xs text-pretzel-pollen">
+          Renewal check: the badge is still up. Approve once the board shows a new expiry date. If it does not yet, leave this
+          here; rejecting removes the badge today.
+        </p>
+      )}
       {item.kind === 'license' && (
         <label className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-400">
-          Valid until (leave empty for one year)
+          {item.renewal ? 'New expiry date (required)' : 'Valid until (leave empty for one year)'}
           <input
             type="date"
             value={licenseExpires}
@@ -185,7 +192,11 @@ function ReviewCard({ item, onDone }: { item: Item; onDone: (notice: string) => 
           placeholder="Reason (required to reject, emailed to the contractor)"
           className="flex-1 rounded-lg border border-line bg-transparent px-3 py-2 text-sm"
         />
-        <button onClick={() => decide(true)} disabled={busy} className="rounded-lg bg-pretzel-pollen px-4 py-2 text-sm font-semibold text-slate-900 disabled:opacity-50">
+        <button
+          onClick={() => decide(true)}
+          disabled={busy || (item.renewal && !licenseExpires)}
+          className="rounded-lg bg-pretzel-pollen px-4 py-2 text-sm font-semibold text-slate-900 disabled:opacity-50"
+        >
           Approve
         </button>
         <button onClick={() => decide(false)} disabled={busy || !reason.trim()} className="rounded-lg border border-line px-4 py-2 text-sm disabled:opacity-50">
