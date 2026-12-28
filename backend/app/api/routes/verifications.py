@@ -1,7 +1,8 @@
 """Contractor license and insurance review. The data and the decisions live in PretzelKnot."""
 from __future__ import annotations
 
-from typing import Literal
+from datetime import date
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -18,6 +19,7 @@ class Decision(BaseModel):
     snapshot: str = Field(..., max_length=4000)
     approve: bool
     reason: str = Field("", max_length=1000)
+    expires_at: Optional[date] = None  # licenses: the last day it is valid; Knot uses one year if absent
 
 
 @router.get("")
@@ -38,6 +40,7 @@ async def decide(body: Decision, admin: dict = Depends(auth.require_admin)) -> d
         "snapshot": body.snapshot,
         "approve": body.approve,
         "reason": body.reason.strip() or None,
+        "expiresAt": body.expires_at.isoformat() if body.expires_at else None,
         # Taken from the session, never from the request body, so the audit trail can be trusted.
         "reviewer": admin.get("sub") or admin.get("email") or "admin",
     })
