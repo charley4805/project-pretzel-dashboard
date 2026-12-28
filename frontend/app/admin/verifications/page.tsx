@@ -80,7 +80,7 @@ export default function VerificationsPage() {
 
       {queue?.connected && queue.expiring.length > 0 && (
         <section>
-          <h2 className="mb-2 text-lg font-semibold">Verified insurance expired or expiring within 30 days</h2>
+          <h2 className="mb-2 text-lg font-semibold">Verified insurance and licenses expired or expiring within 30 days</h2>
           <ul className="space-y-1 text-sm text-slate-300">
             {queue.expiring.map((e) => (
               <li key={e.subject_id}>
@@ -96,6 +96,7 @@ export default function VerificationsPage() {
 
 function ReviewCard({ item, onDone }: { item: Item; onDone: (notice: string) => void }) {
   const [reason, setReason] = useState('');
+  const [licenseExpires, setLicenseExpires] = useState('');
   const [busy, setBusy] = useState(false);
 
   // The link is contractor-supplied: only https, and show where it goes.
@@ -113,7 +114,14 @@ function ReviewCard({ item, onDone }: { item: Item; onDone: (notice: string) => 
       const res = await apiFetch('/api/admin/verifications/decision', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: item.kind, subject_id: item.subject_id, snapshot: item.snapshot, approve, reason }),
+        body: JSON.stringify({
+          kind: item.kind,
+          subject_id: item.subject_id,
+          snapshot: item.snapshot,
+          approve,
+          reason,
+          expires_at: item.kind === 'license' && approve && licenseExpires ? licenseExpires : null,
+        }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -143,7 +151,11 @@ function ReviewCard({ item, onDone }: { item: Item; onDone: (notice: string) => 
         {[item.kind === 'license' ? 'License' : 'Insurance', item.trade, item.state].filter(Boolean).join(' · ')}
       </p>
       <p className="mt-2 break-words text-sm">{item.summary}</p>
-      {item.expires_at && <p className="text-xs text-slate-400">Expires {day(item.expires_at)}</p>}
+      {item.expires_at && (
+        <p className="text-xs text-slate-400">
+          {new Date(item.expires_at) < new Date() ? 'Expired' : 'Expires'} {day(item.expires_at)}
+        </p>
+      )}
       {link && (
         <a href={link.href} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-sm text-pretzel-pollen underline">
           Open document on {link.host}
@@ -151,6 +163,17 @@ function ReviewCard({ item, onDone }: { item: Item; onDone: (notice: string) => 
       )}
       {item.kind === 'license' && (
         <p className="mt-1 text-xs text-slate-400">No document is uploaded for licenses. Check the number with the state licensing board.</p>
+      )}
+      {item.kind === 'license' && (
+        <label className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+          Valid until (leave empty for one year)
+          <input
+            type="date"
+            value={licenseExpires}
+            onChange={(e) => setLicenseExpires(e.target.value)}
+            className="rounded-lg border border-line bg-transparent px-2 py-1 text-sm text-slate-100"
+          />
+        </label>
       )}
 
       <div className="mt-3 flex flex-col gap-2 sm:flex-row">
