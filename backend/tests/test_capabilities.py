@@ -9,12 +9,12 @@ from app.agents.prompts import social_system
 from tests.test_engagement_cards import FakeLLM, clean, mention, run, use_llm  # noqa: F401 - fixture
 from tests.test_slack_approvals import fake_slack, post  # noqa: F401 - fixture
 
-GAP = "collecting lien waivers"
+GAP = "a document checklist"
 
 
 def test_the_writer_is_told_what_pretzel_does_and_does_not_do():
     prompt = social_system(config_store.get("social"))
-    assert "lien waivers: no waiver forms" in prompt and "milestone_payments:" in prompt
+    assert "lien waiver forms or signing" in prompt and "lien_waivers:" in prompt and "milestone_payments:" in prompt
 
 
 def test_the_reviewer_gets_the_same_list(monkeypatch):
