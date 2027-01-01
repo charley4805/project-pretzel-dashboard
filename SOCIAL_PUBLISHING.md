@@ -163,7 +163,16 @@ and are editable from the Publishing tab.
   queue. It's a JSON file, not Postgres: fine for one replica and a few posts a day.
 - The in-process loop assumes one replica; with more, use the cron endpoint.
 - Engagement reads real X mentions (bearer token) and sends human-approved replies (user
-  keys). LinkedIn comments need the Community Management API, which isn't wired yet.
+  keys). LinkedIn comments are read from LinkedIn's notification emails and answered
+  by hand; see *Reply requests* in SLACK_APPROVALS.md.
+
+## Posts stay about the product
+
+`backend/app/agents/capabilities.py` lists what the app does and doesn't do, read from its code. Every
+post and reply is written from it: a situation from a real job, then how Pretzel handles it. The agent
+names the capability each draft rests on. If the topic needs something Pretzel doesn't do, the Slack card
+says so ("Pretzel doesn't do this yet: …"), so you can change the post or build the feature. Such posts
+never publish on autopilot. Update the list when a feature ships.
 
 ## Running costs
 

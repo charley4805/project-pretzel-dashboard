@@ -11,7 +11,7 @@ from urllib.parse import parse_qs
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
-from app.agents import slack_approvals, social_ops
+from app.agents import slack_approvals, slack_engagement, social_ops
 
 router = APIRouter()
 
@@ -60,16 +60,22 @@ async def slack_interactions(request: Request):
 
     if payload.get("type") == "view_submission":
         view = payload.get("view") or {}
-        if view.get("callback_id") != "post_edit_submit":
+        callback = view.get("callback_id")
+        if callback not in ("post_edit_submit", *slack_engagement.EDITORS):
             return Response(status_code=200)
-        if allowed:
+        if allowed and callback in slack_engagement.EDITORS:
+            errors, work = slack_engagement.submit(view)
+            if work:
+                _later(work)
+        elif allowed:
             errors = slack_approvals.save_edit(view, user)
         else:
             first = next(iter((view.get("state") or {}).get("values") or {}), None)
             errors = {first: refusal} if first else None
         if errors:
             return JSONResponse({"response_action": "errors", "errors": errors})
-        _later(slack_approvals.sync())
+        if callback == "post_edit_submit":
+            _later(slack_approvals.sync())
         return Response(status_code=200)  # empty 200 closes the editor
 
     action = next(iter(payload.get("actions") or []), {})
@@ -82,6 +88,13 @@ async def slack_interactions(request: Request):
             await slack_approvals.open_editor(value, payload.get("trigger_id", ""), response_url)
         else:
             _later(slack_approvals.decide(name, value, user, response_url))
+    elif name in slack_engagement.ACTIONS:
+        if not allowed:
+            _later(slack_approvals._respond(response_url, refusal))
+        elif name in slack_engagement.EDITORS:
+            await slack_engagement.open_editor(name, value, payload.get("trigger_id", ""), response_url)
+        else:
+            _later(slack_engagement.decide(name, value, user, response_url))
     return Response(status_code=200)
 
 

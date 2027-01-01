@@ -5,7 +5,7 @@
  *
  *   Publishing  approval queue + autopilot + publisher (components/agents/publishing-panel)
  *   Campaigns   named pushes the agent drafts for; UTM-measured (campaigns-panel)
- *   Engagement  real X mentions, agent-drafted replies, human-sent (engagement-panel)
+ *   Engagement  real X mentions and LinkedIn comments, agent-drafted replies, human-sent (engagement-panel)
  *   Calendar    what is scheduled / published, from the post queue
  *   Performance visits and signups per post from UTM attribution
  *
@@ -295,7 +295,7 @@ export default function SocialHub() {
             <span>·</span>
             <span><span className="font-medium text-emerald-400">{activeCampaigns}</span> active campaigns</span>
             <span>·</span>
-            <span><span className="font-medium text-sky-300">{openMentions}</span> X mentions to answer</span>
+            <span><span className="font-medium text-sky-300">{openMentions}</span> mentions and comments to answer</span>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

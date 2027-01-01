@@ -808,13 +808,13 @@ export const deleteCampaign = (id: string) =>
 export const generateCampaignPosts = (id: string, count = 3) =>
   post<{ posts: SocialPostRecord[]; campaign: CampaignRecord }>(`/social/campaigns/${encodeURIComponent(id)}/generate`, { count });
 
-// ── Engagement (X mentions) ─────────────────────────────────
+// ── Engagement (X mentions, LinkedIn comments) ─────────────────────────────────
 
 export interface EngagementItem {
   id: string;
   externalId: string;
-  platform: 'twitter';
-  actionType: 'mention';
+  platform: 'twitter' | 'linkedin';
+  actionType: 'mention' | 'comment';
   userName: string;
   userHandle: string;
   content: string;
@@ -841,6 +841,7 @@ export interface EngagementStatus {
   lastSyncAt: string | null;
   lastError: string | null;
   canReply: boolean;
+  linkedin?: { configured: boolean; lastSyncAt: string | null; lastError: string | null };
   total: number;
   open: number;
   replied: number;

@@ -4,7 +4,7 @@ On first run the backend creates four private channels and invites you:
 
 | Channel | What arrives |
 |---|---|
-| `#pretzel-social` | every draft with **Approve**, **Edit**, **Reject**; publish failures; unanswered X mentions |
+| `#pretzel-social` | every draft with **Approve**, **Edit**, **Reject**; X mentions and LinkedIn comments with a drafted reply; publish failures |
 | `#pretzel-sales` | cold email paused or blocked; drafts waiting |
 | `#pretzel-support` | tickets waiting over a day for a reply |
 | `#pretzel-daily` | the orchestrator's end-of-day check-in, goal and system problems |
@@ -53,6 +53,25 @@ its ID and `/invite` the bot to it.
 
 The check-in is sent once a day after `CHECKIN_HOUR` in the orchestrator's check-in time zone.
 It is one-way: replies in Slack are not read.
+
+## Reply requests (X mentions and LinkedIn comments)
+
+Every 15 minutes the Engagement agent looks for people talking to us, drafts an answer and posts a card:
+
+| Network | Buttons | What happens |
+|---|---|---|
+| X | **Send reply**, Edit, Dismiss | Send posts it on X as our account |
+| LinkedIn | **Open on LinkedIn**, Mark replied, Edit, Dismiss | You paste the reply on LinkedIn, then press Mark replied |
+
+LinkedIn's API doesn't let an app read the comments on a member's posts, so they are read from the
+emails LinkedIn sends about them. Two things have to be true:
+
+1. LinkedIn emails you about comments: *Settings → Notifications → Posting and commenting → Email*.
+2. Those emails reach the Gmail account behind `GMAIL_REFRESH_TOKEN`. If your LinkedIn address is a
+   different mailbox, add a filter there: from `linkedin.com` → forward to the connected one.
+
+If an email leaves out the comment itself, the card has **Add comment**: paste it and the agent drafts
+from it. Cards are only made for items under 7 days old. `GMAIL_LINKEDIN_QUERY=off` turns this off.
 
 ## Behaviour worth knowing
 

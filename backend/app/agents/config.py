@@ -54,11 +54,11 @@ DEFAULT_BRAND_VOICE = (
     "Lead with something useful (a tip, a concrete situation from the job, a sharp observation)."
 )
 DEFAULT_AUTOPILOT_TOPICS = [
-    "One practical tip for keeping subcontractors on schedule without another meeting",
-    "Why change orders get lost between email, text and paper, and how to keep one record",
-    "How general contractors can get paid faster by fixing billing handoffs between parties",
-    "A short checklist for kicking off a project so documents don't sprawl",
-    "What site supers wish office teams knew about coordinating trades",
+    "A trade runs late: pausing the activity with a recorded reason, and what its dependencies show next",
+    "Change orders lost between email, text and paper: one record with notes, photos and an approval",
+    "Getting paid by milestone: submit, approve, then pay, with the contract in the same place",
+    "Kicking off a project: uploading the contract or scope of work to get a suggested task plan",
+    "Who was on site and what got done: daily progress updates with check-in and check-out times",
 ]
 DEFAULT_ESCALATION_TRIGGERS = [
     "Refunds, billing changes or disputes",

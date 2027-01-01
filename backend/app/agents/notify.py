@@ -284,8 +284,8 @@ def conditions(at: Optional[dt.datetime] = None) -> List[Dict[str, str]]:
                 and (t := _ts(i.get("createdAt"))) and t < stall]
     if mentions:
         out.append({"key": "mentions-stalled", "severity": "info",
-                    "title": f"{len(mentions)} X mention(s) unanswered for over a day",
-                    "detail": "Replies are drafted and waiting (Social → Engagement)."})
+                    "title": f"{len(mentions)} mention(s) or comment(s) unanswered for over a day",
+                    "detail": "Answer them from their cards in Slack or under Social → Engagement."})
 
     llm = get_llm()
     if not llm.available and os.getenv("AGENT_ENABLE_LLM", "true").lower() != "false":

@@ -3,8 +3,10 @@
 /**
  * Social Hub → Engagement.
  *
- * Real X mentions of the connected account (read with the app bearer token).
- * The Engagement Agent drafts a reply; a person reads it, edits it and sends it.
+ * Real X mentions of the connected account (read with the app bearer token), and comments on
+ * our LinkedIn posts (read from LinkedIn's notification emails).
+ * The Engagement Agent drafts a reply; a person reads it, edits it and sends it. LinkedIn has no
+ * API for this, so there the person pastes the reply and marks it done.
  * Sending is always a human click: X's automation rules forbid unsolicited
  * automated replies, and an account flagged for it loses reach or gets suspended.
  */
@@ -35,6 +37,8 @@ function MentionCard({ item, canReply, onChanged }: { item: EngagementItem; canR
   const [text, setText] = useState(item.draft ?? '');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(item.error ?? null);
+  const linkedin = item.platform === 'linkedin';
+  const limit = linkedin ? 1250 : 280;
   const done = item.status === 'replied' || item.status === 'dismissed';
 
   // A redraft made elsewhere replaces an untouched box, so the warning below matches what Send posts.
@@ -66,16 +70,18 @@ function MentionCard({ item, canReply, onChanged }: { item: EngagementItem; canR
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-[13px]">
             <span className="font-semibold text-slate-100">{item.userName}</span>
-            <span className="text-slate-500">@{item.userHandle}</span>
+            <span className="text-slate-500">{linkedin ? 'LinkedIn' : item.userHandle}</span>
             <span className="text-[11px] text-slate-600">{ago(item.createdAt)}</span>
             {item.intent && <span className="rounded bg-slate-800/70 px-1.5 py-0.5 text-[10px] text-slate-300">{item.intent}</span>}
             {item.worthReplying === false && <span className="rounded bg-slate-800/70 px-1.5 py-0.5 text-[10px] text-slate-400">agent: skip</span>}
           </div>
-          <p className="mt-1.5 whitespace-pre-wrap text-[13px] text-slate-200">{item.content}</p>
+          <p className="mt-1.5 whitespace-pre-wrap text-[13px] text-slate-200">
+            {item.content || <em className="text-slate-400">LinkedIn&apos;s email didn&apos;t include the comment. Open it on LinkedIn, then paste it from the Slack card to get a draft.</em>}
+          </p>
           <div className="mt-1.5 flex items-center gap-3 text-[11px] text-slate-500">
-            <span className="flex items-center gap-1"><Heart size={11} /> {item.likes}</span>
-            <span className="flex items-center gap-1"><MessageCircle size={11} /> {item.replies}</span>
-            <a href={item.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 hover:text-slate-300">Open on X <ExternalLink size={10} /></a>
+            {!linkedin && <span className="flex items-center gap-1"><Heart size={11} /> {item.likes}</span>}
+            {!linkedin && <span className="flex items-center gap-1"><MessageCircle size={11} /> {item.replies}</span>}
+            <a href={item.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 hover:text-slate-300">Open on {linkedin ? 'LinkedIn' : 'X'} <ExternalLink size={10} /></a>
           </div>
         </div>
         {!done && (
@@ -104,15 +110,15 @@ function MentionCard({ item, canReply, onChanged }: { item: EngagementItem; canR
           <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={3}
             placeholder="Type guidance and hit Draft, or write the reply yourself" className="text-[13px]" />
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" onClick={() => run('draft')} disabled={!!busy} className="h-8 gap-1.5 border-slate-700 text-xs">
+            <Button variant="outline" onClick={() => run('draft')} disabled={!!busy || !item.content} className="h-8 gap-1.5 border-slate-700 text-xs">
               {busy === 'draft' ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} {item.draft ? 'Redraft' : 'Draft reply'}
             </Button>
-            <Button onClick={() => run('send')} disabled={!!busy || !text.trim() || !canReply || text.length > 280}
-              title={canReply ? 'Post this reply on X' : 'Connect the X account in Settings → Connections to reply'}
+            <Button onClick={() => run('send')} disabled={!!busy || !text.trim() || !(canReply || linkedin) || text.length > limit}
+              title={linkedin ? 'Records the reply you pasted on LinkedIn' : canReply ? 'Post this reply on X' : 'Connect the X account in Settings → Connections to reply'}
               className="h-8 gap-1.5 bg-pretzel-pollen text-xs font-semibold text-[#1C1406] hover:bg-[#FFD47A]">
-              {busy === 'send' ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} Send reply
+              {busy === 'send' ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} {linkedin ? 'Mark replied' : 'Send reply'}
             </Button>
-            <span className={cn('text-[11px]', text.length > 280 ? 'text-red-400' : 'text-slate-500')}>{text.length}/280</span>
+            <span className={cn('text-[11px]', text.length > limit ? 'text-red-400' : 'text-slate-500')}>{text.length}/{limit}</span>
             {item.draftSource && item.draft && <SourceTag source={item.draftSource} model={null} />}
             {(item.flaggedWords?.length ?? 0) > 0 && <span className="text-[11px] text-amber-300">Check wording: {item.flaggedWords!.join(', ')}</span>}
           </div>
@@ -172,6 +178,7 @@ export function EngagementPanel() {
           {status?.configured
             ? <>Watching mentions of <span className="font-semibold text-slate-100">@{status.username}</span> · {status.open} open · {status.replied} replied{status.skipped ? ` · ${status.skipped} skipped as spam` : ''}</>
             : <span className="text-amber-300">X isn&apos;t connected: set TWITTER_BEARER_TOKEN and TWITTER_USERNAME on the backend.</span>}
+          {status?.linkedin?.configured && <span>· LinkedIn comments via Gmail</span>}
           {status?.lastSyncAt && <span className="text-[11px] text-slate-500">· synced {ago(status.lastSyncAt)} ago</span>}
         </div>
         <div className="flex items-center gap-2">
@@ -183,8 +190,8 @@ export function EngagementPanel() {
               </button>
             ))}
           </div>
-          <Button variant="outline" onClick={sync} disabled={syncing || !status?.configured} className="h-8 gap-1.5 border-slate-700 text-xs">
-            <RefreshCw size={12} className={syncing ? 'animate-spin' : ''} /> Check X now
+          <Button variant="outline" onClick={sync} disabled={syncing || !(status?.configured || status?.linkedin?.configured)} className="h-8 gap-1.5 border-slate-700 text-xs">
+            <RefreshCw size={12} className={syncing ? 'animate-spin' : ''} /> Check now
           </Button>
         </div>
       </div>
@@ -192,6 +199,11 @@ export function EngagementPanel() {
       {status?.lastError && (
         <div className="flex items-center gap-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-[12px] text-red-200">
           <AlertTriangle size={13} className="text-red-400" /> {status.lastError}
+        </div>
+      )}
+      {status?.linkedin?.lastError && (
+        <div className="flex items-center gap-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-[12px] text-red-200">
+          <AlertTriangle size={13} className="text-red-400" /> {status.linkedin.lastError}
         </div>
       )}
       {status?.configured && !status.canReply && (
@@ -205,7 +217,7 @@ export function EngagementPanel() {
 
       {items && shown.length === 0 && (
         <div className="rounded-xl border border-dashed border-slate-700 p-10 text-center text-[13px] text-slate-400">
-          {status?.configured ? 'No mentions waiting for a reply.' : 'Connect X to see who is talking to you.'}
+          {status?.configured || status?.linkedin?.configured ? 'No mentions or comments waiting for a reply.' : 'Connect X to see who is talking to you.'}
         </div>
       )}
       <div className="grid gap-3 xl:grid-cols-2">

@@ -365,6 +365,7 @@ def edit_post(post_id: str, variants: Dict[str, str], *, by: str = "Operator") -
 
     post.update({k: draft[k] for k in ("variants", "trackedLinks", "xLinksRemoved") if k in draft})
     post["overLimit"] = []
+    post.update(capability=None, productGap=None)  # said about the agent's words, not these
     post["flaggedWords"] = sorted({w for v in post["variants"].values()
                                    for w in runtime.find_prohibited(v, cfg.prohibitedWords)})
     if post["status"] != "failed":  # a failed post keeps its error until it is retried or rejected
@@ -608,8 +609,10 @@ async def _loop(interval: int) -> None:
             await publish_due()
             await autopilot_tick()
             await sync_states()
-            from app.agents import engagement
-            await engagement.sync()  # new X mentions show up even when nobody has the page open
+            from app.agents import engagement, linkedin_comments
+            await engagement.sync()  # new mentions show up even when nobody has the page open
+            await linkedin_comments.sync()
+            await engagement.auto_draft()  # slack_engagement then asks for a decision in the channel
         except Exception:  # keep the loop alive; errors land in logs and lastResult
             logger.exception("social autopilot tick failed")
         # Wake for the next locally scheduled post instead of up to `interval` late.

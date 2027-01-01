@@ -8,6 +8,7 @@ is declared BEFORE the catch-all /{agent_type} and /{agent_id}/... routes.
 """
 from typing import Any, Dict, List, Optional
 
+import asyncio
 import datetime as dt
 import uuid
 from fastapi import APIRouter, Depends, HTTPException
@@ -15,8 +16,8 @@ from pydantic import BaseModel, Field
 
 from pydantic import ValidationError
 
-from app.agents import (x_oauth, campaigns, engagement, gmail_tickets, integrations, orchestrator, runtime, sales_ops,
-                        social_ops, store, vault_state)
+from app.agents import (x_oauth, campaigns, engagement, gmail_tickets, integrations, linkedin_comments, orchestrator,
+                        runtime, sales_ops, social_ops, store, vault_state)
 from app.agents.publisher import get_publisher
 from app.auth import require_admin
 from app.agents.config import AGENT_KINDS, EFFORTS, MODELS
@@ -135,9 +136,10 @@ async def get_agents_overview():
             "orchestrator": {"on": goal is not None,
                              "detail": (f"{orchestrator.METRICS[goal['metric']].label}: target {goal['target']:g}"
                                         if goal else "no monthly goal set")},
-            "engagement": {"on": engagement.configured(), "detail": engagement.STATUS.get("lastError")
+            "engagement": {"on": engagement.configured() or linkedin_comments.configured(), "detail": engagement.STATUS.get("lastError")
                            or (f"@{engagement.STATUS.get('username')}" if engagement.configured()
-                               else "X mentions not connected")},
+                               else "LinkedIn comments only; X mentions not connected"
+                               if linkedin_comments.configured() else "X mentions not connected")},
             "supportInbox": {"on": gmail_tickets.configured(), "detail": gmail_tickets.STATUS.get("account")
                              or ("Gmail not connected" if not gmail_tickets.configured() else "waiting for sync")},
         },
@@ -759,18 +761,18 @@ async def generate_campaign_posts(campaign_id: str, payload: CampaignGenerateReq
     return {"posts": posts, "campaign": campaigns.stats(campaigns.get(campaign_id))}
 
 
-# ── Engagement (X mentions) ────────────────────────────────
+# ── Engagement (X mentions, LinkedIn comments) ────────────────────────────────
 
 @router.get("/social/engagement")
 async def get_social_engagement(status: Optional[str] = None):
-    await engagement.sync()
+    await engagement.sync()  # LinkedIn is left to the loop: reading its emails takes Claude calls
     items = [i for i in store.ENGAGEMENT if not status or i.get("status") == status]
     return {"items": items, "status": engagement.summary()}
 
 
 @router.post("/social/engagement/sync")
 async def sync_social_engagement():
-    await engagement.sync(force=True)
+    await asyncio.gather(engagement.sync(force=True), linkedin_comments.sync(force=True))
     return {"items": store.ENGAGEMENT, "status": engagement.summary()}
 
 
@@ -789,13 +791,13 @@ async def draft_engagement_reply(item_id: str, payload: EngagementDraftRequest):
 
 
 class EngagementSendRequest(BaseModel):
-    text: str = Field(..., min_length=1, max_length=280)
+    text: str = Field(..., min_length=1, max_length=1250)  # engagement checks each network's own limit
 
 
 @router.post("/social/engagement/{item_id}/reply")
 async def send_engagement_reply(item_id: str, payload: EngagementSendRequest,
                                 session: dict = Depends(require_admin)):
-    """Human-approved only: sends the reply on X as our account."""
+    """Human-approved only: sends the reply on X, or records one posted by hand on LinkedIn."""
     try:
         return await engagement.send_reply(item_id, payload.text, session.get("sub") or "Operator")
     except KeyError:

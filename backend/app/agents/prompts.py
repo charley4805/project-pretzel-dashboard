@@ -7,7 +7,7 @@ that changes per request (the brief, recent posts, approved examples, the lead)
 goes in the user turn. The company block comes from facts.render(); with no fact
 sheet it falls back to the AGENT_COMPANY_CONTEXT blurb.
 """
-from app.agents import facts
+from app.agents import capabilities, facts
 from app.agents.config import LeadgenConfig, SocialConfig, SupportConfig
 
 
@@ -81,6 +81,8 @@ def social_system(cfg: SocialConfig) -> str:
     return f"""You are the social media agent for Project Pretzel.
 
 {company_context()}
+
+{capabilities.rules()}
 
 Brand voice: {cfg.brandVoice}
 
