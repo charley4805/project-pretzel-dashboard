@@ -31,7 +31,7 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
-from app.agents import runtime, slack_channels, social_ops, store
+from app.agents import capabilities, runtime, slack_channels, social_ops, store
 from app.agents.llm import AgentRuntimeError
 from app.agents.publisher import check_tokens, get_publisher, linkedin_rail
 
@@ -185,7 +185,8 @@ def _md(text: str) -> Dict[str, Any]:
 def card(post: Dict[str, Any]) -> Dict[str, Any]:
     status = post.get("status")
     open_ = status in social_ops.OPEN_STATES
-    title = {"draft": "Post draft ready", "needs_review": "Post draft needs a look",
+    question = post.get("type") == capabilities.FEATURE_QUESTION
+    title = {"draft": "Feature question ready" if question else "Post draft ready", "needs_review": "Post draft needs a look",
              "failed": "Post failed to publish"}.get(status, "Social post")
     blocks: List[Dict[str, Any]] = [{"type": "header", "text": {"type": "plain_text", "text": title}}]
 
@@ -211,6 +212,10 @@ def card(post: Dict[str, Any]) -> Dict[str, Any]:
         if warnings:
             blocks.append(_md("\n".join(f":warning: {_esc(w)}" for w in warnings)))
 
+        if post.get("featureIdea") and not capabilities.issues(post):
+            blocks.append(_md(f":bulb: Feature idea: the topic needed {_esc(post['featureIdea'])}, which Pretzel "
+                              "doesn't do yet."))
+
         value = f"{post['id']}|{text_fp(post)}"
         buttons = []
         if post.get("outcomeUnknown"):
@@ -218,6 +223,8 @@ def card(post: Dict[str, Any]) -> Dict[str, Any]:
                               "dashboard."))
         elif _dead_linkedin(post) == "blocked":
             blocks.append(_md(f":rotating_light: {TOKEN_HELP}. Approve comes back once it works."))
+        elif capabilities.issues(post):
+            blocks.append(_md(":no_entry: Posts must be about what Pretzel does. Approve comes back once you edit it."))
         else:
             blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": _delivery_note(post)}]})
             buttons.append(_button("Approve", "post_approve", value, style="primary",

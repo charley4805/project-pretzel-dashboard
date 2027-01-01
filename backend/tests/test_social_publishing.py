@@ -392,10 +392,10 @@ def test_still_too_long_after_the_rewrite_waits_for_a_human(monkeypatch):
 def test_each_autopilot_topic_rotates_through_post_types():
     client.put(f"{BASE}/settings/social", json={"autopilot": {"topics": [f"topic {i}" for i in range(4)]}})
     store.CAMPAIGNS[:] = [c for c in store.CAMPAIGNS if c.get("status") != "active"]
-    for _ in range(16):
+    for _ in range(20):
         asyncio.run(social_ops.autopilot_tick(force=True))
     types = {}
     for p in store.POSTS:
         types.setdefault(p["brief"], set()).add(p["type"])
-    # 4 topics x 4 rounds: every topic gets every type (before, topic i was always type i).
+    # 4 topics x 5 rounds: every topic gets every type (before, topic i was always type i).
     assert all(t == set(social_ops._POST_TYPES) for t in types.values()), types

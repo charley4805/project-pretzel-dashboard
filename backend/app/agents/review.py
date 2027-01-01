@@ -354,7 +354,9 @@ async def review_post(post: Dict[str, Any], cfg, *, critic_on: bool) -> Dict[str
                                       f"Product documentation:\n{post['grounding']}" if post.get("grounding") else "")
                           if x)
         try:
-            judged = await critic("social media post", text, rules=social_system(cfg), facts=facts)
+            judged = await critic("social media post", text, rules=social_system(cfg), facts=facts,
+                                  extra=capabilities.FEATURE_RULES + "\n"
+                                  if post.get("type") == capabilities.FEATURE_QUESTION else "")
         except Exception as exc:  # noqa: BLE001 - any reviewer failure holds the post, never crashes the tick
             error = _error_text(exc)
     post["review"] = _result(text, rule_issues, judged, error, critic_on and not rule_issues)
