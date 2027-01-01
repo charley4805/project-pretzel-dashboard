@@ -10,12 +10,13 @@ from app.agents.prompts import social_system
 from tests.test_engagement_cards import FakeLLM, clean, mention, run, use_llm  # noqa: F401 - fixture
 from tests.test_slack_approvals import fake_slack, post  # noqa: F401 - fixture
 
-GAP = "a document checklist"
+GAP = "an item-by-item punch list"
 
 
 def test_the_writer_is_told_what_pretzel_does_and_does_not_do():
     prompt = social_system(config_store.get("social"))
     assert "lien waiver forms or signing" in prompt and "lien_waivers:" in prompt and "milestone_payments:" in prompt
+    assert "closeout_checklist:" in prompt and "a document checklist" not in prompt
 
 
 def test_the_reviewer_gets_the_same_list(monkeypatch):
@@ -76,7 +77,7 @@ def test_a_reply_that_needs_a_missing_feature_says_so_on_the_card(monkeypatch):
 
 ON_TOPIC = {"text": "Request the lien waiver in Pretzel.", "capability": "lien_waivers", "productGap": ""}
 OFF_TOPIC = {"text": "Call your subs more.", "capability": "none", "productGap": GAP}
-ASKS = {"text": "Chasing closeout papers? Pretzel doesn't track which are missing yet. What would you need?",
+ASKS = {"text": "Walking a punch list? Pretzel doesn't track it item by item yet. What would you need?",
         "capability": "documents", "productGap": GAP}
 
 

@@ -37,6 +37,10 @@ CAN: Dict[str, str] = {
                     "gets an email and up to three reminders and uploads the signed copy; the client accepts it or "
                     "sends it back with a reason. Optional, off by default and agreed in the contract before signing: "
                     "payment through Pretzel waits until a signed conditional waiver is uploaded.",
+    "closeout_checklist": "A checklist per project of the closeout papers it needs, such as warranties, manuals, permits "
+                          "and as-builts. Each item can have a person and a due date. One button emails each person what "
+                          "they owe, with up to three reminders. They upload the file, and a manager accepts it or sends "
+                          "it back with a reason. Starts from a suggested list; what a job needs is up to the contract.",
     "fix_requests": "The client can send a fix request, with a reason, on a contract milestone.",
     "change_orders": "Change orders that go from draft to submitted to approved or rejected, with notes and photos, "
                      "linked to activities and a contract.",
@@ -56,9 +60,10 @@ CANNOT: List[str] = [
     "lien waiver forms or signing: Pretzel doesn't supply state forms, check the wording or notarize, and waivers are "
     "signed outside it",
     "holding payments made outside Pretzel, such as checks or Zelle, for a missing waiver",
-    "a document checklist: files have no type and no requested, received or missing status",
+    "holding a payment or the retainage until the closeout checklist is complete",
+    "deciding which closeout papers a contract or city requires",
     "an item-by-item punch list (punch work can be scheduled as an activity)",
-    "warranty tracking",
+    "tracking warranty periods or claims (the warranty papers themselves can be collected)",
     "server-verified GPS check-in",
 ]
 
