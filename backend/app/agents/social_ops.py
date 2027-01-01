@@ -365,6 +365,7 @@ def edit_post(post_id: str, variants: Dict[str, str], *, by: str = "Operator") -
 
     post.update({k: draft[k] for k in ("variants", "trackedLinks", "xLinksRemoved") if k in draft})
     post["overLimit"] = []
+    post.update(capability=None, productGap=None)  # said about the agent's words, not these
     post["flaggedWords"] = sorted({w for v in post["variants"].values()
                                    for w in runtime.find_prohibited(v, cfg.prohibitedWords)})
     if post["status"] != "failed":  # a failed post keeps its error until it is retried or rejected

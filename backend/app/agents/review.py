@@ -28,7 +28,7 @@ import os
 import re
 from typing import Any, Dict, Iterable, List, Optional
 
-from app.agents import store
+from app.agents import capabilities, store
 from app.agents.llm import AgentRuntimeError, get_llm
 
 logger = logging.getLogger(__name__)
@@ -136,6 +136,7 @@ def post_rules(post: Dict[str, Any], cfg) -> List[str]:
     banned = facts.banned_hits(text)
     if banned:
         issues.append("Banned claim (company facts): " + ", ".join(banned))
+    issues += capabilities.issues(post)
     for other in _recent_posts(post.get("id", "")):
         for p, v in variants.items():
             theirs = (other.get("variants") or {}).get(p)
@@ -348,7 +349,7 @@ async def review_post(post: Dict[str, Any], cfg, *, critic_on: bool) -> Dict[str
     judged, error = None, None
     if critic_on and not rule_issues:  # a rules failure already holds it: don't pay for a second opinion
         campaign = _campaign_text(post)
-        facts = "\n".join(x for x in (company_context(), f"Brief: {post.get('brief') or ''}",
+        facts = "\n".join(x for x in (company_context(), capabilities.render(), f"Brief: {post.get('brief') or ''}",
                                       f"Campaign: {campaign}" if campaign else "",
                                       f"Product documentation:\n{post['grounding']}" if post.get("grounding") else "")
                           if x)

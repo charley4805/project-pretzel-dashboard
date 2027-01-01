@@ -22,7 +22,7 @@ import re
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.agents import store
+from app.agents import capabilities, store
 from app.agents.config import LeadgenConfig, SocialConfig, SupportConfig
 from app.agents.config import store as config_store
 from app.agents.llm import AgentRuntimeError, get_llm
@@ -407,8 +407,9 @@ def _social_schema(platforms: List[str]) -> Dict[str, Any]:
                 "additionalProperties": False,
             },
             "hashtags": {"type": "array", "items": {"type": "string"}},
+            **capabilities.FIELDS,
         },
-        "required": ["variants", "hashtags"],
+        "required": ["variants", "hashtags", *capabilities.FIELDS],
         "additionalProperties": False,
     }
 
@@ -498,7 +499,7 @@ async def generate_post(brief: str, platforms: List[str], post_type: str, campai
                 "brief": brief, "origin": origin, "createdAt": store.now().isoformat(),
                 # credited to the hook only if Claude was told to use it: the template ignores it
                 "hook": hook if hook in HOOKS and meta.get("source") == "claude" else None,
-                "factsVersion": facts.version(),
+                "factsVersion": facts.version(), **capabilities.read(data),
                 "grounding": grounding or None, "groundingPaths": grounding_paths or None, **meta}
         from app.agents.social_ops import persist, track_post  # local: social_ops imports this module
         track_post(post, cfg)  # the human approves the exact text that goes out, UTM links included

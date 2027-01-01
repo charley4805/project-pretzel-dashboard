@@ -166,6 +166,14 @@ and are editable from the Publishing tab.
   keys). LinkedIn comments are read from LinkedIn's notification emails and answered
   by hand; see *Reply requests* in SLACK_APPROVALS.md.
 
+## Posts stay about the product
+
+`backend/app/agents/capabilities.py` lists what the app does and doesn't do, read from its code. Every
+post and reply is written from it: a situation from a real job, then how Pretzel handles it. The agent
+names the capability each draft rests on. If the topic needs something Pretzel doesn't do, the Slack card
+says so ("Pretzel doesn't do this yet: …"), so you can change the post or build the feature. Such posts
+never publish on autopilot. Update the list when a feature ships.
+
 ## Running costs
 
 What this feature adds to the bill, and how to keep it near zero:

@@ -67,6 +67,8 @@ def card(item: Dict[str, Any]) -> Dict[str, Any]:
                                     "*Add comment* to get a drafted reply._"))
         if item.get("worthReplying") is False:
             warnings.append("The agent thinks this doesn't need a reply.")
+        if item.get("productGap"):  # a compliment needs no capability, so only the gap is worth raising
+            warnings.append(f"Pretzel doesn't do this yet: {item['productGap']}")
         if item.get("flaggedWords"):
             warnings.append("Prohibited words: " + ", ".join(item["flaggedWords"]))
         expert = item.get("expert") or {}

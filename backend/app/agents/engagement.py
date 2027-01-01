@@ -32,7 +32,7 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
-from app.agents import spend, store
+from app.agents import capabilities, spend, store
 from app.agents.jsonstate import JsonFile
 from app.agents.llm import AgentRuntimeError, get_llm
 
@@ -264,16 +264,17 @@ def edit_draft(item_id: str, text: str) -> Dict[str, Any]:
     from app.agents.config import store as config_store
     from app.agents.runtime import find_prohibited
 
-    item.update(draft=text, status="drafted", expert=None,
+    item.update(draft=text, status="drafted", expert=None, capability=None, productGap=None,
                 flaggedWords=find_prohibited(text, config_store.get("social").prohibitedWords))
     persist()
     return item
 
 
 LINKEDIN_RULES = (
-    "\nYou are replying to a comment on our LinkedIn post. {voice} Answer exactly what they asked, with a practical "
-    "detail from the post or the company facts, in 2 to 4 short sentences and under 500 characters. If it fits, end "
-    "with one genuine question back. No hashtags, no link, no pitch. Never claim a personal experience, customer or "
+    "\nYou are replying to a comment on our LinkedIn post. {voice} Answer exactly what they asked by showing "
+    "how it is handled in Pretzel, in 2 to 4 short sentences and under 500 characters. If Pretzel only covers part of "
+    "it, say plainly which part it doesn't do. If it fits, end with one genuine question back. No hashtags, no link, "
+    "no sales language. Never claim a personal experience, customer or "
     "result you weren't given. Never argue; for complaints, acknowledge and move it to {support}. Set worthReplying to "
     "false for spam and sales pitches.")
 
@@ -291,8 +292,9 @@ REPLY_SCHEMA = {
         "reply": {"type": "string", "description": "The reply, within the length limit you were given"},
         "intent": {"type": "string", "enum": ["question", "praise", "complaint", "lead", "spam", "other"]},
         "worthReplying": {"type": "boolean"},
+        **capabilities.FIELDS,
     },
-    "required": ["reply", "intent", "worthReplying"],
+    "required": ["reply", "intent", "worthReplying", *capabilities.FIELDS],
     "additionalProperties": False,
 }
 
@@ -354,7 +356,7 @@ async def draft_reply(item_id: str, instructions: Optional[str] = None) -> Dict[
         return item
     item.update(draft=text, originalDraft=original or text, intent=data.get("intent"), worthReplying=worth,
                 flaggedWords=find_prohibited(text, cfg.prohibitedWords), status="skipped" if skip else "drafted",
-                draftSource=source, draftModel=model, runId=run_id, expert=expert)
+                draftSource=source, draftModel=model, runId=run_id, expert=expert, **capabilities.read(data))
     persist()
     return item
 
