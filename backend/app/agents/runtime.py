@@ -17,6 +17,7 @@ a canned draft for model output.
 from __future__ import annotations
 
 import copy
+import json
 import logging
 import re
 from contextlib import asynccontextmanager
@@ -172,12 +173,12 @@ async def support_reply(
     async with working(agent_id, dry_run) as agent:
         if llm.available:
             prompt = (
-                f"Customer: {conv['userName']} <{conv['email']}> — plan: {conv['plan']}, "
-                f"priority: {conv['priority']}, ticket {conv['ticketNumber']}.\n\n"
-                f"<knowledge_base>\n{kb}\n</knowledge_base>\n\n"
-                f"<transcript>\n{_transcript(history)}\n</transcript>\n\n"
-                + (f"Operator guidance for this reply: {instructions}\n\n" if instructions else "")
-                + "Write the next support reply to the customer."
+            f"Customer: {conv['userName']} <{conv['email']}> — plan: {conv['plan']}, "
+            f"priority: {conv['priority']}, ticket {conv['ticketNumber']}.\n\n"
+            f"<knowledge_base>\n{kb}\n</knowledge_base>\n\n"
+            f"<transcript>\n{_transcript(history)}\n</transcript>\n\n"
+            + (f"Operator guidance for this reply: {instructions}\n\n" if instructions else "")
+            + "Write the next support reply to the customer."
             )
             result = await llm.generate(system=system, prompt=prompt, max_tokens=4000,
                                         model=cfg.model, effort=cfg.effort, json_schema=SUPPORT_SCHEMA,
@@ -466,13 +467,12 @@ async def generate_post(brief: str, platforms: List[str], post_type: str, campai
     system = social_system(cfg)
     llm = get_llm()
     grounding, grounding_paths = ("", [])
+    feature_idea: Optional[str] = None  # what the topic needed that Pretzel lacks, when the post had to avoid it
     async with working(agent_id, dry_run):
         if llm.available:
             grounding, grounding_paths = await _post_grounding(brief)
             limits = ", ".join(f"{p}: max {PLATFORM_LIMITS[p]} characters" for p in platforms)
-            result = await llm.generate(
-                system=system,
-                prompt=(
+            prompt = (
                     exemplars.social(platforms) + exemplars.recent_posts()
                     + (f"<product_docs>\nApproved product documentation on this topic. Facts here are confirmed "
                        f"and you may use them.\n\n{grounding}\n</product_docs>\n\n" if grounding else "")
@@ -481,14 +481,32 @@ async def generate_post(brief: str, platforms: List[str], post_type: str, campai
                     + (f"Campaign: {campaign['name']} — {campaign['description']}\n" if campaign else "")
                     + f"Brief from the operator:\n{brief or '(none — pick a useful topic for our audience)'}\n\n"
                     "Write one variant per platform."
-                ),
-                max_tokens=3000, model=cfg.model, effort=cfg.effort, json_schema=_social_schema(platforms),
-                purpose="social.post",
+                    + (f"\n\n{capabilities.FEATURE_RULES}" if post_type == capabilities.FEATURE_QUESTION else "")
             )
+            ask = dict(system=system, max_tokens=3000, model=cfg.model, effort=cfg.effort,
+                       json_schema=_social_schema(platforms), purpose="social.post")
+            result = await llm.generate(prompt=prompt, **ask)
             data = result.data or {}
             meta = _meta(result)
+            broken = capabilities.issues({"type": post_type, "variants": data.get("variants"),
+                                          **capabilities.read(data)})
+            if broken:  # one rewrite; if it still breaks the rule, approve_post refuses it
+                if post_type != capabilities.FEATURE_QUESTION:
+                    feature_idea = capabilities.read(data)["productGap"]
+                try:
+                    result = await llm.generate(prompt=(
+                        f"{prompt}\n\nYour first draft can't be used:\n"
+                        + "\n".join(f"- {b}" for b in broken)
+                        + f"\n\n<first_draft>\n{json.dumps(data.get('variants'), ensure_ascii=False)}\n</first_draft>\n\n"
+                        + ("Write it again and fix that." if post_type == capabilities.FEATURE_QUESTION else
+                           "Write a new post about the closest thing Pretzel does today. Nothing in it may need or "
+                           "recommend a step Pretzel can't do. productGap is then empty.")), **ask)
+                    data, meta = result.data or data, _meta(result)
+                except AgentRuntimeError as exc:
+                    logger.warning("could not rewrite an off-product post: %s", exc)
         else:
-            text = brief.strip() or "Construction projects don't fail on the job site — they fail in the inbox."
+            text = brief.strip() or ("Change order agreed on site? In Project Pretzel it gets "
+                                     "submitted, then approved or rejected, with the photos attached.")
             data = {"variants": {p: text for p in platforms}, "hashtags": []}
             meta = dict(TEMPLATE_META)
 
@@ -500,6 +518,7 @@ async def generate_post(brief: str, platforms: List[str], post_type: str, campai
                 # credited to the hook only if Claude was told to use it: the template ignores it
                 "hook": hook if hook in HOOKS and meta.get("source") == "claude" else None,
                 "factsVersion": facts.version(), **capabilities.read(data),
+                "featureIdea": feature_idea,
                 "grounding": grounding or None, "groundingPaths": grounding_paths or None, **meta}
         from app.agents.social_ops import persist, track_post  # local: social_ops imports this module
         track_post(post, cfg)  # the human approves the exact text that goes out, UTM links included
@@ -518,7 +537,7 @@ async def generate_post(brief: str, platforms: List[str], post_type: str, campai
             over = over_limit(post["variants"])
         flagged = sorted({w for v in post["variants"].values() for w in find_prohibited(v, cfg.prohibitedWords)})
         post.update(flaggedWords=flagged, overLimit=over,
-                    status="needs_review" if flagged or over else "draft",
+                    status="needs_review" if flagged or over or capabilities.issues(post) else "draft",
                     originalVariants=dict(post["variants"]))  # what the agent wrote, to measure human edits
         from app.agents import review  # rules always; the Claude reviewer here only in shadow mode
         await review.review_post(post, cfg, critic_on=review.shadow_mode() and llm.available and not dry_run)

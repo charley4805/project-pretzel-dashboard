@@ -103,6 +103,7 @@ function ComposerModal({ open, onClose, campaigns, onQueued }: {
               <option value="educational">Educational</option>
               <option value="promotional">Promotional</option>
               <option value="engagement">Engagement</option>
+              <option value="feature_question">Feature question</option>
             </select>
             <select value={campaignId} onChange={(e) => setCampaignId(e.target.value)}
               className="rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-[12px] text-slate-200">

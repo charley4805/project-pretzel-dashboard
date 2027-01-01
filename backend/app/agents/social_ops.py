@@ -29,7 +29,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from app.agents import runtime, social_state, spend, store
+from app.agents import capabilities, runtime, social_state, spend, store
 from app.agents.config import SocialConfig
 from app.agents.config import store as config_store
 from app.agents.llm import AgentRuntimeError
@@ -182,6 +182,13 @@ async def approve_post(post_id: str, *, when: Optional[dt.datetime] = None, now:
         raise AgentRuntimeError("Auto publishing is off; the post waits for a person", 409)
     judged = post.get("status") in autonomy.JUDGEABLE
 
+    chosen = {p: v.strip() for p, v in (variants or {}).items() if p in post.get("platforms", variants or {})}
+    if any(v != (post.get("variants") or {}).get(p, "").strip() for p, v in chosen.items()):
+        post.update(capability=None, productGap=None)  # a person's words now, as in edit_post
+    off_product = capabilities.issues(post)
+    if off_product:
+        raise AgentRuntimeError("Posts must be about what Pretzel does. Edit this one first: "
+                                + "; ".join(off_product), 422)
     if variants:
         post["variants"] = {p: v for p, v in variants.items() if p in post.get("platforms", variants.keys())}
     track_post(post, cfg)
@@ -455,7 +462,8 @@ async def sync_states() -> int:
 
 AUTOPILOT_STATE: Dict[str, Any] = {"topicIndex": 0, "topicPosts": {}, "hookIndex": 0, "lastRunAt": None,
                                    "lastResult": None, "loop": False}
-_POST_TYPES = ["educational", "educational", "engagement", "promotional"]  # ~25% promotional
+# One in five asks readers about something Pretzel doesn't do yet; the rest are about what it does.
+_POST_TYPES = ["educational", "educational", "engagement", "promotional", capabilities.FEATURE_QUESTION]
 
 
 def _rotate_hook() -> str:
@@ -555,7 +563,7 @@ async def autopilot_tick(force: bool = False) -> Dict[str, Any]:
     topic = _next_topic(list(ap.topics))
     idx = ap.topics.index(topic)
     # Each topic rotates through the post types: keying the type to the topic's position alone
-    # would give a topic the same type forever (5 topics, 4 types: topic 0 is always educational).
+    # would give a topic the same type forever (5 topics, 5 types: topic 0 is always educational).
     counts = AUTOPILOT_STATE.setdefault("topicPosts", {})
     times_posted = int(counts.get(topic, 0))
     post_type = _POST_TYPES[(idx + times_posted) % len(_POST_TYPES)]
@@ -564,11 +572,15 @@ async def autopilot_tick(force: bool = False) -> Dict[str, Any]:
     hook = next_hook()
     post = await runtime.generate_post(topic, list(ap.platforms), post_type, None, origin="autopilot", hook=hook)
 
-    if cfg.publishMode == "auto" and post["status"] == "draft" and post.get("source") == "claude":
+    asks = post_type == capabilities.FEATURE_QUESTION  # says publicly what we lack: always a person's call
+    if cfg.publishMode == "auto" and post["status"] == "draft" and post.get("source") == "claude" and not asks:
         return done({**await _auto_publish(post, cfg), "topic": topic})
+    off_product = capabilities.issues(post)
     why = ("too long for " + ", ".join(post["overLimit"]) + " after a rewrite" if post.get("overLimit")
+           else "not about what Pretzel does: " + "; ".join(off_product) if off_product
            else "flagged words" if post["status"] == "needs_review"
            else "template output is never auto-published" if post.get("source") != "claude"
+           else "feature questions always wait for a person" if asks and cfg.publishMode == "auto"
            else "approval mode")
     return done({"action": "queued", "postId": post["id"], "topic": topic, "reason": why})
 

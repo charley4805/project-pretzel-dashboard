@@ -6,15 +6,22 @@ construction advice the app can't back up sends people to a product that doesn't
 So the writer names the capability each draft rests on, and anything the app can't do yet is reported as
 a product gap for a person to decide on: change the draft, or build it.
 
+The rule for posts: each one rests on something Pretzel does. The only exception is a feature question
+(post type FEATURE_QUESTION), which says plainly that Pretzel doesn't do something yet and asks readers
+what they would need. A draft that breaks the rule is rewritten once, and can't be approved until a
+person edits it if it still does.
+
 CAN and CANNOT were read from the project-pretzel code on CHECKED. Update them in the same week a
 feature ships. The company fact sheet (Settings → Company facts) is separate and adds to this.
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List
 
 CHECKED = "2027-01-01"
 NONE = "none"
+FEATURE_QUESTION = "feature_question"
 
 CAN: Dict[str, str] = {
     "scheduling": "Schedule activities from a built-in catalog or your own, set dates, assign people, link "
@@ -63,7 +70,17 @@ WRITER_RULES = """How every post and reply stays about Pretzel:
 - Never say or imply Pretzel does anything on the "does not do" list, or anything on neither list. Don't promise it
   is coming.
 - If the topic needs something Pretzel doesn't do, write about the closest thing it does do and name what was
-  missing in productGap."""
+  missing in productGap.
+- In a reply, if Pretzel doesn't do what they asked about, say so plainly and ask what they would need it to do."""
+
+FEATURE_RULES = """This post is a feature question, the one kind of post about something Pretzel doesn't do:
+- Pick one missing feature: the one closest to the brief, from the "does not do" list if it fits.
+- Start from the job-site situation where it is missed. Say plainly that Pretzel doesn't do this yet, and mention the
+  closest thing it does today if that helps.
+- End with one specific question about how readers handle it now or what they would need. Ask for an answer in the
+  comments, never for votes or likes.
+- Never say or hint that it is planned, being built or coming, and give no date.
+- Every variant must do this on its own. Name the missing feature in productGap."""
 
 FIELDS: Dict[str, Any] = {
     "capability": {"type": "string", "enum": [*CAN, NONE],
@@ -90,8 +107,21 @@ def read(data: Dict[str, Any]) -> Dict[str, Any]:
             "productGap": " ".join(str(data.get("productGap") or "").split())[:200] or None}
 
 
+_ADMITS = re.compile(r"\b(?:doesn|don|can|isn|hasn|haven)['’]t\b|\b(?:does not|do not|cannot|not yet)\b", re.I)
+
+
 def issues(item: Dict[str, Any]) -> List[str]:
-    """Why a person should look at this draft. Empty for drafts written before this was recorded."""
+    """How this draft breaks the rule. Empty for drafts nobody labelled: older ones, and text a person edited."""
+    if item.get("type") == FEATURE_QUESTION:
+        if item.get("capability") is None and not item.get("productGap"):
+            return []
+        texts = list((item.get("variants") or {}).values())
+        out = [] if item.get("productGap") else ["Doesn't name the missing feature it asks about"]
+        if not all("?" in t for t in texts):
+            out.append("A feature question has to ask readers something")
+        if not all(_ADMITS.search(t) for t in texts):
+            out.append("Doesn't say that Pretzel can't do this yet")
+        return out
     out = []
     if item.get("capability") == NONE:
         out.append("Not about anything Pretzel does")

@@ -170,9 +170,13 @@ and are editable from the Publishing tab.
 
 `backend/app/agents/capabilities.py` lists what the app does and doesn't do, read from its code. Every
 post and reply is written from it: a situation from a real job, then how Pretzel handles it. The agent
-names the capability each draft rests on. If the topic needs something Pretzel doesn't do, the Slack card
-says so ("Pretzel doesn't do this yet: …"), so you can change the post or build the feature. Such posts
-never publish on autopilot. Update the list when a feature ships.
+names the capability each draft rests on. A draft that isn't about something Pretzel does is rewritten
+once; if it still isn't, it can't be approved until someone edits it. When the topic needed a missing
+feature, the Slack card notes it as a feature idea. Update the list when a feature ships.
+
+The one exception is a **feature question** (post type `feature_question`): it says Pretzel doesn't do
+something yet and asks readers what they would need. One in five autopilot posts on the regular topics is
+one (campaign posts aren't). It never promises the feature and always waits for a person, even in auto mode.
 
 ## Running costs
 
