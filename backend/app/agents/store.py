@@ -50,7 +50,7 @@ def clock(ts: dt.datetime) -> str:
 AGENTS: List[Dict[str, Any]] = [
     {"id": "sa-3", "name": "Support Agent", "type": "support", "status": "online", "description": "Drafts replies to Gmail support tickets from confirmed vault answers", "handle": "@support"},
     {"id": "ma-1", "name": "Social Agent", "type": "social", "status": "online", "description": "Writes and publishes posts and campaigns (LinkedIn, X)", "handle": "@social"},
-    {"id": "ma-2", "name": "Engagement Agent", "type": "social", "status": "online", "description": "Watches X mentions and drafts replies for approval", "handle": "@engagement"},
+    {"id": "ma-2", "name": "Engagement Agent", "type": "social", "status": "online", "description": "Watches X mentions and LinkedIn comments and drafts replies for approval", "handle": "@engagement"},
     {"id": "lg-2", "name": "Lead Scorer", "type": "leadgen", "status": "online", "description": "Scores imported prospects against the ideal customer profile", "handle": "@lead-scorer"},
     {"id": "lg-3", "name": "Sales Outreach Agent", "type": "leadgen", "status": "online", "description": "Writes and sends cold email sequences, with follow-ups and opt-outs", "handle": "@outreach"},
     {"id": "or-1", "name": "Growth Orchestrator", "type": "orchestrator", "status": "online", "description": "Owns the monthly number and pushes every lever to hit it", "handle": "@orchestrator"},

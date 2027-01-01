@@ -750,8 +750,8 @@ def plan_actions(goal: Dict[str, Any], pace: Dict[str, Any], topics: Optional[Li
     if open_mentions:
         actions.append(_action(
             "operator_task",
-            f"{open_mentions} X mention(s) are waiting for a reply (Social → Engagement). People who talk to us "
-            "first are the cheapest customers we'll ever get: drafts are ready, reply today."))
+            f"{open_mentions} X mention(s) or LinkedIn comment(s) are waiting for a reply (Social → Engagement). "
+            "People who talk to us first are the cheapest customers we'll ever get: drafts are ready, reply today."))
     replied = [l for l in store.LEADS.values() if l.get("stage") == "responded"]
     if replied:
         actions.append(_action(

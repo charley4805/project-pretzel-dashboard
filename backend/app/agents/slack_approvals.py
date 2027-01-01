@@ -256,6 +256,29 @@ def edit_view(post: Dict[str, Any]) -> Dict[str, Any]:
             "blocks": blocks}
 
 
+async def show_card(item: Dict[str, Any], message: Dict[str, Any]) -> str:
+    """Post or redraw an item's card in the social channel. Returns "same", "written", "gone" (the message was
+    deleted by hand; an open item gets a fresh card next time), "refused", or "stop" when Slack would refuse
+    every other card too."""
+    shown = item.get("slack")
+    fp = hashlib.sha256(json.dumps(message, sort_keys=True).encode()).hexdigest()[:16]
+    if shown and shown.get("fp") == fp:
+        return "same"
+    if shown:
+        result = await _api("chat.update", {**message, "channel": shown["channel"], "ts": shown["ts"]})
+    else:
+        result = await _api("chat.postMessage", {**message, "channel": slack_channels.channel_id("social")})
+    if result.get("ok"):
+        item["slack"] = {"channel": result["channel"], "ts": result["ts"], "fp": fp}
+        return "written"
+    if result.get("error") == "message_not_found":
+        item.pop("slack", None)
+        return "gone"
+    logger.warning("Slack refused the card for %s: %s", item.get("id"), result.get("error"))
+    return "stop" if result.get("error") in ("ratelimited", "invalid_auth", "token_revoked", "not_in_channel",
+                                             "channel_not_found", "account_inactive", "missing_scope") else "refused"
+
+
 # ── Keeping Slack in step ────────────────────────────────────
 
 async def sync() -> int:
@@ -270,26 +293,11 @@ async def sync() -> int:
                 shown = post.get("slack")
                 if not shown and (post.get("status") not in social_ops.OPEN_STATES or new >= MAX_NEW_CARDS):
                     continue
-                message = card(post)
-                fp = hashlib.sha256(json.dumps(message, sort_keys=True).encode()).hexdigest()[:16]
-                if shown and shown.get("fp") == fp:
-                    continue
-                if shown:
-                    result = await _api("chat.update", {**message, "channel": shown["channel"], "ts": shown["ts"]})
-                else:
-                    result = await _api("chat.postMessage", {**message, "channel": slack_channels.channel_id("social")})
-                if result.get("ok"):
-                    post["slack"] = {"channel": result["channel"], "ts": result["ts"], "fp": fp}
-                    written += 1
-                    new += 0 if shown else 1
-                elif result.get("error") == "message_not_found":
-                    post.pop("slack", None)  # deleted by hand; an open draft gets a fresh card next time
-                    written += 1
-                else:
-                    logger.warning("Slack refused the card for %s: %s", post.get("id"), result.get("error"))
-                    if result.get("error") in ("ratelimited", "invalid_auth", "token_revoked", "not_in_channel",
-                                               "channel_not_found", "account_inactive", "missing_scope"):
-                        break  # every other card would fail the same way
+                outcome = await show_card(post, card(post))
+                written += outcome in ("written", "gone")
+                new += outcome == "written" and not shown
+                if outcome == "stop":
+                    break
         finally:
             if written:
                 social_ops.persist()
@@ -391,8 +399,11 @@ _task: Optional[asyncio.Task] = None
 async def _loop(interval: float) -> None:
     while True:
         try:
+            from app.agents import slack_engagement
+
             await slack_channels.ensure()
             await sync()
+            await slack_engagement.sync()
         except Exception:  # noqa: BLE001 - a Slack outage must not end the loop
             logger.exception("Slack approval sync failed")
         await asyncio.sleep(interval)

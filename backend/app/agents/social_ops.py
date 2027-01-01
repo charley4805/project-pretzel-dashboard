@@ -608,8 +608,10 @@ async def _loop(interval: int) -> None:
             await publish_due()
             await autopilot_tick()
             await sync_states()
-            from app.agents import engagement
-            await engagement.sync()  # new X mentions show up even when nobody has the page open
+            from app.agents import engagement, linkedin_comments
+            await engagement.sync()  # new mentions show up even when nobody has the page open
+            await linkedin_comments.sync()
+            await engagement.auto_draft()  # slack_engagement then asks for a decision in the channel
         except Exception:  # keep the loop alive; errors land in logs and lastResult
             logger.exception("social autopilot tick failed")
         # Wake for the next locally scheduled post instead of up to `interval` late.

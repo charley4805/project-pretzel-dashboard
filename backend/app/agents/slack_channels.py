@@ -1,7 +1,8 @@
 """
 The four Slack channels the agents talk to you in, created on first run.
 
-    pretzel-social   draft cards (Approve / Edit / Reject), publish failures, X mentions
+    pretzel-social   draft cards (Approve / Edit / Reject), publish failures, X mentions and
+                     LinkedIn comments with a drafted reply
     pretzel-sales    cold email: paused, blocked, drafts waiting
     pretzel-support  customer tickets waiting for a reply
     pretzel-daily    the orchestrator's daily check-in, and anything that concerns the whole system

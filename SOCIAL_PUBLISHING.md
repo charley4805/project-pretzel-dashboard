@@ -163,7 +163,8 @@ and are editable from the Publishing tab.
   queue. It's a JSON file, not Postgres: fine for one replica and a few posts a day.
 - The in-process loop assumes one replica; with more, use the cron endpoint.
 - Engagement reads real X mentions (bearer token) and sends human-approved replies (user
-  keys). LinkedIn comments need the Community Management API, which isn't wired yet.
+  keys). LinkedIn comments are read from LinkedIn's notification emails and answered
+  by hand; see *Reply requests* in SLACK_APPROVALS.md.
 
 ## Running costs
 
