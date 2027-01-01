@@ -33,6 +33,11 @@ CAN: Dict[str, str] = {
                           "approves or rejects it, and only an approved milestone can be paid.",
     "retainage": "A retainage amount on a contract. Releasing it through Pretzel is blocked while there are open "
                  "disputes, pending fix requests or unpaid milestones.",
+    "retainage_hold": "The client can list closeout papers in a contract that has retainage. It is optional and agreed "
+                      "before signing. The papers go on the closeout checklist once both sides sign, and the retainage "
+                      "can't be released through Pretzel until each one is uploaded, accepted or marked not needed. The "
+                      "client can send a paper back with a reason, or turn the hold off. Many states limit how long "
+                      "retainage can be kept, and the hold doesn't change that.",
     "lien_waivers": "Request a conditional or unconditional lien waiver for a milestone or the retainage. The contractor "
                     "gets an email and up to three reminders and uploads the signed copy; the client accepts it or "
                     "sends it back with a reason. Optional, off by default and agreed in the contract before signing: "
@@ -59,8 +64,8 @@ CAN: Dict[str, str] = {
 CANNOT: List[str] = [
     "lien waiver forms or signing: Pretzel doesn't supply state forms, check the wording or notarize, and waivers are "
     "signed outside it",
-    "holding payments made outside Pretzel, such as checks or Zelle, for a missing waiver",
-    "holding a payment or the retainage until the closeout checklist is complete",
+    "holding payments made outside Pretzel, such as checks or Zelle, for a missing waiver or closeout paper",
+    "holding a milestone payment for closeout papers, or adding papers to the retainage hold after signing",
     "deciding which closeout papers a contract or city requires",
     "an item-by-item punch list (punch work can be scheduled as an activity)",
     "tracking warranty periods or claims (the warranty papers themselves can be collected)",
