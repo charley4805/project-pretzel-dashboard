@@ -26,6 +26,10 @@ CAN: Dict[str, str] = {
                           "approves or rejects it, and only an approved milestone can be paid.",
     "retainage": "A retainage amount on a contract. Releasing it through Pretzel is blocked while there are open "
                  "disputes, pending fix requests or unpaid milestones.",
+    "lien_waivers": "Request a conditional or unconditional lien waiver for a milestone or the retainage. The contractor "
+                    "gets an email and up to three reminders and uploads the signed copy; the client accepts it or "
+                    "sends it back with a reason. Optional, off by default and agreed in the contract before signing: "
+                    "payment through Pretzel waits until a signed conditional waiver is uploaded.",
     "fix_requests": "The client can send a fix request, with a reason, on a contract milestone.",
     "change_orders": "Change orders that go from draft to submitted to approved or rejected, with notes and photos, "
                      "linked to activities and a contract.",
@@ -33,7 +37,7 @@ CAN: Dict[str, str] = {
     "estimates": "Estimates drafted by AI from a job description, which you edit, finalize and email to a client to "
                  "respond to. AI prices are a starting point to check.",
     "materials_and_bids": "Material lists (with Excel import), invoices and subcontractor bid forms.",
-    "documents": "Files stored with the project they belong to: plans, signed change orders, signed waivers, photos. "
+    "documents": "Files stored with the project they belong to: plans, signed change orders, photos. "
                  "Uploading a contract or scope of work can produce a suggested task plan.",
     "messaging": "Messages inside each project, with attachments and read receipts.",
     "site_tracking": "Daily progress updates, and check-in and check-out times for people on site.",
@@ -42,8 +46,9 @@ CAN: Dict[str, str] = {
 }
 
 CANNOT: List[str] = [
-    "lien waivers: no waiver forms, requests, reminders, signing or tracking, and payment is not held for a missing "
-    "waiver (a signed waiver can be stored as a file)",
+    "lien waiver forms or signing: Pretzel doesn't supply state forms, check the wording or notarize, and waivers are "
+    "signed outside it",
+    "holding payments made outside Pretzel, such as checks or Zelle, for a missing waiver",
     "a document checklist: files have no type and no requested, received or missing status",
     "an item-by-item punch list (punch work can be scheduled as an activity)",
     "warranty tracking",
