@@ -45,6 +45,13 @@ CAN: Dict[str, str] = {
                     "uploaded until that payment has gone out. Optional, off by default and agreed in the "
                     "contract before signing: "
                     "payment through Pretzel waits until a signed conditional waiver is uploaded.",
+    "supplier_waivers": "The client or the contractor can list the contractor's suppliers, subs and equipment rental "
+                        "companies on a contract and keep track of their lien waivers too. Those companies need no "
+                        "Pretzel account: the contractor gets the email and up to three reminders, collects the signed "
+                        "copies and uploads them, and the client accepts each one or sends it back with a reason. If "
+                        "the contract holds payment for the contractor's own waiver, Pretzel also asks for each "
+                        "listed company's conditional waiver when a payment comes up and the unconditional one after "
+                        "a payment made through Pretzel has gone out. A missing supplier waiver never holds a payment.",
     "closeout_checklist": "A checklist per project of the closeout papers it needs, such as warranties, manuals, permits "
                           "and as-builts. Each item can have a person and a due date. One button emails each person what "
                           "they owe, with up to three reminders. They upload the file, and a manager accepts it or sends "
@@ -78,8 +85,9 @@ CAN: Dict[str, str] = {
 CANNOT: List[str] = [
     "lien waiver forms or signing: Pretzel doesn't supply state forms, check the wording or notarize, and waivers are "
     "signed outside it",
-    "tracking lien waivers from suppliers or from a subcontractor's own subs (they can be added to the contractor's "
-    "upload), or checking the amount or through date on a waiver",
+    "holding a payment for a supplier's missing lien waiver, or contacting suppliers: the contractor collects theirs",
+    "knowing which suppliers worked on a job or whether they were paid: it only tracks the ones someone lists",
+    "checking the amount or through date on a waiver",
     "holding payments made outside Pretzel, such as checks or Zelle, for a missing waiver, closeout paper or punch "
     "list item",
     "holding a milestone payment for closeout papers, or adding papers to the retainage hold after signing",

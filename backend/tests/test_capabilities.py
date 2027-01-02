@@ -10,7 +10,7 @@ from app.agents.prompts import social_system
 from tests.test_engagement_cards import FakeLLM, clean, mention, run, use_llm  # noqa: F401 - fixture
 from tests.test_slack_approvals import fake_slack, post  # noqa: F401 - fixture
 
-GAP = "tracking lien waivers from suppliers"
+GAP = "holding a payment for a supplier's missing lien waiver"
 
 
 def test_the_writer_is_told_what_pretzel_does_and_does_not_do():
@@ -19,6 +19,7 @@ def test_the_writer_is_told_what_pretzel_does_and_does_not_do():
     assert "closeout_checklist:" in prompt and "a document checklist" not in prompt
     assert "punch_list:" in prompt and "punch_list_hold:" in prompt and "an item-by-item punch list" not in prompt
     assert "save it as a PDF" in prompt and "printed or PDF punch list" not in prompt and GAP[:22] in prompt
+    assert "supplier_waivers:" in prompt and "tracking lien waivers from suppliers" not in prompt
     assert "retainage_hold:" in prompt and "until the closeout checklist is complete" not in prompt
 
 
@@ -80,7 +81,7 @@ def test_a_reply_that_needs_a_missing_feature_says_so_on_the_card(monkeypatch):
 
 ON_TOPIC = {"text": "Request the lien waiver in Pretzel.", "capability": "lien_waivers", "productGap": ""}
 OFF_TOPIC = {"text": "Call your subs more.", "capability": "none", "productGap": GAP}
-ASKS = {"text": "Chasing supplier waivers? Pretzel doesn't track those yet. What would you need?",
+ASKS = {"text": "Supplier waiver missing? Pretzel doesn't hold the payment for it yet. What would you need?",
         "capability": "documents", "productGap": GAP}
 
 
