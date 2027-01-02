@@ -50,6 +50,12 @@ CAN: Dict[str, str] = {
                   "a place, photo, person and due date. One button emails each person everything they have to fix, with "
                   "up to three reminders. They mark an item fixed, with a photo if they like, and a manager accepts it "
                   "or sends it back with a reason. Everyone on the project can see the list.",
+    "punch_list_hold": "A contract with retainage can also hold it for punch list items. It is optional and agreed before "
+                       "signing. The client, who has to manage the project in Pretzel, picks which of the contractor's "
+                       "punch list items count, until 14 days after the last milestone is approved. The retainage can't "
+                       "be released through Pretzel until each one is marked fixed, accepted or taken off. The client "
+                       "can send an item back with a reason, or turn the hold off. Many states limit how long retainage "
+                       "can be kept, and the hold doesn't change that.",
     "fix_requests": "The client can send a fix request, with a reason, on a contract milestone.",
     "change_orders": "Change orders that go from draft to submitted to approved or rejected, with notes and photos, "
                      "linked to activities and a contract.",
@@ -68,10 +74,11 @@ CAN: Dict[str, str] = {
 CANNOT: List[str] = [
     "lien waiver forms or signing: Pretzel doesn't supply state forms, check the wording or notarize, and waivers are "
     "signed outside it",
-    "holding payments made outside Pretzel, such as checks or Zelle, for a missing waiver or closeout paper",
+    "holding payments made outside Pretzel, such as checks or Zelle, for a missing waiver, closeout paper or punch "
+    "list item",
     "holding a milestone payment for closeout papers, or adding papers to the retainage hold after signing",
     "deciding which closeout papers a contract or city requires",
-    "holding a payment or the retainage for open punch list items",
+    "holding a milestone payment for open punch list items, or turning on the punch list hold after signing",
     "homeowners adding punch list items (they can see the list), or a printed or PDF punch list",
     "tracking warranty periods or claims (the warranty papers themselves can be collected)",
     "server-verified GPS check-in",
