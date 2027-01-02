@@ -39,8 +39,11 @@ CAN: Dict[str, str] = {
                       "client can send a paper back with a reason, or turn the hold off. Many states limit how long "
                       "retainage can be kept, and the hold doesn't change that.",
     "lien_waivers": "Request a conditional or unconditional lien waiver for a milestone or the retainage. The contractor "
-                    "gets an email and up to three reminders and uploads the signed copy; the client accepts it or "
-                    "sends it back with a reason. Optional, off by default and agreed in the contract before signing: "
+                    "gets an email and up to three reminders and uploads the signed copy as a PDF, phone photos, a "
+                    "scan or a Word file; several files become one PDF. The client accepts it or sends it back with "
+                    "a reason. An unconditional waiver for a payment made through Pretzel can't be requested or "
+                    "uploaded until that payment has gone out. Optional, off by default and agreed in the "
+                    "contract before signing: "
                     "payment through Pretzel waits until a signed conditional waiver is uploaded.",
     "closeout_checklist": "A checklist per project of the closeout papers it needs, such as warranties, manuals, permits "
                           "and as-builts. Each item can have a person and a due date. One button emails each person what "
@@ -49,7 +52,8 @@ CAN: Dict[str, str] = {
     "punch_list": "A numbered punch list per project. A project owner, co-owner or owner's assistant adds each item with "
                   "a place, photo, person and due date. One button emails each person everything they have to fix, with "
                   "up to three reminders. They mark an item fixed, with a photo if they like, and a manager accepts it "
-                  "or sends it back with a reason. Everyone on the project can see the list.",
+                  "or sends it back with a reason. Everyone on the project can see the list and save it as a PDF, "
+                  "with or without photos, filtered by person or status, with a line to sign off on.",
     "punch_list_hold": "A contract with retainage can also hold it for punch list items. It is optional and agreed before "
                        "signing. The client, who has to manage the project in Pretzel, picks which of the contractor's "
                        "punch list items count, until 14 days after the last milestone is approved. The retainage can't "
@@ -74,12 +78,14 @@ CAN: Dict[str, str] = {
 CANNOT: List[str] = [
     "lien waiver forms or signing: Pretzel doesn't supply state forms, check the wording or notarize, and waivers are "
     "signed outside it",
+    "tracking lien waivers from suppliers or from a subcontractor's own subs (they can be added to the contractor's "
+    "upload), or checking the amount or through date on a waiver",
     "holding payments made outside Pretzel, such as checks or Zelle, for a missing waiver, closeout paper or punch "
     "list item",
     "holding a milestone payment for closeout papers, or adding papers to the retainage hold after signing",
     "deciding which closeout papers a contract or city requires",
     "holding a milestone payment for open punch list items, or turning on the punch list hold after signing",
-    "homeowners adding punch list items (they can see the list), or a printed or PDF punch list",
+    "homeowners adding punch list items (they can see the list and save it as a PDF)",
     "tracking warranty periods or claims (the warranty papers themselves can be collected)",
     "server-verified GPS check-in",
 ]
