@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List
 
-CHECKED = "2027-01-01"
+CHECKED = "2027-01-02"
 NONE = "none"
 FEATURE_QUESTION = "feature_question"
 
@@ -46,6 +46,10 @@ CAN: Dict[str, str] = {
                           "and as-builts. Each item can have a person and a due date. One button emails each person what "
                           "they owe, with up to three reminders. They upload the file, and a manager accepts it or sends "
                           "it back with a reason. Starts from a suggested list; what a job needs is up to the contract.",
+    "punch_list": "A numbered punch list per project. A project owner, co-owner or owner's assistant adds each item with "
+                  "a place, photo, person and due date. One button emails each person everything they have to fix, with "
+                  "up to three reminders. They mark an item fixed, with a photo if they like, and a manager accepts it "
+                  "or sends it back with a reason. Everyone on the project can see the list.",
     "fix_requests": "The client can send a fix request, with a reason, on a contract milestone.",
     "change_orders": "Change orders that go from draft to submitted to approved or rejected, with notes and photos, "
                      "linked to activities and a contract.",
@@ -67,7 +71,8 @@ CANNOT: List[str] = [
     "holding payments made outside Pretzel, such as checks or Zelle, for a missing waiver or closeout paper",
     "holding a milestone payment for closeout papers, or adding papers to the retainage hold after signing",
     "deciding which closeout papers a contract or city requires",
-    "an item-by-item punch list (punch work can be scheduled as an activity)",
+    "holding a payment or the retainage for open punch list items",
+    "homeowners adding punch list items (they can see the list), or a printed or PDF punch list",
     "tracking warranty periods or claims (the warranty papers themselves can be collected)",
     "server-verified GPS check-in",
 ]
