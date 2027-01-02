@@ -17,6 +17,7 @@ def test_the_writer_is_told_what_pretzel_does_and_does_not_do():
     prompt = social_system(config_store.get("social"))
     assert "lien waiver forms or signing" in prompt and "lien_waivers:" in prompt and "milestone_payments:" in prompt
     assert "closeout_checklist:" in prompt and "a document checklist" not in prompt
+    assert "retainage_hold:" in prompt and "until the closeout checklist is complete" not in prompt
 
 
 def test_the_reviewer_gets_the_same_list(monkeypatch):
